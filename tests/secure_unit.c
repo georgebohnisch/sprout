@@ -13,7 +13,7 @@ static Exchange x;
 #include "pink.h"
 #include "lan.h"
 #define SAMPLE_TOKEN "00112233445566778899aabbccddeeff"
-Options options = {.token = SAMPLE_TOKEN};
+Options options = {.https = true, .bearer = true, .token = SAMPLE_TOKEN};
 static const char *credential = "Authorization: Bearer " SAMPLE_TOKEN "\r\n";
 static uint32_t tick = 100;
 const char *bound_ip(void) {
@@ -147,6 +147,72 @@ static void test_activity(void) {
     puts("PASS 10,000 exchanges, 128 rows / 1,536 bytes, all 38 names, source IP, clock, errors, "
          "private names and mid-call clear");
 }
+
+static void test_bodies(void) {
+    bool expired = false;
+    const char *ping = "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"ping\"}";
+    const char *valid = credential;
+    activity_clear();
+    assert(!activity_capturing() && post(ping, LEGACY) == 200);
+    assert(!activity_detail(latest(), &expired) && !expired);
+    assert(activity_capture(true) && activity_capture(true));
+    assert(!activity_detail(latest(), &expired) && !expired);
+    assert(post(PING, LEGACY) == 200);
+    const LogDetail *body = activity_detail(latest(), &expired);
+    assert(body && !expired && !body->redacted && !body->truncated);
+    assert(strstr(body->text, "\"id\": 4") && strstr(body->text, "\"method\": \"tools/call\"") &&
+           strstr(body->text, "\"name\": \"classic_mac_ping\"") && !strstr(body->text, SAMPLE_TOKEN));
+    const LogRow *first = latest();
+    credential = "";
+    assert(post(PING, LEGACY) == 401 && !activity_detail(latest(), &expired) && !expired);
+    credential = valid;
+    assert(post(PING, LEGACY "Origin: null\r\n") == 403 && !activity_detail(latest(), &expired));
+    assert(post("{", LEGACY) == 400 && !activity_detail(latest(), &expired));
+    for (int i = 0; i < DetailCount - 1; i++)
+        assert(post(ping, LEGACY) == 200);
+    assert(activity_detail(first, &expired) && !expired);
+    assert(post(ping, LEGACY) == 200 && !activity_detail(first, &expired) && expired);
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":-9223372036854775808,\"method\":\"ping\"}", LEGACY) ==
+           200);
+    assert(strstr(activity_detail(latest(), &expired)->text, "-9223372036854775808"));
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":18446744073709551615,\"method\":\"ping\"}", LEGACY) ==
+           200);
+    assert(strstr(activity_detail(latest(), &expired)->text, "18446744073709551615"));
+    char message[3200];
+    snprintf(message, sizeof message,
+             "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"id\":\"hide-me\","
+             "\"params\":{\"name\":\"classic_mac_upload_file\",\"arguments\":{"
+             "\"path\":\"hide-me\",\"offset\":64,\"data\":\"%02000d\",\"text\":\"hide-me\","
+             "\"password\":\"hide-me\",\"x\\u0000hide-me\":123,\"hide-me\":{\"value\":\"hide-me\"}},"
+             "\"_meta\":{\"token\":\"" SAMPLE_TOKEN "\"}}}",
+             0);
+    assert(post(message, LEGACY) == 200);
+    body = activity_detail(latest(), &expired);
+    assert(body && body->redacted && body->truncated && !strstr(body->text, "000000") &&
+           !strstr(body->text, "hide-me") && !strstr(body->text, "password") &&
+           !strstr(body->text, SAMPLE_TOKEN) && strstr(body->text, "\"offset\": 64") &&
+           strstr(body->text, "\"data\": \"[redacted]\""));
+    strcpy(message, START ",\"arguments\":{");
+    for (int i = 0; i < 65; i++)
+        snprintf(message + strlen(message), sizeof message - strlen(message), "%s\"k%d\":0",
+                 i ? "," : "", i);
+    strcat(message, "}}}");
+    assert(post(message, LEGACY) == 200);
+    body = activity_detail(latest(), &expired);
+    assert(body && body->truncated && strlen(body->text) == DetailBytes - 1);
+    for (int i = 0; i < HistoryCapacity; i++)
+        activity_denied(LogPeer);
+    assert(!activity_detail(latest(), &expired) && !expired);
+    assert(post(ping, LEGACY) == 200 && activity_detail(latest(), &expired));
+    activity_clear();
+    assert(!activity_row(0) && activity_capturing());
+    assert(post(ping, LEGACY) == 200 && activity_detail(latest(), &expired));
+    assert(activity_capture(false) && !activity_detail(latest(), &expired) && !expired);
+    assert(activity_capture(true) && !activity_detail(latest(), &expired));
+    assert(activity_capture(false));
+    puts("PASS opt-in body previews, redaction, denied/invalid requests, truncation, eviction, wrap "
+         "and wipe");
+}
 #endif
 
 int main(void) {
@@ -177,11 +243,38 @@ int main(void) {
     assert(!private_interface(0xc0a80108, 0xff00ff00));
     assert(!private_interface(0xc0a80108, 0));
     puts("PASS private interfaces, valid subnet masks, same subnet and /24 limit");
+    Options decoded;
+    char blank[TokenChars] = {0};
+    assert(decode_options(&decoded, 'PM02', 0, 0, SAMPLE_TOKEN, true) && decoded.https &&
+           decoded.bearer);
+    assert(!decode_options(NULL, 'PM02', 0, 0, SAMPLE_TOKEN, false));
+    assert(!decode_options(NULL, 'PM02', 'H', 'N', SAMPLE_TOKEN, true));
+    assert(!decode_options(NULL, 'PM03', 0, 0, blank, false));
+    assert(!decode_options(NULL, 'PM03', 'S', 'N', blank, false));
+    assert(!decode_options(NULL, 'PM03', 'H', 'B', blank, false));
+    assert(!decode_options(NULL, 'PM04', 'H', 'N', blank, false));
+    for (int t = 0; t < 2; t++)
+        for (int b = 0; b < 2; b++) {
+            assert(decode_options(&decoded, 'PM03', t ? 'S' : 'H', b ? 'B' : 'N',
+                                  b ? SAMPLE_TOKEN : blank, t));
+            assert(decoded.https == t && decoded.bearer == b);
+        }
+    puts("PASS legacy protected settings, all four new modes and fail-closed decoding");
     const char *valid = credential;
     assert(post(PING, LEGACY "aUthorization: Bearer bogus\r\n") == 400);
     assert(post(PING, LEGACY "Origin: null\r\n") == 403);
     credential = "";
-    assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", LEGACY) == 401);
+    options = (Options){0};
+    const char *discovery = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
+    assert(post(discovery, LEGACY) == 200 && strstr(sink, "classic_mac_ping"));
+    assert(post(discovery, LEGACY "Origin: null\r\n") == 403);
+    assert(post(discovery, LEGACY "X-Forwarded-For: 10.0.2.2\r\n") == 403);
+    assert(post(discovery, LEGACY "Authorization: Bearer abc\r\n") == 400);
+    consent = false;
+    assert(post(discovery, LEGACY) == 403);
+    consent = true;
+    options = (Options){.https = true, .bearer = true, .token = SAMPLE_TOKEN};
+    assert(post(discovery, LEGACY) == 401);
     assert(post(PING, LEGACY "Authorization: Bearer bogus\r\n") == 401);
     assert(post(PING, LEGACY "Authorization: Bearer  " SAMPLE_TOKEN "\r\n") == 401);
     assert(post(PING, LEGACY "Authorization: Bearer " SAMPLE_TOKEN ",bad\r\n") == 401);
@@ -244,6 +337,7 @@ int main(void) {
                !strcmp(activity_name(r->kind), invalid[n][0]));
     }
     test_activity();
+    test_bodies();
     int before = invoked;
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{"
                 "\"name\":\"classic_mac_read_text\",\"arguments\":{\"path\":"

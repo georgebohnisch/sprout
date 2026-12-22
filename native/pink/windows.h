@@ -3,7 +3,7 @@
 #include "pink.h"
 #include <Multiverse.h>
 
-typedef enum { EnterCode, AskControl, Serving, Paused, SetupFailure } Phase;
+typedef enum { AskControl, Serving, Paused, SetupFailure } Phase;
 typedef struct {
     Phase phase;
     unsigned digits;
@@ -17,5 +17,7 @@ void panel_changed(void);
 void refresh_windows(void);
 void window_event(EventRecord *event);
 void primary_action(void);
+void reset_keys(void);
+int prepare_keys(void);
 void code_input(unsigned key);
 #endif

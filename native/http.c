@@ -95,6 +95,11 @@ static int parse_headers(Exchange *x, const char *ticket) {
                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~") !=
             strlen(p))
             return 400;
+#ifdef PINK_MAC
+        if (same(p, "forwarded") || same(p, "via") || same(p, "x-forwarded-for") ||
+            same(p, "x-forwarded-host") || same(p, "x-forwarded-proto") || same(p, "x-real-ip"))
+            return 403;
+#endif
         if (same(p, "origin"))
             return 403; /* native non-browser clients only */
         if (same(p, "transfer-encoding") || same(p, "content-encoding") || same(p, "expect") ||

@@ -1,3 +1,5 @@
 PinkMCP - version change
 
-This build uses HTTPS with a bearer token. Older MCP Identity files and unlock codes belong to a different build. Keep that application and all its files separate. Do not overwrite the existing installation. The latest package is a local test preview. Follow Read Me and docs/pink-mac.md for the new setup.
+Fresh settings are HTTP, no authentication and server stopped. Anyone on the permitted private LAN can control the Mac after Start Server. For private work enable HTTPS and a bearer token in Edit > Preferences. Existing HTTPS and bearer settings remain protected.
+
+Earlier MCP Identity files and unlock codes belong to a different build. Keep that application and all its files separate. Follow Read Me and docs/pink-mac.md for setup.

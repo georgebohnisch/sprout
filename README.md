@@ -2,7 +2,9 @@
 
 **PinkMCP for Mac OS 9** · [Setup, screenshots, client trust and verification](docs/pink-mac.md)
 
-This PowerPC app serves 38 tools directly through HTTPS with a bearer token. Choose **Allow Control** locally. Sharing lasts until you stop it, quit or the network changes. **Edit → Preferences…** manages optional launch at startup, token changes and public certificate export. The compact [Request Log](docs/pink-mac.md#server-status-and-request-log) keeps the last 128 requests in 1.5 KiB, including client IP, method or tool and outcome. The native build passed all 38 tools on Mac OS 9.2.1 in isolated QEMU. It has no Python bridge, host helper or client certificate requirement. First setup requires a private cryptographic random value and client CA trust. There is no anonymous or plaintext mode.
+This single PowerPC app serves 38 native MCP tools. A new installation opens with **Server Stopped**, HTTP and **no authentication**. Choose **Start Server** only on a trusted, isolated private LAN. **Anyone on the permitted network can control the Mac while it is running.** HTTP exposes traffic and any token. **Stop Server** disconnects clients and leaves the app open.
+
+Use **Edit → Preferences…** to select HTTPS, require a bearer token, export the public CA or opt into launching the app at startup. For private work, use both HTTPS and a token. There is no Python bridge, host helper or client certificate requirement. The [Request Log](docs/pink-mac.md#server-status-and-request-log) keeps 128 summaries with client IP and tool name, plus up to eight redacted body previews when enabled. All 38 tools passed in all four modes in isolated Mac OS 9.2.1 QEMU.
 
 The [previous mutual TLS build and earlier physical iMac results](docs/pink-mtls-history.md#physical-imac-december-22-2026) are preserved at `9b98bb4`. Its enrollment and unlock code don't apply to this version.
 
@@ -10,7 +12,7 @@ The [previous mutual TLS build and earlier physical iMac results](docs/pink-mtls
 
 `SecureMac` runs 38 MCP tools in one PowerPC app, including TLS 1.3, HTTP, JSON-RPC, PNG and MacBinary. It requires a pinned client certificate and **Allow Control** in the guest. The HTTPS build uses disposable credentials and a restricted QEMU network. It has no Python server or translation process. Keep this disposable build in QEMU.
 
-The [eight additional tools](docs/native-extensions.md) wait for windows and dialogs, inspect standard controls, search a specified folder, copy, move or rename files, and report system information. They run only in the authenticated HTTPS build.
+The [eight additional tools](docs/native-extensions.md) wait for windows and dialogs, inspect standard controls, search a specified folder, copy, move or rename files, and report system information. They are available in PinkMCP and the separate SecureMac HTTPS build.
 
 **Offline tool port** · [Tool-by-tool results and transfer contract](docs/native-tools.md)
 

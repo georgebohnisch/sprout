@@ -66,7 +66,7 @@ extern int32_t OTInetGetInterfaceInfo(Interface *, int32_t);
 
 #ifdef PINK_MAC
 #ifndef KIT_HTTPS
-#error Pink Mac requires HTTPS
+#error Pink Mac requires the full MCP transport build
 #endif
 static uint32_t bound_address, bound_mask;
 static char ip[32];
@@ -80,6 +80,7 @@ bool address_current(void) {
            now.mask == bound_mask;
 }
 #include "pink/lan.h"
+#include "pink/pink.h"
 static bool permitted_peer(uint32_t peer) {
     return same_lan(bound_address, bound_mask, peer);
 }
@@ -135,7 +136,7 @@ static int32_t enable_rebind(Endpoint ep) {
     return 0;
 }
 
-int start_listener(void) {
+static int start_transport(void) {
     for (int i = 0; i < 3; ++i)
         client.words[i] = words + i;
     client.application = 1;
@@ -143,6 +144,30 @@ int start_listener(void) {
     if (err)
         return err;
     initialized = true;
+    return 0;
+}
+#ifdef PINK_MAC
+/* Query the private interface for Preferences without opening any port. */
+bool lan_address(char *out) {
+    *out = 0;
+    bool temporary = !initialized;
+    if (temporary && start_transport())
+        return false;
+    Interface iface = {0};
+    bool ok = !OTInetGetInterfaceInfo(&iface, -1) && private_interface(iface.address, iface.mask);
+    if (ok)
+        OTInetHostToString(iface.address, out);
+    if (temporary)
+        stop_listener();
+    return ok;
+}
+#endif
+int start_listener(void) {
+    if (initialized || listener)
+        return -3;
+    int32_t err = start_transport();
+    if (err)
+        return err;
     listener = endpoint(&err);
     if (err || !listener)
         return err ? err : -1;

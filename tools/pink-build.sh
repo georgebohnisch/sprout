@@ -1,11 +1,11 @@
 #!/bin/sh
-# Build the key-free application. Provision a fresh local identity on first launch.
+# Build the key-free application. HTTPS identity setup is optional in Preferences.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
 mkdir -p scratch/pink
-test ! -e scratch/pink/boot.lock || { echo "Stop the TLS VM first." >&2; exit 1; }
-test ! -e scratch/pink/lab.sock || { echo "Stop the TLS VM first." >&2; exit 1; }
+test ! -e scratch/pink/boot.lock || { echo "Stop the PinkMCP VM first." >&2; exit 1; }
+test ! -e scratch/pink/lab.sock || { echo "Stop the PinkMCP VM first." >&2; exit 1; }
 prefix=${RETRO68:-"$PWD/../classic-mcp/scratch/retro68-ppc"}
 tree=${RETRO68_SOURCE:-"$PWD/../classic-mcp/scratch/Retro68"}
 test "$(git -C "$tree" rev-parse HEAD)" = a4a389c41e90b1095a40ccf13f28678b6cfbba86

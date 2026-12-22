@@ -116,6 +116,9 @@ typedef struct {
     int fields[10]; /* positive = required, negative = optional */
 } Tool;
 extern const Tool tools[ToolCount];
+#ifdef PINK_MAC
+const char *field_name(int field);
+#endif
 typedef struct {
     enum ToolID id;
     char *s[FieldCount]; /* Mac Roman, or ASCII base64 for Data */

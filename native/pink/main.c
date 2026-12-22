@@ -7,8 +7,28 @@
 
 Panel panel;
 bool quitting;
-static bool loaded, networkChanged, stopping;
-void pause_sharing(void) {
+static bool networkChanged, stopping;
+/* TLS setup is optional. A failed initialization must never change the
+   selected transport. Discarding uncommitted keys restores saved settings. */
+void reset_keys(void) {
+    secure_teardown();
+    int err = load_options();
+    if (err || options.https) {
+        panel.problem = err ? err : NoState;
+        panel.phase = SetupFailure;
+    }
+}
+int prepare_keys(void) {
+    if (has_certificate())
+        return 0;
+    if (panel.phase == Serving || panel.phase == SetupFailure)
+        return NoState;
+    int e = secure_setup();
+    if (e)
+        reset_keys();
+    return e;
+}
+void stop_server(void) {
     if (remote_consent())
         stopping = true;
 }
@@ -22,8 +42,6 @@ uint32_t activity_clock(void) {
     return now;
 }
 void code_input(unsigned c) {
-    if (panel.phase != EnterCode)
-        return;
     unsigned n = panel.digits;
     if (c == 27) {
         crypto_wipe(unlock_code, sizeof unlock_code);
@@ -51,30 +69,21 @@ void code_input(unsigned c) {
         n++;
     }
     panel.digits = n;
-    panel.problem = 0;
 }
 void primary_action(void) {
-    if (panel.phase == Serving || panel.phase == SetupFailure) {
-        quitting = true;
+    if (panel.phase == Serving) {
+        stop_server();
         return;
     }
     ProcessSerialNumber me, front;
     if (GetCurrentProcess(&me) || GetFrontProcess(&front) || memcmp(&me, &front, sizeof me) || quitting)
         return;
-    if (panel.phase == EnterCode) {
-        if (panel.digits != 2 * CodeBytes)
-            return;
-        panel.problem = secure_setup();
-        panel.digits = 0;
-        loaded = !panel.problem;
-        if (loaded)
-            panel.phase = AskControl;
-        else {
-            secure_teardown();
-            if (panel.problem != BadCode)
-                panel.phase = SetupFailure;
-        }
-    } else if (loaded && keys_absent()) {
+    if (panel.phase != AskControl && panel.phase != Paused)
+        return;
+    if (!valid_options(&options) || (options.https && !has_certificate())) {
+        panel.problem = NoState;
+        panel.phase = SetupFailure;
+    } else {
         panel.problem = start_listener();
         if (panel.problem) {
             stop_listener();
@@ -124,14 +133,10 @@ int main(void) {
     InitCursor();
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(quit_event), 0,
                           false);
-    int profile = profile_exists();
-    if (profile) {
-        panel.problem = profile < 0 ? profile : secure_setup();
-        loaded = panel.problem == 0;
-        if (!loaded && profile > 0)
-            secure_teardown();
-        panel.phase = loaded ? AskControl : SetupFailure;
-    }
+    panel.problem = load_options();
+    if (!panel.problem && options.https)
+        panel.problem = secure_setup();
+    panel.phase = panel.problem ? SetupFailure : AskControl;
     if (!open_windows())
         return 1;
     uint32_t last = 0;
@@ -154,9 +159,9 @@ int main(void) {
         }
     }
     stop_listener();
-    if (loaded)
-        secure_teardown();
+    secure_teardown();
     crypto_wipe(unlock_code, sizeof unlock_code);
+    activity_capture(false);
     activity_clear();
     close_windows();
     return 0;

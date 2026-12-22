@@ -135,6 +135,11 @@ static const char *names[FieldCount] = {
     "path",       "creator",   "name",      "app",       "event",  "offset", "length",      "overwrite",
     "filename",   "macbinary", "file_type", "data",      "total",  "target", "owner",       "title",
     "timeout_ms", "pattern",   "extension", "max_depth", "limit",  "source", "destination", "new_name"};
+#ifdef PINK_MAC
+const char *field_name(int field) {
+    return names[field];
+}
+#endif
 #define STR "\"type\":\"string\""
 #define INT "\"type\":\"integer\""
 #define BOOL "\"type\":\"boolean\""

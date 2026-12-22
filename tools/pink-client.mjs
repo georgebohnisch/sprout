@@ -2,9 +2,10 @@
 // stay fixed. Only the actual socket destination depends on DHCP.
 import {isIPv4} from 'node:net';
 import {readFileSync} from 'node:fs';
-import {Agent,request} from 'node:https';
+import https from 'node:https';
+import http from 'node:http';
 import {createRequire} from 'node:module';
-import {endpoint,hostname,readPrivate} from './pink-profile.mjs';
+import {endpoint as secureEndpoint,hostname,readPrivate} from './pink-profile.mjs';
 
 export function route(ip,lab=false) {
   if (!isIPv4(ip) || (lab ? ip!=='127.0.0.1' : !/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(ip)))
@@ -34,14 +35,26 @@ export function bearer(dir,lab) {
 
 // On real OS 9, launching or opening a document can suspend the server for
 // longer than its short keep-alive window. End that response cleanly so the
-// next call uses a fresh authenticated socket. Never replay the operation.
+// next call uses a fresh socket. Never replay the operation.
 const releaseAfter = new Set(['launch_app','open_document','activate_app','quit_app','send_appleevent']
   .map(name=>'classic_mac_'+name));
 
-export async function connect(dir,ip,lab=false) {
+export function modeOptions(lab, choice) {
+  const mode=choice??(lab ? process.env.PINK_LAB_MODE||'http' : 'https-bearer');
+  if(!['http','http-bearer','https','https-bearer'].includes(mode)) throw new Error('Invalid server mode');
+  const encrypted=mode.startsWith('https');
+  const endpoint=new URL(secureEndpoint);
+  if(!encrypted)endpoint.protocol='http:';
+  return {mode,endpoint,encrypted,token:mode.endsWith('-bearer')};
+}
+
+export async function connect(dir,ip,lab=false,choice) {
   const require=createRequire(new URL('../scratch/sdk/package.json',import.meta.url));
   const {Client,StreamableHTTPClientTransport}=require('@modelcontextprotocol/client');
-  const tls=identity(dir,ip,lab), authorization=bearer(dir,lab);
+  const {endpoint,encrypted,token}=modeOptions(lab,choice);
+  const tls=encrypted?identity(dir,ip,lab):{lookup:route(ip,lab),family:4};
+  const credentials=token?{authorization:bearer(dir,lab)}:{};
+  const {Agent,request}=encrypted?https:http;
   const agent=new Agent({keepAlive:true,maxSockets:1,maxCachedSessions:0});
   const transport=new StreamableHTTPClientTransport(endpoint,{
     fetch:async (url,options)=>{
@@ -50,7 +63,7 @@ export async function connect(dir,ip,lab=false) {
       const body=Buffer.from(await req.arrayBuffer());
       const message=JSON.parse(body.toString('utf8'));
       const release=message.method==='tools/call' && releaseAfter.has(message.params?.name);
-      const headers={...Object.fromEntries(req.headers),authorization,host:endpoint.host,connection:release?'close':'keep-alive',
+      const headers={...Object.fromEntries(req.headers),...credentials,host:encrypted||lab?endpoint.host:ip+':19862',connection:release?'close':'keep-alive',
         'content-length':String(body.length)};
       return new Promise((resolve,reject)=>{
         const q=request(endpoint,{...tls,method:'POST',headers,agent,

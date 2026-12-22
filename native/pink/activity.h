@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* No JSON strings or pointers into the request arena cross this boundary. */
+/* No pointers into the request arena are retained. */
 enum ActivityKind {
     LogHTTP,
     LogTLS,
@@ -19,12 +19,21 @@ enum ActivityKind {
     LogToolBase
 };
 enum ActivityResult { LogRunning, LogOK, LogInvalid, LogDenied, LogError, LogFailed };
-enum { HistoryCapacity = 128 };
+enum { HistoryCapacity = 128, DetailCount = 8, DetailBytes = 1024 };
+typedef struct {
+    char text[DetailBytes];
+    bool redacted, truncated;
+} LogDetail;
+struct yyjson_val;
+bool activity_capturing(void);
+bool activity_capture(bool enable);
+void activity_body(struct yyjson_val *root, size_t length);
 typedef struct {
     uint32_t seconds, peer;
     uint16_t bytes;
     uint8_t kind, result;
 } LogRow;
+const LogDetail *activity_detail(const LogRow *row, bool *expired);
 typedef struct {
     uint32_t requests, errors, revision;
     unsigned count;

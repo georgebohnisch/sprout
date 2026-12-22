@@ -36,22 +36,22 @@ async function key(...codes) {
 }
 // Exercise the app's event pump during a partial read, before its 180-tick
 // deadline. QEMU itself keeps the forwarding socket until quit-vm.
-async function quitWhileReading() {
-  const peer = net.createConnection({host:'127.0.0.1', port:19861});
+async function quitWhileReading(stopServer=false) {
+  const peer = net.createConnection({host:'127.0.0.1', port:stopServer?19862:19861});
   let error, bytes = 0;
   peer.on('error', err => { error = err; });
   peer.on('data', data => { bytes += data.length; });
   const closed = new Promise(resolve => peer.once('close', () => resolve(true)));
   try {
     await once(peer,'connect');
-    peer.write('POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:19861\r\n');
+    peer.write('POST /mcp HTTP/1.1\r\nHost: '+(stopServer?'10.0.2.15:19862':'127.0.0.1:19861')+'\r\n');
     await pause(450);
     assert.ok(!peer.destroyed, 'Start the demo first');
-    await key('meta_l','q');
+    await key('meta_l',stopServer?'l':'q');
     assert.ok(await Promise.race([closed, pause(1700, false, {ref:false})]), 'Still connected');
     if (error && error.code !== 'ECONNRESET') throw error;
     assert.equal(bytes, 0);
-    console.log('PASS quit during partial request, connection closed without a reply');
+    console.log('PASS',stopServer?'stop':'quit','during partial request, connection closed without a reply');
   } finally {
     peer.destroy();
   }
@@ -61,6 +61,18 @@ try {
   await rpc('qmp_capabilities');
   for (const action of process.argv.slice(2)) {
     switch (action) {
+      case 'stop-during-read':assert.ok(pink);await quitWhileReading(true);break;
+      case 'click': case 'double-click':
+        assert.ok(pink);
+        for(let i=0;i<(action==='click'?1:2);i++){
+          for(const down of [true,false]){
+            await rpc('input-send-event',{events:[{type:'btn',data:{button:'left',down}}]});
+            await pause(100);
+          }
+        }
+        await pause(580);
+        break;
+      case 'copy-detail': assert.ok(pink);await key('meta_l','a');await key('meta_l','c');break;
       case 'status':
         console.log(await rpc('query-status'));
         console.log(await rpc('human-monitor-command',{'command-line':'info usernet'}));
@@ -97,7 +109,11 @@ try {
         assert.ok(pink);
         await key(action==='oldest'?'home':'end');
         break;
-      case 'allow-pink':
+      case 'toggle-https':case 'toggle-bearer':case 'stop-server':case 'new-token':
+        assert.ok(pink);
+        await key('meta_l',{'toggle-https':'t','toggle-bearer':'b','stop-server':'s','new-token':'g'}[action]);
+        await pause(650);break;
+      case 'toggle-server':case 'allow-pink':
         assert.ok(pink);
         await key('meta_l','l');
         await pause(1000);

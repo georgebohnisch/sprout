@@ -1,11 +1,12 @@
-/* Serial TLS state machine for the cooperative Mac event loop. Open
-   Transport is nonblocking. Allow short bursts on the same verified connection. */
+/* One serial MCP endpoint. Only the PinkMCP build can select plain HTTP.
+   The chosen connection type is fixed for the full local approval. */
 #include "secure.h"
 #include "identity.h"
 #include "glue.h"
 #ifdef PINK_MAC
 #include "../pink/pink.h"
 static bool authorized;
+static void *http_peer;
 #endif
 #include <mbedtls/platform_util.h>
 
@@ -65,13 +66,13 @@ void secure_teardown(void) {
     mbedtls_ssl_config_free(&config);
     free_identity();
 }
-static int send_tls(void *peer, const unsigned char *p, size_t len) {
+static int send_transport(void *peer, const unsigned char *p, size_t len) {
     int32_t n = OTSnd(peer, (void *)p, len, 0);
     if (!n || n == Flow || n == NoData)
         return MBEDTLS_ERR_SSL_WANT_WRITE;
     return n > 0 ? n : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
 }
-static int recv_tls(void *peer, unsigned char *p, size_t len) {
+static int recv_transport(void *peer, unsigned char *p, size_t len) {
     uint32_t flags = 0;
     int32_t n = OTRcv(peer, p, len, &flags);
     if (!n || n == Flow || n == NoData)
@@ -88,6 +89,10 @@ static bool within(uint32_t mark, uint32_t ticks) {
     return (uint32_t)(TickCount() - mark) < ticks;
 }
 static bool transport_live(void) {
+#ifdef PINK_MAC
+    if (!options.https)
+        return http_peer != NULL && within(started, RequestTicks);
+#endif
     return ready && verified && within(started, RequestTicks);
 }
 static bool allowed(void) {
@@ -102,7 +107,8 @@ bool secure_session(void) {
 }
 #ifdef PINK_MAC
 int pink_authorize(const char *auth) {
-    if (!allowed())
+    authorized = false;
+    if (!allowed() || !address_current())
         return 403;
     int status = check_authorization(auth, TickCount());
     authorized = status == 0;
@@ -113,7 +119,13 @@ static bool send_all(const void *data, size_t n) {
     const uint8_t *p = data;
     uint32_t mark = TickCount();
     while (n && allowed() && within(mark, WriteTicks)) {
-        int written = mbedtls_ssl_write(&ssl, p, n);
+        int written;
+#ifdef PINK_MAC
+        if (http_peer)
+            written = send_transport(http_peer, p, n);
+        else
+#endif
+            written = mbedtls_ssl_write(&ssl, p, n);
         if (written > 0) {
             n -= written;
             p += written;
@@ -168,7 +180,7 @@ static bool append_chunk(void *ctx, const void *bytes, size_t n) {
     return true;
 }
 int secure_dispatch(yyjson_val *root, const char *id, bool modern) {
-    if (!allowed() || streaming)
+    if (!allowed() || !secure_session() || streaming)
         return 403;
     streaming = true;
     int n = snprintf((char *)chunk.bytes, Block,
@@ -191,11 +203,23 @@ static int receive(bool continuing) {
         if (!space)
             return 413;
         uint8_t *dest = (uint8_t *)request.input + request.used;
-        int n = mbedtls_ssl_read(&ssl, dest, space);
+        int n;
+#ifdef PINK_MAC
+        if (http_peer)
+            n = recv_transport(http_peer, dest, space);
+        else
+#endif
+            n = mbedtls_ssl_read(&ssl, dest, space);
         if (n > 0) {
             if (!request.used)
                 mark = TickCount();
             request.used += n;
+#ifdef PINK_MAC
+            /* Refuse a TLS record or any binary preface on the HTTP listener.
+               Never probe a different protocol when parsing fails. */
+            if (http_peer && (request.input[0] < 'A' || request.input[0] > 'Z'))
+                return 0;
+#endif
             int status = handle_http(&request, NULL);
             if (status)
                 return status;
@@ -229,10 +253,15 @@ static int exchange(bool continuing) {
 static int burst(void) {
     int result = 0;
     for (int i = 0; i < MaxBurst && allowed(); i++) {
+#ifdef PINK_MAC
+        if (options.https && !has_certificate())
+            return 0;
+#else
         if (!keys_absent()) {
             quitting = true;
             return 0;
         }
+#endif
         expire_upload();
         request.reuse = i + 1 < MaxBurst;
         streaming = false;
@@ -259,19 +288,32 @@ static int burst(void) {
     return result;
 }
 int https_serve(void *peer) {
-    if (!ready || !remote_consent())
+    if (!remote_consent())
         return 0;
     started = TickCount();
     verified = streaming = false;
 #ifdef PINK_MAC
     authorized = false;
+    if (!address_current())
+        return 0;
+    if (!options.https) {
+        http_peer = peer;
+        int result = burst();
+        http_peer = NULL;
+        authorized = false;
+        if (!result)
+            discard_upload();
+        return result;
+    }
     if (!has_certificate())
         return 0;
 #endif
+    if (!ready)
+        return 0;
     mbedtls_ssl_init(&ssl);
     int status = 0, err = mbedtls_ssl_setup(&ssl, &config);
     if (!err) {
-        mbedtls_ssl_set_bio(&ssl, peer, send_tls, recv_tls, NULL);
+        mbedtls_ssl_set_bio(&ssl, peer, send_transport, recv_transport, NULL);
         do {
             err = mbedtls_ssl_handshake(&ssl);
         } while (retry(err) && remote_consent() && within(started, HandshakeTicks));

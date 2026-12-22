@@ -1,11 +1,13 @@
-PinkMCP - PowerPC - private lab build
+PinkMCP for Mac OS 9 - PowerPC - private LAN prototype
 
-Copy PinkMCP to your local disk with both forks. If needed, expand PinkMCP.bin with StuffIt Expander. Never copy System Folder preferences from another Mac. This version does not use older MCP Identity files or unlock codes.
+Copy PinkMCP to a local disk with both forks. If needed, expand PinkMCP.bin with StuffIt Expander. Keep previous apps, keys and their preferences separate. Never copy MCP TLS Server to another Mac.
 
-Check Date & Time and the time zone. For the first launch only, supply 256 bytes from a trusted cryptographic random source. For example, run openssl rand -hex 256 in a private terminal on a trusted computer. Paste the 512 hex digits into Set Up HTTPS and press Return. A successful paste clears the classic Mac clipboard. Keep that input secret and never reuse it. The server generates the keys on this Mac. Back up your files, but do not restore or clone the MCP TLS Server state.
+The server starts stopped. Fresh settings are HTTP and no authentication. Anyone on the permitted network can control your Mac when the server is running. HTTP lets an observer read and replay traffic, including tokens, screen data, files and input. Only start it on an isolated, trusted LAN. Never forward port 19862.
 
-In Edit > Preferences, export the public CA to the Desktop and verify its SHA-256 fingerprint on the client before trusting it. Use Show to read the token privately. Save changes with OK. Launch at startup is optional. It opens the app with sharing off.
+Open Edit > Preferences to see the URL. Choose Start Server and use the displayed URL in a local Streamable HTTP MCP client. Stop Server disconnects clients and leaves PinkMCP open. File > Quit exits. Launch at startup is optional and opens the app with the server stopped.
 
-Use https://pink-mac.home.arpa:19862/mcp and an Authorization header with Bearer, a space, and the token. Set that local DNS name to this Mac's current IP. Use the exported CA for this client. Keep certificate verification on. Only allow trusted devices on the same private subnet. Never forward port 19862.
+For private work, stop the server and check Use HTTPS and Require bearer token. Check Date & Time and the time zone. Use Set Up Keys with 512 fresh hex digits from a trusted computer (openssl rand -hex 256). Keep the input private. A successful paste clears the classic Clipboard. Choose Create Keys, then OK. Discard the original digits. Reopen Preferences, export PinkMCP.pem and verify its SHA-256 certificate fingerprint against both lines here before trusting it. Map pink-mac.home.arpa to the current IP on the client and use the displayed HTTPS URL. Use Show while stopped to get the bearer token privately. Send the token only in the Authorization header.
 
-Allow Control gives authenticated clients full control, including files and input. Sharing stays on until stopped or the address changes. Preferences > Stop Sharing pauses it. Stop & Quit exits. Request Log keeps the newest 128 entries in memory. See docs/pink-mac.md for full setup and recovery instructions.
+Window > Request Log keeps 128 summaries in memory. Capture Bodies optionally keeps up to eight redacted previews, 1 KB each. Double-click a row or choose View Request. Disabling capture discards previews. Clear Log erases saved entries. The Clipboard is separate.
+
+See docs/pink-mac.md for configuration, certificate checks and recovery.

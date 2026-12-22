@@ -17,7 +17,11 @@ static uint64_t arena[6400];
 #define VERSIONS "[\"" STATELESS_VERSION "\",\"" LAB_VERSION "\"]"
 #ifdef KIT_HTTPS
 #include "secure/secure.h"
+#ifdef PINK_MAC
+#define SERVER_INFO "{\"name\":\"pink-mcp\",\"version\":\"0.3.0\"}"
+#else
 #define SERVER_INFO "{\"name\":\"classic-mac-https\",\"version\":\"0.2.0\"}"
+#endif
 #else
 #define SERVER_INFO "{\"name\":\"native-os9-lab\",\"version\":\"0.1.0\"}"
 #endif
@@ -239,10 +243,15 @@ int handle_rpc(Exchange *x) {
 #endif
     if (!request_id) {
         /* This server has no notification actions. Never dispatch a tool without an ID. */
-        return x->version && !strcmp(x->version, LAB_VERSION) && !x->method && !x->name &&
-                       !strncmp(yyjson_get_str(method), "notifications/", 14)
-                   ? 202
-                   : 400;
+        int status = x->version && !strcmp(x->version, LAB_VERSION) && !x->method && !x->name &&
+                             !strncmp(yyjson_get_str(method), "notifications/", 14)
+                         ? 202
+                         : 400;
+#ifdef PINK_MAC
+        if (status == 202)
+            activity_body(root, x->length);
+#endif
+        return status;
     }
     if (!yyjson_is_int(request_id) && !(yyjson_is_str(request_id) && yyjson_get_len(request_id) <= 128))
         return invalid(x);
@@ -252,6 +261,9 @@ int handle_rpc(Exchange *x) {
     int error = check_version(x, id, method, params, &pool);
     if (error)
         return error;
+#ifdef PINK_MAC
+    activity_body(root, x->length);
+#endif
     if (x->modern && yyjson_equals_str(method, "server/discover"))
         return result(x, id, discover);
     if (!x->modern && yyjson_equals_str(method, "initialize")) {

@@ -14,7 +14,7 @@ const call=async (name,args={},error=false)=>{
 try{
   const {tools}=await client.listTools();
   assert.equal(tools.length,38);
-  const status='Classic MCP HTTPS', history='Request Log';
+  const status='Classic MCP', history='Request Log';
   const controls=async title=>{
     const page=await call('get_window_controls',{owner:'PinkMCP',title});
     assert.ok(page.matched && page.title===title);
@@ -29,7 +29,7 @@ try{
     await pause(360);
   };
   let buttons=await controls(status);
-  assert.ok(buttons.some(b=>b.label==='Stop & Quit'));
+  assert.ok(buttons.some(b=>b.label==='Stop Server'));
   if(buttons.some(b=>b.label==='Hide Log'))await click(buttons,'Hide Log');
   assert.ok(!(await call('list_windows')).includes(history));
   assert.equal(await call('ping'),'pong');

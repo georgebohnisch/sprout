@@ -72,7 +72,7 @@ struct tm *mbedtls_platform_gmtime_r(const mbedtls_time_t *t, struct tm *out) {
 typedef struct {
     uint32_t version;
     uint16_t rootLen, certLen, keyLen;
-    uint8_t reserved[2];
+    uint8_t transport, auth;
     char token[32];
     uint8_t next[CodeBytes], root[768], cert[768], secret[256], checksum[32];
 } Profile;
@@ -105,19 +105,34 @@ static int load_bytes(FSSpec *path, Profile *out) {
         return NoState;
     uint8_t digest[32];
     crypto_blake2b(digest, 32, (uint8_t *)out, offsetof(Profile, checksum));
-    if (crypto_verify32(digest, out->checksum) || out->version != 'PM02' || !out->keyLen ||
-        out->keyLen > sizeof out->secret || !out->rootLen || out->rootLen > sizeof out->root ||
-        !out->certLen || out->certLen > sizeof out->cert || out->reserved[0] || out->reserved[1] ||
-        memchr(out->token, 0, 32))
+    bool keys = out->keyLen != 0;
+    if (crypto_verify32(digest, out->checksum) || out->keyLen > sizeof out->secret ||
+        out->rootLen > sizeof out->root || out->certLen > sizeof out->cert ||
+        (out->rootLen != 0) != keys || (out->certLen != 0) != keys ||
+        !decode_options(NULL, out->version, out->transport, out->auth, out->token, keys))
         return NoState;
     return 0;
 }
-int profile_exists(void) {
+
+bool stored_keys(void) {
+    return profile.keyLen != 0;
+}
+
+int load_options(void) {
     if (FindFolder(-32768, kPreferencesFolderType, true, &volume, &folder))
         return NoState;
     int e = FSMakeFSSpec(volume, folder, filename, &file);
     existing = !e;
-    return e == fnfErr ? 0 : e ? NoState : 1;
+    crypto_wipe(&profile, sizeof profile);
+    crypto_wipe(&options, sizeof options);
+    if (e == fnfErr)
+        return 0; /* only a new installation gets the factory defaults */
+    if (e || load_bytes(&file, &profile))
+        return NoState;
+    return decode_options(&options, profile.version, profile.transport, profile.auth, profile.token,
+                          stored_keys())
+               ? 0
+               : NoState;
 }
 static int write_bytes(FSSpec *dest, void *bytes, int32_t length) {
     int16_t fd;
@@ -161,18 +176,24 @@ static int persist(void) {
     return err;
 }
 int save_options(const Options *next) {
-    if (!cleared || !existing || !next || strlen(next->token) != TokenChars)
+    if (!valid_options(next) || (next->https && !has_certificate()) || remote_consent())
         return NoState;
-    memcpy(profile.token, next->token, 32);
+    profile.version = 'PM03';
+    profile.transport = next->https ? 'S' : 'H';
+    profile.auth = next->bearer ? 'B' : 'N';
+    memcpy(profile.token, next->token, TokenChars);
     int e = persist();
     if (e) {
         cleared = false;
         return e;
     }
+    clear_failures();
     options = *next;
     return 0;
 }
 int generate_token(char *token) {
+    if (!has_certificate())
+        return NoState;
     uint8_t raw[16];
     int err = psa_generate_random(raw, sizeof raw);
     if (!err)
@@ -273,7 +294,6 @@ static int certificate(mbedtls_pk_context *root, bool ca, uint8_t *out, uint16_t
 static int issue(void) {
     mbedtls_pk_context ca;
     mbedtls_pk_init(&ca);
-    profile.version = 'PM02';
     int e = new_key(&ca);
     if (!e)
         e = new_key(&key);
@@ -289,9 +309,6 @@ static int issue(void) {
         profile.keyLen = n;
         memmove(profile.secret, profile.secret + sizeof profile.secret - n, n);
         crypto_wipe(profile.secret + n, sizeof profile.secret - n);
-        e = generate_token(options.token);
-        if (!e)
-            memcpy(profile.token, options.token, 32);
     }
     return e;
 }
@@ -313,13 +330,8 @@ int load_identity(void) {
     epoch = now;
     base_ticks = TickCount();
     mbedtls_platform_set_time(utc_now);
-    int state = profile_exists();
-    if (state < 0)
-        return state;
-    if (existing) {
-        if (load_bytes(&file, &profile))
-            return NoState;
-    } else {
+    bool reuse = stored_keys();
+    if (!reuse) {
         /* The installer must supply unique random bytes. Reject obvious
            placeholders. A format check is not a test for entropy. */
         unsigned distinct = 0;
@@ -334,14 +346,14 @@ int load_identity(void) {
     }
     /* Exactly two 128-byte entropy polls. No expansion, clock-based data
        or fallback. Persist the DRBG's independent successor before use. */
-    memcpy(seed, existing ? profile.next : unlock_code, sizeof seed);
+    memcpy(seed, reuse ? profile.next : unlock_code, sizeof seed);
     crypto_wipe(unlock_code, sizeof unlock_code);
     remaining = sizeof seed;
     int e = psa_crypto_init();
     if (!e)
         e = psa_generate_random(profile.next, sizeof profile.next);
     if (!e)
-        e = existing ? mbedtls_pk_parse_key(&key, profile.secret, profile.keyLen, NULL, 0) : issue();
+        e = reuse ? mbedtls_pk_parse_key(&key, profile.secret, profile.keyLen, NULL, 0) : issue();
     if (!e)
         e = mbedtls_x509_crt_parse_der(&issuer, profile.root, profile.rootLen);
     if (!e)
@@ -362,10 +374,10 @@ int load_identity(void) {
     encode(digest, 32, fingerprint);
     if (mbedtls_x509_crt_parse_der(&server, profile.root, profile.rootLen))
         return BadChain;
-    if (persist())
+    /* A new identity remains private to the Preferences draft until OK.
+       On a subsequent launch advance the saved seed before serving TLS. */
+    if (reuse && persist())
         return NoState;
-    memcpy(options.token, profile.token, 32);
-    options.token[32] = 0;
     cleared = true;
     return 0;
 }
@@ -385,6 +397,7 @@ void free_identity(void) {
     mbedtls_psa_crypto_free();
     cleared = false;
     remaining = 0;
+    crypto_wipe(fingerprint, sizeof fingerprint);
     crypto_wipe(&profile, sizeof profile);
     crypto_wipe(&options, sizeof options);
     crypto_wipe(seed, sizeof seed);
