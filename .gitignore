@@ -17,7 +17,7 @@ targets.json
 .ruff_cache/
 
 MCP Identity
-Unlock Code.txt
+*Unlock Code.txt
 *.crt
 *.csr
 *.der

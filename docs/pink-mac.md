@@ -5,7 +5,7 @@
 ## First run
 
 1. On Pink Mac, quit any previous control app. Copy **PinkMCP** and **MCP Identity** together from **Shared → classic-mcp → Pink HTTPS** to a new folder on the local hard disk. If Finder sees a document, decode `PinkMCP.bin` locally with StuffIt Expander. Keep the identity beside the decoded app. Treat the share and the delivery of the executable as trusted.
-2. Check Date & Time and the time zone on both Macs. Launch PinkMCP on the local disk. On Vega, open `~/Library/Application Support/Classic MCP Native/Pink Mac/Unlock Code.txt` privately. Type all eight groups into PinkMCP and press Return. Spaces are optional. Escape clears the field. Incomplete entry clears after two minutes of inactivity.
+2. Check Date & Time and the time zone on both Macs. Launch PinkMCP on the local disk. On Vega, open `~/Library/Application Support/Classic MCP Native/Pink Mac/Unlock Code.txt` privately. If the original was separately recovered from version history, use `Verified Unlock Code.txt` in the same folder instead. Run `node tools/pink.mjs audit` to verify the selected file without showing the code. Type all eight groups into PinkMCP and press Return. Spaces are optional. Escape clears the field. Incomplete entry clears after two minutes of inactivity.
 3. **Allow Control** gives the holder of the Vega client key access to the entire desktop, files, applications, input and clipboard. The window must be in front. Click the button or use Command-L within two minutes of unlocking. Bring the app forward and use **Stop & Quit** or Command-Q to end the session. Approval expires after 54,000 guest ticks, about 15 minutes. Unlocking is required on every launch.
 4. Read the IPv4 address in the app. On Vega, from `classic-mcp-native` with Node 22 and the [SDK setup](native-https.md), run the following commands. Substitute the **current** address shown by PinkMCP for the example.
 
@@ -91,4 +91,33 @@ node tools/native-qmp.mjs power-key return
 * Mac OS 9.2.1, 96 MiB. The PowerPC app displayed `10.0.2.15` then `10.0.3.15`. The same pinned TLS client and server leaves worked on both subnets. Vega's actual TCP destination in these tests was always its loopback forward. Client-side private-IP resolution was tested separately without connecting to LAN hosts. A live lease renewal during a session remains untested.
 * SDK 2.6.0 on Node 22.17.1 discovered all 38 schemas on protocol 2026-07-28, pinged and read the guest OS version. Missing and alternate same-issuer client certificates failed. An incorrect HTTP Host returned 403. Checks before consent and after quit failed closed. An incorrect local unlock did not consume a slot. A relaunch on the same snapshot showed the counter drop from 255 to 254. The [38-tool functional suite](native-extensions.md) was previously run on the separate lab profile.
 * ASan and UBSan exercised enrollment parsing, wrong code, truncation, modified ciphertext, 256 slots and receipts. `tools/secure-unit.sh` passed 38 schemas and 16 invalid arguments. `tools/kit-test.sh` and the 15 paired Python tests passed. A separate default build retained the key-disc profile. The OS disk remained identical to the original.
-* Staged MacBinary SHA-256 `38e8ff63e7aead303c9dad1daf12ed019b91202cb87d1d3c9cac1e7aa9d0ec39`, 608,256 bytes. Finder application `APPL/McPk` with 607,562 data bytes and 428 resource bytes. The hardware profile passed offline verification. First connection to Pink Mac and operation in desktop clients are pending.
+* Staged MacBinary SHA-256 `38e8ff63e7aead303c9dad1daf12ed019b91202cb87d1d3c9cac1e7aa9d0ec39`, 608,256 bytes. Finder application `APPL/McPk` with 607,562 data bytes and 428 resource bytes. The hardware profile passed offline verification. The following section records the separate hardware tests.
+
+### Physical iMac, December 22, 2026
+
+PinkMCP served all 38 tools on a physical Mac OS 9.2.1 iMac. The machine reported a PowerPC 750 at 333,333,330 Hz, 512 MiB of RAM and a 640 × 480, 32-bit display. The staged executable matched the MacBinary digest above. The tests used the official TypeScript SDK 2.6.0 on Node 22.17.1, MCP 2026-07-28, TLS 1.3 and the dedicated per-device credentials. The iMac was the only MCP server. A live socket check showed Vega connecting from an ephemeral port to TCP 19862 on the iMac. Each client process exited after its test. Vega had no Classic MCP listener, bridge or PowerPC emulator running.
+
+The following groups cover the live catalog, omitting the common `classic_mac_` prefix. Checks ran in several sessions during a single local approval. They used a fresh test folder and documents, with explicit permission to replace the clipboard. Do not run the disposable QEMU suite or its credential tests against a physical device.
+
+| Tools exercised | Observations |
+| --- | --- |
+| `list_targets`, `ping`, `heartbeat`, `get_about`, `get_system_info`, `get_volumes` | Single local target, pong, foreground state, hardware and mounted volume checks. |
+| `screenshot` | Decoded PNG crops of the server and the SimpleText note. Compared steps 1, 2 and 4. |
+| `list_processes`, `launch_app`, `activate_app`, `open_document`, `send_appleevent`, `quit_app` | Verified SimpleText was initially closed. Launched by creator, switched foreground, opened the synthetic document and confirmed normal exits using both quit operations. |
+| `list_windows`, `get_front_window`, `wait_for_window`, `wait_for_dialog`, `get_window_controls`, `list_menus`, `get_menu_items`, `menu_select` | Checked title, owner and bounds before input. Detected no dialog, opened Find via Edit, detected the dialog and its four controls including Cancel, then dismissed it with Escape. Used File → Save. |
+| `mouse_move`, `click`, `mouse_drag`, `type_text`, `key_press`, `set_clipboard`, `get_clipboard` | Verified pointer coordinates, exact typed lines on disk, accented multiline clipboard round trip, a drag selection copied via Command-C and a marker pasted at the clicked caret. Restored the test note, leaving a test message in the clipboard. |
+| `create_folder`, `list_folder`, `search_files`, `write_text`, `read_text`, `upload_file`, `download_file`, `copy_file`, `rename_file`, `move_file` | Checked Mac Roman, line endings, scoped search, no-overwrite refusals and same-volume operations. A 66,176-byte three-block MacBinary fixture with 65,537 data and 326 resource bytes matched byte for byte, including after copy and a rename-aware comparison after moving. |
+
+SimpleText saved a 63-byte text fork and a 332-byte resource fork. After the second save the text and style payload matched the first save. Four bytes in the resource map changed. Two successive downloads after the last save matched exactly. Both saved MacBinary headers passed CRC validation.
+
+**App switching.** Two initial follow-up reads hit a socket reset, once after launching SimpleText and once after opening a document. Both actions had completed. A foreground check also stopped input when focus changed. The Vega client now requests `Connection: close` for app launches, activation, open-document requests, quit and explicit Apple events. The next call makes a fresh mutually authenticated connection. No action is replayed. Immediate follow-up requests passed in three subsequent launch/open cycles. No guest rebuild was needed.
+
+**Measurements.** Three passes over a 480 × 156 crop of the PinkMCP window produced the following medians. These are local measurements of one view. Content affects PNG size. Byte counts exclude base64 and HTTP/TLS framing.
+
+| Step | Output | PNG bytes | Median client time |
+| --- | --- | ---: | ---: |
+| 1 | 480 × 156 | 6,537 | 79 ms |
+| 2 | 240 × 78 | 2,042 | 37 ms |
+| 4 | 120 × 39 | 644 | 21 ms |
+
+A separate 32-call heartbeat run including connection renewals had a 17 ms median, 282 ms p95 and 289 ms maximum. All samples reported 1,117 KiB of app heap free. A three-block upload took 282 ms and its first download took 186 ms. Opening an app, accessing a modal dialog or transferring focus can take seconds. Actual Claude and ChatGPT client registration and a live DHCP change on hardware remain untested.

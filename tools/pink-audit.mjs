@@ -12,7 +12,11 @@ export function audit() {
   for (const name of ['ca.key','server.key','other.key','other.crt']) check(!existsSync(join(dir,name)));
   const blob=read('MCP Identity');
   check(blob.length>65536 && blob.length<=70*1024 && blob.subarray(0,8).toString()==='PINKMCP1');
-  const code=read('Unlock Code.txt');
+  // A separately restored original can coexist with an edited TextEdit copy.
+  // Always authenticate the selected file, with no guessing or retry.
+  const recovered='Verified Unlock Code.txt';
+  const filename=existsSync(join(dir,recovered)) ? recovered : 'Unlock Code.txt';
+  const code=read(filename);
   check(/^(?:[A-F0-9]{4} ){7}[A-F0-9]{4}\n$/.test(code.toString()));
   const raw=Buffer.from(code.toString().replace(/\s/g,''),'hex');
   code.fill(0);
@@ -47,6 +51,7 @@ export function audit() {
     const clientPem=read('client.key');
     try {check(client.checkPrivateKey(createPrivateKey(clientPem)));}finally{clientPem.fill(0);}
     check(plain.length-at===256*256);
+    if(filename===recovered)console.log('Using Verified Unlock Code.txt. The edited Unlock Code.txt is not in use.');
     console.log('Verified private profile, envelope, CA, both keys, usage and DNS name. Expires',server.validTo);
   } finally {plain.fill(0);}
 }
