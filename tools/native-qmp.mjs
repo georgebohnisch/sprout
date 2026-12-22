@@ -6,7 +6,9 @@ import {createInterface} from 'node:readline';
 import {setTimeout as pause} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 
-const socket = net.createConnection(fileURLToPath(new URL('../scratch/native/lab.sock', import.meta.url)));
+const bench = process.env.NATIVE_BENCH === '1';
+const dir = bench ? 'bench' : 'native';
+const socket = net.createConnection(fileURLToPath(new URL('../scratch/' + dir + '/lab.sock', import.meta.url)));
 socket.setTimeout(12000, () => socket.destroy(new Error('QMP timeout')));
 const replies = createInterface({input:socket})[Symbol.asyncIterator]();
 async function read() {
@@ -59,7 +61,7 @@ try {
         break;
       case 'screen':
         await pause(400);
-        await rpc('screendump',{filename:'native/check.png',format:'png'});
+        await rpc('screendump',{filename:dir + '/check.png',format:'png'});
         break;
       case 'return': await key('ret'); break;
       case 'close-windows': await key('meta_l','alt','w'); await pause(900); break;
@@ -70,7 +72,12 @@ try {
       case 'select-app':
         for (const c of 'nativelab') await key(c);
         break;
-      case 'quit-during-read': await quitWhileReading(); break;
+      case 'select-bench':
+        assert.ok(bench);
+        for (const c of 'toolbench') await key(c);
+        break;
+      case 'run-offline': assert.ok(bench); await key('r'); break;
+      case 'quit-during-read': assert.ok(!bench); await quitWhileReading(); break;
       case 'quit-app': await key('meta_l','q'); await pause(900); break;
       case 'power-key': await key('power'); break;
       case 'quit-vm': await rpc('quit'); break;

@@ -152,3 +152,25 @@ const unsupported = await check('version negotiation',400,modern('ping',{},bad),
 assert.deepEqual(unsupported.data.error.data.supported,[current, revision]);
 await check('legacy still works',200,ping);
 console.log(passed, 'native HTTP checks passed');
+
+// Exercise both wire revisions with a valid lab ticket. The full tool catalog
+// is never linked into this server and a ticket confers no control capability.
+if (process.argv.includes('--kit')) {
+  const original = readFileSync(new URL('../classic_mcp/server.py', import.meta.url), 'utf8');
+  const names = [...original.matchAll(/@tool\("([a-z_]+)"/g)].map(m=>'classic_mac_'+m[1]);
+  assert.equal(new Set(names).size, 30);
+  const enabled = ['classic_mac_ping','classic_mac_get_about'];
+  assert.deepEqual(currentList.data.result.tools.map(t=>t.name),enabled);
+  const privateTools = names.filter(name=>!enabled.includes(name));
+  assert.equal(privateTools.length, 28);
+  for (const name of privateTools) {
+    const arg = {name, arguments:{}};
+    await check('denied '+name,200,rpc('tools/call',arg),{}, {},-32602);
+    await check('modern denied '+name,200,modern('tools/call',arg),{...routing,'Mcp-Name':name}, {},-32602);
+  }
+  await check('no authorization via JSON',200,rpc('tools/call',{
+    name:'classic_mac_heartbeat',arguments:{secure:true,localConsent:true}
+  }),{}, {},-32602);
+  await check('healthy after full catalog checks',200,ping);
+  console.log('PASS all 28 private tool names refused on both HTTP revisions,',passed,'checks total');
+}
