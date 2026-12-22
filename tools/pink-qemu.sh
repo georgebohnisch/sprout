@@ -19,6 +19,12 @@ test ! -e pink/lab.sock && test ! -e pink/live || { echo 'Check existing lab fir
 case "${1:-2}" in
     2|3) subnets=${1:-2} ;;
     paste) subnets=2 ;;
+    upgrade)
+        # Only the previously verified, unprovisioned 0.4.0 MacBinary.
+        prior=${PINK_PREVIOUS:?Supply the absolute path of the verified 0.4.0 MacBinary}
+        test -f "$prior" && test ! -L "$prior"
+        test "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" = ece7cc016ae38d5327df147486bb86fe423fe84cfad08aab02ef4acda3539f8f
+        subnets=2 ;;
     startup) subnets="2 2 2" ;;
     move) subnets="2 3" ;;
     *) exit 2 ;;
@@ -51,6 +57,9 @@ for subnet in $subnets; do
         hformat -l 'MCP TLS' "$run/app.iso"
         trap humount EXIT
         hcopy -m pink/PinkMCP.bin :PinkMCP
+        if [ "${1:-}" = upgrade ]; then
+            hcopy -m "$prior" :Earlier
+        fi
         # Optional inert document to open SimpleText for a clipboard test.
         # No setup random bytes or credentials are included in this image.
         if [ "${1:-}" = paste ]; then

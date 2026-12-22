@@ -4,12 +4,14 @@
 #include "journal.h"
 #include "../kit/kit.h"
 #include <monocypher.h>
-#include <stdlib.h>
+#include "pink.h"
 #include <string.h>
 
 static LogRow cache[IndexPage], current;
 static unsigned pageStart, pageCount;
-static uint8_t *staging;
+/* The in-place JSON parser modifies the wire body. Reserve exactly one
+   request buffer to preserve original bytes without per-call allocations. */
+static uint8_t staging[KitLimit];
 static size_t staged;
 static bool pending;
 int log_problem;
@@ -53,28 +55,8 @@ static void discard_body(void) {
         crypto_wipe(staging, staged);
     staged = 0;
 }
-bool activity_capturing(void) {
-    return staging != NULL;
-}
-bool activity_capture(bool enable) {
-    if (enable == activity_capturing())
-        return true;
-    if (enable) {
-        staging = malloc(KitLimit);
-        if (!staging) {
-            problem(-108);
-            return false;
-        }
-    } else {
-        discard_body();
-        free(staging);
-        staging = NULL;
-    }
-    log_stats.revision++;
-    return true;
-}
 void activity_close(void) {
-    activity_capture(false);
+    discard_body();
     problem(journal_close());
     pageCount = 0;
 }
@@ -107,10 +89,10 @@ bool activity_read(unsigned index, unsigned offset, void *dest, unsigned n) {
     return !err;
 }
 /* This is called only after the full HTTP gate, right before in-place JSON
-   parsing. An invalid or denied exchange will only commit its summary. */
+   parsing. Nothing is written until the RPC outcome is known. */
 void activity_stage(const char *body, size_t length) {
     discard_body();
-    if (!staging || length > KitLimit)
+    if (!body || !length || length > KitLimit)
         return;
     memcpy(staging, body, length);
     staged = length;
@@ -123,7 +105,7 @@ bool activity_clear(void) {
     }
     log_problem = 0;
     pageCount = 0;
-    discard_body();
+    /* Clear completed requests only. A running RPC still owns its buffer. */
     log_stats.count = pending ? 1 : 0;
     log_stats.revision++;
     return true;
@@ -162,6 +144,19 @@ void activity_error(enum ActivityResult status) {
         begin(LogHTTP);
     outcome = status;
 }
+/* Headers never enter staging. If a caller repeats this installation's
+   actual token in the JSON itself, mask just that literal in the disk copy. */
+static void protect_token(void) {
+    if (!options.token[0] || staged < TokenChars)
+        return;
+    for (size_t i = 0; i <= staged - TokenChars; ++i) {
+        if (staging[i] == (uint8_t)options.token[0] &&
+            !crypto_verify32(staging + i, (const uint8_t *)options.token)) {
+            memset(staging + i, '*', TokenChars);
+            i += TokenChars - 1;
+        }
+    }
+}
 void activity_finish(int http, size_t bytes) {
     if (!pending)
         begin(LogHTTP);
@@ -175,13 +170,16 @@ void activity_finish(int http, size_t bytes) {
         log_stats.errors++;
     current.bytes = bytes <= KitLimit ? (uint16_t)bytes : 0;
     current.result = outcome;
-    unsigned length =
-        (http == 200 || http == 202) && (outcome == LogOK || outcome == LogError) && staged == bytes
-            ? staged
-            : 0;
-    int err = journal_add(&current, staging, length);
+    /* Keep per-run error counters, but never append denied, malformed,
+       or failed exchanges to the persistent log. */
+    bool accepted = outcome == LogOK || outcome == LogError;
+    int err = 0;
+    if (accepted) {
+        protect_token();
+        err = staged && staged == bytes ? journal_add(&current, staging, staged) : -39;
+    }
     discard_body();
-    if (err) {
+    if (err || !accepted) {
         log_stats.count--;
         problem(err);
     } else if (pageCount < IndexPage && pageStart + pageCount == log_stats.count - 1) {

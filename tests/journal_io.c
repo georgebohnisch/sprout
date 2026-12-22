@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <unistd.h>
+#include <string.h>
 static FILE *files[8];
 int simulate_full;
 int log_open_file(LogFile *fd, uint32_t file, bool create, uint32_t *size) {
@@ -37,4 +38,14 @@ int log_trim(LogFile fd, uint32_t length) {
 }
 int log_close_file(LogFile fd) {
     return fflush(files[fd]);
+}
+
+/* Verify all bytes on the simulated disk, including the absence of any HTTP
+   metadata, bearer token, or trailing rejected request after the first RPC. */
+void assert_body_file(unsigned file, const void *body, unsigned length) {
+    FILE *f = files[file];
+    unsigned char bytes[512];
+    assert(f && length <= sizeof bytes && !fseek(f, 0, SEEK_END));
+    assert(ftell(f) == 8 + (long)length && !fseek(f, 8, SEEK_SET));
+    assert(fread(bytes, 1, length, f) == length && !memcmp(bytes, body, length));
 }

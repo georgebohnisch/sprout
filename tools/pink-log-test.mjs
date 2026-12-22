@@ -1,7 +1,7 @@
 // Disposable QEMU only, first subnet. Start with the status window in front,
-// default window positions and Capture Bodies off. Uses only synthetic content.
+// default window positions. Uses only synthetic content.
 import http from 'node:http';
-import {connect} from './pink-client.mjs';
+import {connect,bearer} from './pink-client.mjs';
 import {profile} from './pink-profile.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
 import assert from 'node:assert/strict';
@@ -21,10 +21,10 @@ const guest=async callback=>{
 };
 const move=async(x,y)=>guest(async call=>await call("mouse_move",{x,y}));
 
-const post=async data=>new Promise((resolve,reject)=>{
+const post=async (data,auth=false)=>new Promise((resolve,reject)=>{
   const body=JSON.stringify(data);
   const req=http.request({hostname:'127.0.0.1',port:19862,method:'POST',path:'/mcp',
-    agent:false,headers:{host:'10.0.2.15:19862','mcp-protocol-version':'2025-11-25',
+    agent:false,headers:{...(auth?{Authorization:bearer(profile(true),true)}:{}),host:'10.0.2.15:19862','mcp-protocol-version':'2025-11-25',
       accept:'application/json, text/event-stream','content-type':'application/json','content-length':Buffer.byteLength(body)},
     signal:AbortSignal.timeout(6000)},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));});
   req.on('error',reject);req.end(body);
@@ -44,19 +44,17 @@ const inspectControls=async enabled=>guest(async call=>{
   assert.ok(controls.matched && controls.controls.some(c=>c.label==="Copy All" && c.enabled===enabled));
 });
 const showLog=()=>q('close-log','show-log');
-const endCapture=async()=>{showLog();await move(45,398);q('click','status-window');};
-const missing=async()=>{
-  await inspect(example);
-  await inspectControls(false);
-  console.log('PASS Capture Bodies off initially, Copy All disabled');
-  showLog();
-};
+const checkLog=async()=>guest(async call=>{
+  const win=await call('get_window_controls',{owner:'PinkMCP',title:'Request Log'});
+  assert.ok(win.matched);
+  assert.deepEqual(win.controls.filter(c=>c.type==='button').map(c=>c.label).sort(),['Clear Log','View Request']);
+  assert.ok(!win.controls.some(c=>c.label==='Capture Bodies'));
+});
 const toggle=async()=>{
   q('status-window');
-  await move(320,94);
-  q('click');
+  q('copy-url-shortcut');
   await guest(async call=>assert.equal(await call("get_clipboard"),"http://10.0.2.15:19862/mcp"));
-  await move(299,128);
+  await move(269,119);
   for(let i=0;i<2;i++){
     q('click');closed();q('click');open();
   }
@@ -65,31 +63,26 @@ const toggle=async()=>{
   q('show-log');
 };
 
-const startCapture=async()=>{
-  await move(45,398);
-  q('click','return');await pause(400);
-};
 const firstRow=async()=>{
   q('show-log','oldest');
   await move(196,225);q('double-click');
 };
 const restart=async()=>{
   q('quit-app');closed();
-  q('select-pink','open','toggle-server','return');
+  q('select-pink','open');closed();q('toggle-server');
   await pause(750);open();
 };
 const retained=async()=>{
   await guest(async call=>{for(let i=0;i<145;i++)assert.equal(await call('ping'),'pong');});
   await pause(450);
   assert.equal(await clipboard(),JSON.stringify(example));
-  await endCapture();
   await restart();
   await firstRow();
   assert.equal(await clipboard(),JSON.stringify(example));
   q('close-log','show-log','clear-log','cancel-preferences');
   await firstRow();
   assert.equal(await clipboard(),JSON.stringify(example));
-  console.log("PASS 145 more requests, capture off, relaunch and cancelled Clear Log preserve the original body");
+  console.log("PASS 145 more requests, relaunch and cancelled Clear Log preserve the original body");
   showLog();
 };
 const large=async()=>{
@@ -126,35 +119,69 @@ const maximum=async()=>{
   console.log('PASS 49,152 bytes read back through 24 TextEdit pages, forward and back');
 };
 const demo=async()=>{
-  await missing();
-  await startCapture();
+  await checkLog();
   await inspect(example);
-  assert.deepEqual(JSON.parse(await clipboard()),example);
-  console.log('PASS double-click, Select All and Copy preserve a benign JSON-RPC call');
+  await inspectControls(true);
+  assert.equal(await clipboard(),JSON.stringify(example));
+  console.log('PASS always-on body with two-button Request Log');
   await retained();
-  await missing();
-  await startCapture();
   await large();
   await maximum();
-  await endCapture();
-  q('show-log','clear-log','return');
+  q('close-log','show-log','clear-log','return');
   await pause(700);
   await restart();
-  // Fresh initialization is not captured. No prior body should be available.
   await firstRow();
-  await inspectControls(false);
+  await inspectControls(true);
+  // The first entry after a confirmed Clear Log and restart must be fresh discovery.
+  const body=JSON.parse(await clipboard());
+  assert.ok(['server/discover','initialize'].includes(body.method),body.method);
   q('close-log','status-window');
-  console.log('PASS Clear Log, relaunch and Capture Bodies off');
+  console.log('PASS Clear Log, relaunch and automatic capture of initial discovery');
 };
 const denied=async()=>{
   q('show-log');
-  await startCapture();
-  await inspect(example,401);
-  await inspectControls(false);
-  await endCapture();
-  console.log("PASS no body available for denied request");
+  await checkLog();
+  await move(196,225);
+  q('clear-log','return');await pause(700);
+  assert.equal(await post(example),401);
+  assert.equal(await post({...example,method:'invalid'},true),200);
+  const ok={...example,id:94};
+  assert.equal(await post(ok,true),200);
+  await pause(600);q('double-click');
+  await inspectControls(true);
+  assert.equal(await clipboard(),JSON.stringify(ok));
+  q('close-log','status-window');
+  console.log('PASS rejected and invalid requests skipped, first disk entry exactly matches authorized JSON without headers');
 };
-if(process.env.PINK_LAB_MODE==='http-bearer')await denied();
+// Use only with tools/pink-qemu.sh upgrade, starting at the stopped 0.4.0 app.
+const upgrade=async()=>{
+  const version=async expected=>{
+    const {client,close}=await connect(profile(true),'127.0.0.1',true);
+    try {assert.equal(client.getServerVersion().version,expected);}finally{await close();}
+  };
+  closed();
+  q('toggle-server','return','show-log');
+  await pause(700);
+  await version('0.4.0');
+  await move(45,398);q('click','return');await pause(500);
+  await inspect(example);
+  assert.equal(await clipboard(),JSON.stringify(example));
+  showLog();await move(45,398);q('click','status-window');
+  await restart();
+  await version('0.4.1');
+  await firstRow();
+  assert.equal(await clipboard(),JSON.stringify(example));
+  showLog();await checkLog();
+  const current={...example,id:401};
+  await inspect(current);
+  assert.equal(await clipboard(),JSON.stringify(current));
+  q('close-log','status-window');
+  console.log('PASS 0.4.0 log survived, 0.4.1 recorded new JSON automatically despite prior capture being off');
+};
+if(process.argv.includes('--upgrade')){
+  assert.equal(process.env.PINK_LAB_MODE,'http');
+  await upgrade();
+}else if(process.env.PINK_LAB_MODE==='http-bearer')await denied();
 else {
   assert.equal(process.env.PINK_LAB_MODE,'http');
   await toggle();

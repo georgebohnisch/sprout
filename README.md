@@ -2,11 +2,11 @@
 
 **PinkMCP for Mac OS 9** · [Setup, screenshots, client trust and verification](docs/pink-mac.md)
 
-This single PowerPC app serves 38 native MCP tools. A new installation opens with **Server Stopped**, HTTP and **no authentication**. Choose **Start Server** only on a trusted, isolated private LAN. **Anyone on the permitted network can control the Mac while it is running.** HTTP exposes traffic and any token. **Stop Server** disconnects clients and leaves the app open.
+This single PowerPC app serves 38 native MCP tools. A new installation opens with **Server Stopped**, HTTP and **no authentication**. **Start Server** takes effect immediately. Use it only on a trusted, isolated private LAN. **Anyone on the permitted network can control the Mac while it is running.** HTTP exposes traffic and any token. **Stop Server** disconnects clients and leaves the app open.
 
-Use **Edit → Preferences…** to select HTTPS, require a bearer token, export the public CA or opt into launching the app at startup. For private work, use both HTTPS and a token. There is no Python bridge, host helper or client certificate requirement. The [Request Log](docs/pink-mac.md#server-status-and-request-log) keeps IP addresses, method or tool names and results on local disk until you clear it. **Capture Bodies** also saves complete incoming requests to disk in plain text when enabled.
+Use **Edit → Preferences…** (Command-comma) to select HTTPS, require a bearer token, export the public CA or opt into launching the app at startup. For private work, use both HTTPS and a token. There is no Python bridge, host helper or client certificate requirement. The [Request Log](docs/pink-mac.md#server-status-and-request-log) automatically saves accepted JSON requests, client IP addresses, method or tool names and results on local disk until you clear it. **Request bodies are stored unencrypted** and may include private files and text.
 
-**PinkMCP 0.4.0** advertises 38 short tool names. Refresh the client's tool list and use `ping`, `screenshot` or `get_system_info` directly. The old `classic_mac_` names are no longer accepted by native builds. Client-specific namespaces still apply.
+**PinkMCP 0.4.1** advertises 38 short tool names. Refresh the client's tool list and use `ping`, `screenshot` or `get_system_info` directly. The old `classic_mac_` names are no longer accepted by native builds. Client-specific namespaces still apply.
 
 The [previous mutual TLS build and earlier physical iMac results](docs/pink-mtls-history.md#physical-imac-december-22-2026) are preserved at `9b98bb4`. Its enrollment and unlock code don't apply to this version.
 

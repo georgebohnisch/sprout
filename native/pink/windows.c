@@ -10,8 +10,8 @@
 enum {
     geneva = 3,
     monaco = 4,
-    MainWidth = 356,
-    MainHeight = 95,
+    MainWidth = 320,
+    MainHeight = 86,
     LogWidth = 436,
     LogHeight = 216,
     Header = 20,
@@ -24,7 +24,7 @@ enum {
     EditID = 131
 };
 static WindowPtr statusWindow, logWindow;
-static ControlHandle primary, secondary, settingsButton, copyURLButton, clearButton, scrollBar;
+static ControlHandle primary, secondary, clearButton, scrollBar;
 static ControlActionUPP scrollProc;
 static MenuHandle appleMenu, fileMenu, edit;
 static bool showing, following = true, servedBefore;
@@ -116,25 +116,6 @@ static void copy_url(void) {
     if (ZeroScrap() || PutScrap(strlen(statusURL), 'TEXT', statusURL))
         SysBeep(1);
 }
-/* The risk notice belongs at the moment of consent. Nothing listens until
-   the local user agrees. Reconfirm after a mode or active network change. */
-bool confirm_start(void) {
-    Str255 first, second;
-    const char *access = options.bearer
-                             ? "Anyone with the bearer token on this network can control this Mac."
-                             : "Anyone on this network can control this Mac without a password.";
-    const char *traffic = options.https
-                              ? "HTTPS encrypts traffic. Only start the server on a trusted network."
-                              : "HTTP is unencrypted. Others can read and replay traffic, including "
-                                "files and screen images.";
-    if (options.bearer && !options.https)
-        traffic =
-            "HTTP is unencrypted. Others can read and reuse the token and see files and screen images.";
-    ParamText(pascal_text(access, first), pascal_text(traffic, second), (Byte *)"\0", (Byte *)"\0");
-    int16_t item = CautionAlert(140, NULL);
-    ParamText((Byte *)"\0", (Byte *)"\0", (Byte *)"\0", (Byte *)"\0");
-    return item == 1;
-}
 static void statistics(void) {
     char s[56];
     paint_rect((Rect){6, 150, 24, MainWidth - 6}, &platinum);
@@ -149,8 +130,12 @@ static void statistics(void) {
     else
         snprintf(s, sizeof s, "Requests  %lu     Errors  %lu", (unsigned long)log_stats.requests,
                  (unsigned long)log_stats.errors);
-    if (width_of(s) > MainWidth - 164)
+    if (width_of(s) > MainWidth - 164) {
         font(geneva, 9, 0);
+        if (width_of(s) > MainWidth - 164)
+            snprintf(s, sizeof s, "%lu req.   %lu err.", (unsigned long)log_stats.requests,
+                     (unsigned long)log_stats.errors);
+    }
     right_text(MainWidth - 12, 19, s);
     RGBForeColor(&black);
 }
@@ -162,21 +147,15 @@ static void draw_status(void) {
     statistics();
     if (panel.phase == SetupFailure) {
         font(geneva, 10, 0);
-        text(12, 43,
+        text(12, 38,
              panel.problem == NoState    ? "Check MCP TLS Server in Preferences."
              : panel.problem == BadClock ? "Check Date & Time and the time zone."
                                          : "Check the saved HTTPS identity and local disk.");
     } else {
-        Rect box = {29, 12, 51, 254};
-        paint_rect(box, &white);
-        RGBForeColor(&shade);
-        FrameRect(&box);
-        RGBForeColor(&black);
         font(monaco, 9, 0);
-        text(18, 43, *statusURL ? statusURL : "Check TCP/IP settings.");
-        RGBBackColor(&platinum);
+        text(12, 38, *statusURL ? statusURL : "Check TCP/IP settings.");
     }
-    rule(11, MainWidth - 12, 57);
+    rule(11, MainWidth - 12, 48);
     font(0, 12, 0);
     RGBForeColor(&black);
     DrawControls(statusWindow);
@@ -184,8 +163,7 @@ static void draw_status(void) {
 
 /* Indices remain stable until Clear Log. TextEdit owns a single page. */
 static WindowPtr inspector;
-static ControlHandle viewButton, captureButton, bodyScroll, copyButton, closeButton, previousButton,
-    nextButton;
+static ControlHandle viewButton, bodyScroll, copyButton, closeButton, previousButton, nextButton;
 static TEHandle bodyText;
 static Rect bodyBox = {46, 16, 202, 371};
 static bool selected, inspectOpen, copyFailed;
@@ -419,19 +397,6 @@ static void inspect_key(unsigned key) {
         break;
     }
 }
-static void toggle_capture(void) {
-    if (!activity_capturing() && CautionAlert(141, NULL) != 1)
-        return;
-    if (!activity_capture(!activity_capturing())) {
-        SysBeep(1);
-        return;
-    }
-    close_detail();
-    SetPort(logWindow);
-    SetControlValue(captureButton, activity_capturing());
-    InvalRect(&logWindow->portRect);
-}
-
 static int rows(void) {
     return (logWindow->portRect.bottom - Header - Footer) / RowHeight;
 }
@@ -603,17 +568,14 @@ static void grow_log(Point where) {
     HideControl(scrollBar);
     HideControl(clearButton);
     HideControl(viewButton);
-    HideControl(captureButton);
     SizeWindow(logWindow, width, height, true);
     MoveControl(scrollBar, width - Bar, -1);
     SizeControl(scrollBar, 16, height - Bar + 1);
     MoveControl(clearButton, width - Bar - 84, height - 26);
     ShowControl(scrollBar);
-    MoveControl(viewButton, width - Bar - 210, height - 26);
-    MoveControl(captureButton, 9, height - 26);
+    MoveControl(viewButton, 9, height - 26);
     ShowControl(clearButton);
     ShowControl(viewButton);
-    ShowControl(captureButton);
     InvalRect(&logWindow->portRect);
 }
 
@@ -1029,20 +991,17 @@ void panel_changed(void) {
     SetPort(statusWindow);
     if (panel.phase == SetupFailure) {
         *statusURL = 0;
-        HideControl(copyURLButton);
     } else {
         if (panel.phase == Serving)
             strcpy(localIP, bound_ip());
         else
             lan_address(localIP);
         make_url(statusURL, sizeof statusURL, options.https, localIP);
-        HiliteControl(copyURLButton, *statusURL ? 0 : 255);
     }
     if (priorPhase != (int)panel.phase) {
         priorPhase = panel.phase;
         title(primary, panel.phase == Serving ? "Stop Server" : "Start Server");
         HiliteControl(primary, panel.phase == SetupFailure ? 255 : 0);
-        HiliteControl(settingsButton, panel.phase == SetupFailure ? 255 : 0);
         if (preferencesOpen && (panel.phase == AskControl || panel.phase == Paused)) {
             draft = options;
             pref_controls();
@@ -1310,14 +1269,8 @@ static void mouse_event(EventRecord *event) {
                     primary_action();
             } else if (c == secondary)
                 show_log(!showing, false);
-            else if (c == settingsButton)
-                show_preferences(true);
-            else if (c == copyURLButton)
-                copy_url();
             else if (c == viewButton)
                 show_detail();
-            else if (c == captureButton)
-                toggle_capture();
             else if (c == closeButton)
                 close_detail();
             else if (c == copyButton)
@@ -1409,26 +1362,18 @@ bool open_windows(void) {
     SetPort(statusWindow);
     RGBBackColor(&platinum);
     Str255 buf;
-    primary = NewControl(statusWindow, &(Rect){64, 234, 84, 344}, pascal_text("Start Server", buf),
-                         true, 0, 0, 0, pushButProc, 0);
-    secondary = NewControl(statusWindow, &(Rect){64, 12, 84, 102}, pascal_text("Show Log", buf), true,
-                           0, 0, 0, pushButProc, 0);
-    settingsButton = NewControl(statusWindow, &(Rect){64, 112, 84, 222},
-                                pascal_text("Preferences\311", buf), true, 0, 0, 0, pushButProc, 0);
-    copyURLButton = NewControl(statusWindow, &(Rect){30, 264, 50, 344}, pascal_text("Copy URL", buf),
-                               true, 0, 0, 0, pushButProc, 0);
-    if (!settingsButton || !copyURLButton)
-        return false;
+    primary = NewControl(statusWindow,
+                         &(Rect){MainHeight - 31, MainWidth - 122, MainHeight - 11, MainWidth - 12},
+                         pascal_text("Start Server", buf), true, 0, 0, 0, pushButProc, 0);
+    secondary = NewControl(statusWindow, &(Rect){MainHeight - 31, 12, MainHeight - 11, 122},
+                           pascal_text("Show Log", buf), true, 0, 0, 0, pushButProc, 0);
     SetPort(logWindow);
     RGBBackColor(&platinum);
     clearButton = NewControl(
         logWindow, &(Rect){LogHeight - 26, LogWidth - Bar - 84, LogHeight - 6, LogWidth - Bar - 8},
         (Byte *)"\011Clear Log", true, 0, 0, 0, pushButProc, 0);
-    captureButton = NewControl(logWindow, &(Rect){LogHeight - 26, 9, LogHeight - 6, 198},
-                               (Byte *)"\016Capture Bodies", true, 0, 0, 1, checkBoxProc, 0);
-    viewButton = NewControl(
-        logWindow, &(Rect){LogHeight - 26, LogWidth - Bar - 210, LogHeight - 6, LogWidth - Bar - 96},
-        (Byte *)"\014View Request", true, 0, 0, 0, pushButProc, 0);
+    viewButton = NewControl(logWindow, &(Rect){LogHeight - 26, 9, LogHeight - 6, 123},
+                            (Byte *)"\014View Request", true, 0, 0, 0, pushButProc, 0);
     if (viewButton)
         HiliteControl(viewButton, 255);
     scrollBar = NewControl(logWindow, &(Rect){-1, LogWidth - Bar, LogHeight - Bar, LogWidth + 1},
@@ -1446,8 +1391,7 @@ bool open_windows(void) {
                                 0, 0, pushButProc, 0);
     nextButton = NewControl(inspector, &(Rect){215, 205, 235, 290}, (Byte *)"\004Next", true, 0, 0, 0,
                             pushButProc, 0);
-    if (!previousButton || !nextButton || !bodyScroll || !copyButton || !closeButton ||
-        !captureButton || !viewButton)
+    if (!previousButton || !nextButton || !bodyScroll || !copyButton || !closeButton || !viewButton)
         return false;
     SetPort(preferences);
     RGBBackColor(&platinum);

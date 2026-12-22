@@ -103,14 +103,16 @@ static void test_activity(void) {
         activity_method("tools/call", sizeof "tools/call" - 1);
         activity_tool(i % ToolCount);
         assert(latest()->result == LogRunning);
-        activity_finish(200, KitLimit);
+        activity_stage("{}", 2);
+        activity_finish(200, 2);
     }
     assert(log_stats.count == 10000 && !activity_row(10000) && sizeof(LogRow) * IndexPage <= 2048);
     assert(log_stats.requests == requests + 10000 && log_stats.errors == errors);
     for (unsigned n = 0; n < 10000; n++) {
         unsigned i = n;
         const LogRow *r = activity_row(n);
-        assert(r->peer == ip + i && r->seconds == seconds - 9999 + n && r->bytes == KitLimit);
+        assert(r->peer == ip + i && r->seconds == seconds - 9999 + n && r->bytes == 2 &&
+               r->stored == 2);
         assert(r->kind == LogToolBase + i % ToolCount && r->result == LogOK);
         assert(!strcmp(activity_name(r->kind), tools[i % ToolCount].name));
         assert(strlen(activity_name(r->kind)) <= 31);
@@ -118,29 +120,30 @@ static void test_activity(void) {
     activity_client(ip);
     activity_method("tools/call", sizeof "tools/call" - 1);
     activity_tool(T_SetClip);
+    activity_stage("{}", 2);
     activity_clear();
     assert(log_stats.count == 1 && latest()->kind == LogToolBase + T_SetClip &&
            latest()->result == LogRunning);
     activity_error(LogError);
-    activity_finish(200, 42);
-    assert(latest()->result == LogError && latest()->bytes == 42);
+    activity_finish(200, 2);
+    assert(latest()->result == LogError && latest()->stored == 2);
     activity_denied(LogTLS);
-    assert(latest()->kind == LogTLS && latest()->result == LogDenied && latest()->peer == ip);
+    assert(log_stats.count == 1 && latest()->peer == ip);
     activity_finish(408, 0);
-    assert(latest()->kind == LogHTTP && latest()->result == LogFailed);
+    assert(log_stats.count == 1 && latest()->result == LogError);
     assert(log_stats.errors == errors + 3);
     activity_clear();
     assert(log_stats.requests == requests + 10003 && !log_stats.count && !activity_row(0));
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"private-method\"}", LEGACY) == 200);
-    assert(latest()->kind == LogUnknown && latest()->result == LogInvalid);
+    assert(!log_stats.count);
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\\u0000trailer\"}", LEGACY) == 200);
-    assert(latest()->kind == LogUnknown && latest()->result == LogInvalid);
+    assert(!log_stats.count);
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}", LEGACY) == 200);
     assert(latest()->kind == LogPing && latest()->result == LogOK);
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/"
                 "call\",\"params\":{\"name\":\"private-name\"}}",
                 LEGACY) == 200);
-    assert(latest()->kind == LogCall && latest()->result == LogInvalid);
+    assert(log_stats.count == 1 && latest()->kind == LogPing);
     assert(post(PING, LEGACY) == 200);
     assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
            latest()->bytes == strlen(PING));
@@ -153,28 +156,38 @@ static void test_bodies(void) {
     const char *valid = credential;
     const char *plain = "{ \"jsonrpc\" : \"2.0\", \"id\":17,\"method\":\"ping\" }\n";
     char output[KitLimit + 1] = {0};
-    assert(activity_clear() && !activity_capturing() && post(plain, LEGACY) == 200);
-    assert(latest() && !latest()->stored);
-    assert(activity_capture(true) && activity_capture(true));
+    assert(activity_clear());
+    /* The first authorized request is saved without any capture setting.
+       Check the exact disk bytes, not just the inspector's length. */
+    extern void assert_body_file(unsigned file, const void *body, unsigned length);
     assert(post(plain, LEGACY) == 200 && latest()->stored == strlen(plain));
-    assert(activity_read(1, 0, output, strlen(plain)) && !memcmp(output, plain, strlen(plain)));
+    assert_body_file(1, plain, strlen(plain));
+    assert(activity_read(0, 0, output, strlen(plain)) && !memcmp(output, plain, strlen(plain)));
     credential = "";
-    assert(post(PING, LEGACY) == 401 && !latest()->stored);
+    assert(post(PING, LEGACY) == 401 && log_stats.count == 1);
     credential = valid;
-    assert(post(PING, LEGACY "Origin: null\r\n") == 403 && !latest()->stored);
-    assert(post("{", LEGACY) == 400 && !latest()->stored);
-    assert(post(START ",\"arguments\":{\"x\":42}}}", LEGACY) == 200 && !latest()->stored);
+    assert(post(PING, LEGACY "Origin: null\r\n") == 403 && log_stats.count == 1);
+    assert(post("{", LEGACY) == 400 && log_stats.count == 1);
+    assert(post(START ",\"arguments\":{\"x\":42}}}", LEGACY) == 200 && log_stats.count == 1);
     assert(!activity_read(2, 0, output, 1));
     assert(post("{\"jsonrpc\":\"2.0\",\"method\":\"tools/"
                 "call\",\"id\":5,\"params\":{\"name\":\"read_text\",\"arguments\":{\"path\":\"Untitled:"
                 "System Folder:Preferences:MCP TLS Bodies 1\"}}}",
                 LEGACY) == 200);
-    assert(!latest()->stored && strstr(sink, "-32602"));
+    assert(log_stats.count == 1 && strstr(sink, "-32602"));
     assert(post("{\"jsonrpc\":\"2.0\",\"method\":\"tools/"
                 "call\",\"id\":5,\"params\":{\"name\":\"read_text\",\"arguments\":{\"path\":\"Untitled:"
                 "System Folder:Preferences:MCP TLS Log Index\"}}}",
                 LEGACY) == 200);
-    assert(!latest()->stored && strstr(sink, "-32602"));
+    assert(log_stats.count == 1 && strstr(sink, "-32602"));
+    assert_body_file(1, plain, strlen(plain));
+    const char *echo =
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\",\"params\":{\"code\":\"" SAMPLE_TOKEN "\"}}";
+    assert(post(echo, LEGACY) == 200 && activity_read(1, 0, output, strlen(echo)));
+    assert(strstr(output, "********************************") && !strstr(output, SAMPLE_TOKEN));
+    const char *notice = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}";
+    assert(post(notice, LEGACY) == 202 && activity_read(2, 0, output, strlen(notice)) &&
+           !memcmp(output, notice, strlen(notice)));
     char large[KitLimit + 1];
     const char *start = "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":42,\"params\":{\"text\":\"";
     const char *last = "END\\n\\u2603\"}}";
@@ -190,7 +203,7 @@ static void test_bodies(void) {
     unsigned saved = log_stats.count;
     activity_close();
     activity_open();
-    assert(!log_problem && log_stats.count == saved && !activity_capturing());
+    assert(!log_problem && log_stats.count == saved);
     assert(activity_row(first + 1)->file > activity_row(first)->file);
     for (unsigned i = 0; i < 3; i++) {
         assert(activity_read(first + i, 0, output, KitLimit) && !memcmp(output, large, KitLimit));
@@ -198,7 +211,7 @@ static void test_bodies(void) {
         assert(activity_read(first + i, KitLimit - 8, output, 8) &&
                !memcmp(output, large + KitLimit - 8, 8));
     }
-    assert(activity_capture(true));
+
     for (int step = 1; step <= 2; step++) {
         simulate_full = step;
         assert(post(plain, LEGACY) == 200 && log_problem == -34 && log_stats.count == saved);
@@ -210,14 +223,14 @@ static void test_bodies(void) {
         assert(activity_read(saved - 1, 0, output, strlen(plain)) &&
                !memcmp(output, plain, strlen(plain)));
         assert(activity_read(first, 0, output, KitLimit) && !memcmp(output, large, KitLimit));
-        assert(activity_capture(true));
     }
-    assert(activity_capture(false) && activity_read(1, 0, output, strlen(plain)));
+    assert(activity_read(0, 0, output, strlen(plain)));
     assert(activity_clear() && !log_stats.count);
     activity_close();
     activity_open();
     assert(!log_problem && !activity_row(0) && !log_stats.count);
-    puts("PASS exact 49152-byte bodies, paging, segment rollover, restart, denied requests, partial "
+    puts("PASS automatic capture, header exclusion, token masking, notifications, exact 49152-byte "
+         "bodies, paging, segment rollover, restart, denied requests, partial "
          "data/index disk-full recovery, clear");
 }
 #endif
@@ -320,6 +333,9 @@ int main(void) {
     assert(strstr(sink, "\"resultType\":\"complete\"") && !x.reuse && invoked == 1);
     assert(post(PING, LEGACY "Connection: keep-alive\r\n") == 200 && x.reuse && invoked == 2);
     assert(strstr(sink, "pong") && !kit_live());
+#ifdef PINK_MAC
+    unsigned valid_count = log_stats.count;
+#endif
     const char *invalid[][2] = {
         {"wait_for_window", "{\"timeout_ms\":10001}"},
         {"wait_for_dialog", "{\"timeout_ms\":-1}"},
@@ -361,12 +377,8 @@ int main(void) {
     puts("PASS all 38 short names match dispatch, protocol ping separate, stale names rejected");
     yyjson_doc_free(catalog);
 #ifdef PINK_MAC
-    assert(log_stats.count > 16 && latest()->kind == LogList && latest()->result == LogOK);
-    for (unsigned n = 0; n < 16; n++) {
-        const LogRow *r = activity_row(log_stats.count - 17 + n);
-        assert(r->result == LogInvalid && r->kind >= LogToolBase &&
-               !strcmp(activity_name(r->kind), invalid[n][0]));
-    }
+    assert(log_stats.count == valid_count + 1 && latest()->kind == LogList &&
+           latest()->result == LogOK);
     test_activity();
     test_bodies();
     int before = invoked;

@@ -1,4 +1,4 @@
-// Disposable lab only. Start after allowing control and selecting Server Status.
+// Disposable lab only. Start after pressing Start Server with Server Status in front.
 import {connect} from './pink-client.mjs';
 import {profile} from './pink-profile.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
@@ -38,6 +38,9 @@ try{
   await verifyMenus();
   let buttons=await controls(status);
   assert.ok(buttons.some(b=>b.label==='Stop Server'));
+  assert.ok(!buttons.some(b=>b.label==='Copy URL' || b.label?.startsWith('Preferences') || b.type==='editText'));
+  assert.equal(buttons.filter(b=>b.type==='button').length,2);
+  assert.match(await call('get_menu_items',{menu:'Edit'}),/Preferences/);
   if(buttons.some(b=>b.label==='Hide Log'))await click(buttons,'Hide Log');
   assert.ok(!(await call('list_windows')).includes(history));
   assert.equal(await call('ping'),'pong');

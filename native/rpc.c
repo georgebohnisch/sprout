@@ -18,7 +18,7 @@ static uint64_t arena[6400];
 #ifdef KIT_HTTPS
 #include "secure/secure.h"
 #ifdef PINK_MAC
-#define SERVER_INFO "{\"name\":\"pink-mcp\",\"version\":\"0.4.0\"}"
+#define SERVER_INFO "{\"name\":\"pink-mcp\",\"version\":\"0.4.1\"}"
 #else
 #define SERVER_INFO "{\"name\":\"classic-mac-https\",\"version\":\"0.2.0\"}"
 #endif

@@ -60,12 +60,12 @@ try {
   if (!(await read()).QMP) throw new Error('No QMP greeting');
   await rpc('qmp_capabilities');
   for (const action of process.argv.slice(2)) {
-    // Slow movement while classic MenuSelect is tracking (MCP is paused).
-    if(pink && /^menu-y--?\d{1,3}$/.test(action)){
-      const dy=Number(action.slice(7));
-      assert.ok(Math.abs(dy)<=240);
-      for(let j=0;j<Math.abs(dy);j+=4){
-        await rpc('input-send-event',{events:[{type:'rel',data:{axis:'y',value:Math.sign(dy)*Math.min(4,Math.abs(dy)-j)}}]});
+    // Local mouse movement before the listener starts or while MenuSelect tracks.
+    if(pink && /^menu-[xy]--?\d{1,3}$/.test(action)){
+      const axis=action[5], delta=Number(action.slice(7));
+      assert.ok(Math.abs(delta)<=240);
+      for(let j=0;j<Math.abs(delta);j+=4){
+        await rpc('input-send-event',{events:[{type:'rel',data:{axis,value:Math.sign(delta)*Math.min(4,Math.abs(delta)-j)}}]});
         await pause(26);
       }
       continue;
@@ -89,6 +89,7 @@ try {
         await rpc('input-send-event',{events:[{type:'btn',data:{button:'left',down:action==='hold-mouse'}}]});
         await pause(380);
         break;
+      case 'copy-url-shortcut': assert.ok(pink);await key('meta_l','c');break;
       case 'copy-detail': assert.ok(pink);await key('meta_l','a');await key('meta_l','c');break;
       case 'status':
         console.log(await rpc('query-status'));
@@ -107,9 +108,9 @@ try {
       case 'select-app':
         for (const c of 'nativelab') await key(c);
         break;
-      case 'select-pink':
+      case 'select-pink': case 'select-earlier':
         assert.ok(pink);
-        for (const c of 'pinkmcp') await key(c);
+        for (const c of action==='select-pink'?'pinkmcp':'earlier') await key(c);
         break;
       case 'export-certificate': assert.ok(pink);await key('meta_l','e');await pause(700);break;
       case 'preferences': case 'toggle-startup': case 'close-preferences':

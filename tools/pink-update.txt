@@ -1,8 +1,10 @@
-PinkMCP 0.4.0 - version change
+PinkMCP 0.4.1 - version change
+
+Start Server now starts immediately. The app opens stopped. Use Edit > Preferences or Command-comma for settings. The URL is plain text. Use Command-C in Server Status to copy it.
 
 Refresh your MCP client and change saved tool calls to short names such as ping and get_system_info. Old classic_mac_ names are no longer accepted by PinkMCP. Client namespaces are unchanged.
 
-The log now persists on local disk. Capture Bodies saves complete requests in plain text when enabled. Clear Log removes saved entries after confirmation. Quit retains them.
+The log automatically records accepted requests in plain text on local disk, even if capture was off in the previous version. Requests may include private files and text. Monitor disk space. Clear Log removes saved entries after confirmation. Quit retains them.
 
 Fresh settings are HTTP, no authentication and server stopped. Anyone on the permitted private LAN can control the Mac after Start Server. For private work enable HTTPS and a bearer token in Edit > Preferences. Existing HTTPS and bearer settings remain protected.
 

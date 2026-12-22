@@ -28,8 +28,6 @@ typedef struct {
     uint16_t stored, reserved;
     uint32_t check;
 } LogRow;
-bool activity_capturing(void);
-bool activity_capture(bool enable);
 void activity_stage(const char *body, size_t length);
 void activity_open(void);
 void activity_close(void);

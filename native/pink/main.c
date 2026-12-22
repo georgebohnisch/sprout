@@ -84,19 +84,13 @@ void primary_action(void) {
         panel.problem = NoState;
         panel.phase = SetupFailure;
     } else {
-        static int approvedMode = -1;
-        int mode = (options.https ? 2 : 0) | (options.bearer ? 1 : 0);
-        if (approvedMode != mode || panel.phase == Paused) {
-            if (!confirm_start() || quitting || GetFrontProcess(&front) ||
-                memcmp(&me, &front, sizeof me))
-                return;
-        }
+        /* Only the foreground status window's local Start action reaches here.
+           A launch or network change leaves the listener stopped. */
         panel.problem = start_listener();
         if (panel.problem) {
             stop_listener();
             panel.phase = Paused;
         } else {
-            approvedMode = mode;
             panel.phase = Serving;
         }
     }
