@@ -1,5 +1,7 @@
 # Native MCP on Mac OS 9
 
+This page records the two-tool HTTP baseline at `b0a3b63`. The [native 30-tool port](native-tools.md) has since passed offline tests in a separate PowerPC app. The HTTP build and its permissions are unchanged.
+
 **One PowerPC application served MCP directly on Vega.** Two independent SDK clients discovered the same two tools in Mac OS 9.2.1 and called them over Streamable HTTP. The first client ran entirely in Node.js. The guest handled TCP, HTTP, JSON-RPC, the tool catalog and replies. No host process translated requests. The optional Python program is a second test client.
 
 This is a **QEMU-only experiment**. The standalone app has no screen, input, clipboard, file, application control or pairing code. The original [paired implementation](design.md) continues to provide those features.
@@ -111,7 +113,7 @@ test ! -e scratch/native/lab.sock && test ! -e scratch/native/lab.pid
 
 For headless runs, omit `QEMU_DISPLAY=cocoa`. `node tools/native-qmp.mjs screen` saves a private guest image in `scratch/native/check.png` for manual verification only. Once Finder is ready, send `close-windows select-cd`, verify the disc selection, send `open select-app`, verify NativeLab is selected and send `open`. Use `return` at the prompt. These are arguments to `node tools/native-qmp.mjs`. Avoid blind key sequences during startup. Restart the snapshot after rebuilding since swapping the CD at runtime proved unreliable.
 
-## Work remaining for a physical Mac
+## Physical Mac planning at the two-tool baseline
 
 1. **Prove secure connectivity first.** Keep the paired version for real control. A standalone version needs an interoperable TLS server, trusted certificate provisioning and renewal, secure randomness and time, independent revocable authorization, visible consent and a stop control. Measure handshake and memory costs on the target machine. Test invalid certificates, revoked credentials and reconnects before adding private tools. Never reuse the paired transport's keys. If OS 9 cannot sustain these requirements, a separate trusted host would still be needed.
 2. **Validate the actual client path.** [Claude Code](https://code.claude.com/docs/en/mcp) and [OpenAI's local MCP configuration](https://developers.openai.com/codex/mcp) document Streamable HTTP clients. Test URL, trusted certificate and authentication support in each intended product. [Claude remote connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) connect from Anthropic's infrastructure. [ChatGPT desktop-only plugins](https://developers.openai.com/plugins/deploy/desktop-only) document a local stdio workflow. A cloud client cannot reach Vega's loopback address. [OpenAI's Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) would require another process and separate evaluation. This test left Claude and ChatGPT settings untouched and used no tunnel or physical Mac.

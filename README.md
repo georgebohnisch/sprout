@@ -1,6 +1,10 @@
 # Classic MCP on Mac OS 9
 
-**Native experiment on `codex/native-os9-mcp`** · [Build, test results and next steps](docs/native-lab.md)
+**Native tool port** · [30-tool status and offline test instructions](docs/native-tools.md)
+
+The PowerPC tool code passed all 30 operations in a network-free Mac OS 9.2.1 test app. `ToolBench` runs a fixed suite after local consent and `ToolTarget` receives the synthetic input. For real remote control, keep using the paired application. The full native router refuses remote requests until secure transport and separate local approval are implemented.
+
+**Two-tool HTTP experiment on `codex/native-os9-mcp`** · [Build, test results and next steps](docs/native-lab.md)
 
 `NativeLab` runs an MCP Streamable HTTP server in one PowerPC application. A client talks straight to the guest. Open the `MCP Trial` disc in the isolated QEMU snapshot, run `NativeLab` and choose **Start Demo**. The two tools return a ping and live OS version, RAM and clock ticks. Python is optional for verifying compatibility with a second client.
 

@@ -10,6 +10,8 @@ Reference material for the Mac APIs includes [Open Transport](https://dev.os9.ca
 
 NativeLab uses [yyjson 0.11.1](https://github.com/ibireme/yyjson/tree/0.11.1) under the [MIT license](yyjson-LICENSE.txt). Its separate build downloads and verifies the release archive. The SDKs under test are the [TypeScript client](https://github.com/modelcontextprotocol/typescript-sdk) and [Python client](https://github.com/modelcontextprotocol/python-sdk).
 
+The separate ToolBench build links unmodified [zlib 1.3.1 from the pinned Retro68 source tree](https://github.com/autc04/Retro68/tree/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib), by Jean-loup Gailly and Mark Adler. See its [license](https://github.com/autc04/Retro68/blob/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib/LICENSE). The lab encoder needs the deflater. Only the synthetic guest checks need the inflater.
+
 ## Aura
 
 The Open Transport client record in `guest/network.c` and `native/transport.c` follows the ABI layout in Aura's `src/platform/macos9/ot.h` by Nathan Ollerenshaw.
