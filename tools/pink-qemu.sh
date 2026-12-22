@@ -49,7 +49,7 @@ for subnet in $subnets; do
         -boot c -rtc base=localtime -snapshot \
         -drive file=os9.qcow2,format=qcow2,media=disk \
         -drive file="$run/app.iso",format=raw,id=cd,if=ide,index=2,media=cdrom,readonly=on \
-        -g 1024x768x32 -prom-env 'vga-ndrv?=true' -prom-env 'auto-boot?=true' \
+        -g 640x480x32 -prom-env 'vga-ndrv?=true' -prom-env 'auto-boot?=true' \
         -netdev user,id=lab,restrict=on,ipv6=off,net=10.0.$subnet.0/24,hostfwd=tcp:127.0.0.1:19862-10.0.$subnet.15:19862 \
         -device sungem,netdev=lab -qmp unix:pink/lab.sock,server=on,wait=off \
         -monitor none -serial none -parallel none -display none -pidfile pink/lab.pid

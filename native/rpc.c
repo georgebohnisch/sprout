@@ -40,6 +40,10 @@ static const char catalog[] =
 
 #endif
 static int message(Exchange *x, const char *id, const char *field, const char *json, int status) {
+#ifdef PINK_MAC
+    if (!strcmp(field, "error"))
+        activity_error(LogInvalid);
+#endif
     int n = snprintf(x->reply, sizeof x->reply, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"%s\":%s}", id, field,
                      json);
     if (n < 0 || (size_t)n >= sizeof x->reply) {
@@ -230,6 +234,9 @@ int handle_rpc(Exchange *x) {
     yyjson_val *request_id = yyjson_obj_get(root, "id");
     if (!yyjson_is_str(method) || (params && !object(params)))
         return invalid(x);
+#ifdef PINK_MAC
+    activity_method(yyjson_get_str(method), yyjson_get_len(method));
+#endif
     if (!request_id) {
         /* This server has no notification actions. Never dispatch a tool without an ID. */
         return x->version && !strcmp(x->version, LAB_VERSION) && !x->method && !x->name &&

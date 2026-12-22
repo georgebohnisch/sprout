@@ -15,12 +15,18 @@ PinkMCP for Mac OS 9 - private HTTPS test on Pink Mac
 
 3. Click Allow Control only when you trust the operator on Vega.
    This grants full access including screen, keyboard, clipboard,
-   files and applications. Sharing stops in about 15 minutes.
-   Use Stop & Quit or Command-Q in PinkMCP to stop sooner.
+   files and applications. Sharing stays on until you choose
+   Stop & Quit or press Command-Q in PinkMCP.
 
 4. Give the operator the current IP shown by PinkMCP. The client
    checks the certificate for pink-mac.home.arpa even if that
-   IP changes. If the address changes while active, relaunch.
+   IP changes. An address change stops sharing. Verify the
+   network, allow control again and use the new address.
+
+5. Request Log shows local time, client IP, tool and result.
+   Hide Log keeps collecting. Use Window > Request Log to
+   bring it forward. Clear Log removes completed entries.
+   The last 128 entries stay in memory only. Quit clears them.
 
 Use on a trusted private network with Vega in the same /24 only.
 Never port-forward to this Mac. Do not run two control apps.

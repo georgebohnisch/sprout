@@ -52,6 +52,9 @@ static int post(const char *body, const char *headers) {
         x.input[x.used++] = wire[i];
         status = handle_http(&x, NULL);
     }
+#ifdef PINK_MAC
+    activity_finish(status, x.length);
+#endif
     return status;
 }
 #define LEGACY "MCP-Protocol-Version: " LAB_VERSION "\r\n"
@@ -63,6 +66,73 @@ static int post(const char *body, const char *headers) {
 #define NEWCALL                                                                                        \
     START ",\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"" STATELESS_VERSION               \
           "\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
+
+#ifdef PINK_MAC
+static uint32_t seconds;
+uint32_t activity_clock(void) {
+    return ++seconds;
+}
+
+static const LogRow *latest(void) {
+    return activity_row(log_stats.count - 1);
+}
+static void test_activity(void) {
+    const uint32_t ip = 0xc0a85622;
+    activity_clear();
+    activity_client(ip);
+    unsigned errors = log_stats.errors, requests = log_stats.requests;
+    assert(!activity_row(0));
+    for (unsigned i = 0; i < 10000; i++) {
+        activity_client(ip + i);
+        activity_method("tools/call", sizeof "tools/call" - 1);
+        activity_tool(i % ToolCount);
+        assert(latest()->result == LogRunning);
+        activity_finish(200, KitLimit);
+    }
+    assert(log_stats.count == 128 && !activity_row(128) && sizeof(LogRow) * 128 == 1536);
+    assert(log_stats.requests == requests + 10000 && log_stats.errors == errors);
+    for (unsigned n = 0; n < 128; n++) {
+        unsigned i = 10000 - 128 + n;
+        const LogRow *r = activity_row(n);
+        assert(r->peer == ip + i && r->seconds == seconds - 127 + n && r->bytes == KitLimit);
+        assert(r->kind == LogToolBase + i % ToolCount && r->result == LogOK);
+        assert(!strcmp(activity_name(r->kind), tools[i % ToolCount].name));
+        assert(strlen("classic_mac_") + strlen(activity_name(r->kind)) <= 31);
+    }
+    activity_client(ip);
+    activity_method("tools/call", sizeof "tools/call" - 1);
+    activity_tool(T_SetClip);
+    activity_clear();
+    assert(log_stats.count == 1 && latest()->kind == LogToolBase + T_SetClip &&
+           latest()->result == LogRunning);
+    activity_error(LogError);
+    activity_finish(200, 42);
+    assert(latest()->result == LogError && latest()->bytes == 42);
+    activity_denied(LogTLS);
+    assert(latest()->kind == LogTLS && latest()->result == LogDenied && latest()->peer == ip);
+    activity_finish(408, 0);
+    assert(latest()->kind == LogHTTP && latest()->result == LogFailed);
+    assert(log_stats.errors == errors + 3);
+    activity_clear();
+    assert(log_stats.requests == requests + 10003 && !log_stats.count && !activity_row(0));
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"private-method\"}", LEGACY) == 200);
+    assert(latest()->kind == LogUnknown && latest()->result == LogInvalid);
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\\u0000trailer\"}", LEGACY) == 200);
+    assert(latest()->kind == LogUnknown && latest()->result == LogInvalid);
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}", LEGACY) == 200);
+    assert(latest()->kind == LogPing && latest()->result == LogOK);
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/"
+                "call\",\"params\":{\"name\":\"private-name\"}}",
+                LEGACY) == 200);
+    assert(latest()->kind == LogCall && latest()->result == LogInvalid);
+    assert(post(PING, LEGACY) == 200);
+    assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
+           latest()->bytes == strlen(PING));
+    puts("PASS 10,000 exchanges, 128 rows / 1,536 bytes, all 38 names, source IP, clock, errors, "
+         "private names and mid-call clear");
+}
+#endif
+
 int main(void) {
     yyjson_doc *doc = yyjson_read(PING, strlen(PING), 0);
     assert(doc);
@@ -122,6 +192,15 @@ int main(void) {
     yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(catalog), "result");
     assert(yyjson_arr_size(yyjson_obj_get(result, "tools")) == 38);
     yyjson_doc_free(catalog);
+#ifdef PINK_MAC
+    assert(log_stats.count > 16 && latest()->kind == LogList && latest()->result == LogOK);
+    for (unsigned n = 0; n < 16; n++) {
+        const LogRow *r = activity_row(log_stats.count - 17 + n);
+        assert(r->result == LogInvalid && r->kind >= LogToolBase &&
+               !strcmp(activity_name(r->kind), invalid[n][0]));
+    }
+    test_activity();
+#endif
     puts("PASS 38 HTTPS schemas and 16 invalid extension argument cases");
     puts("PASS HTTPS guards, mid-call revocation, byte fragmentation, framing, metadata and routing");
 }

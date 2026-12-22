@@ -208,6 +208,10 @@ static int burst(void) {
         request.reuse = i + 1 < MaxBurst;
         streaming = false;
         int status = exchange(i != 0);
+#ifdef PINK_MAC
+        if (status != IdleEnd)
+            activity_finish(status, request.length);
+#endif
         bool again = request.reuse;
         mbedtls_platform_zeroize(&request, sizeof request);
         mbedtls_platform_zeroize(&chunk, sizeof chunk);
@@ -250,6 +254,10 @@ int https_serve(void *peer) {
         } else if (!err)
             err = -107;
     }
+#ifdef PINK_MAC
+    if (err && remote_consent())
+        activity_denied(LogTLS);
+#endif
     last_tls_error = err;
     mbedtls_ssl_free(&ssl);
     return status;

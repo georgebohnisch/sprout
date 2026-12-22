@@ -7,6 +7,7 @@
 /* Deliberately a different program, port and vocabulary from the paired agent. */
 #ifdef KIT_HTTPS
 #ifdef PINK_MAC
+#include "pink/activity.h"
 #define PINK_NAME "pink-mac.home.arpa"
 #define LAB_AUTHORITY PINK_NAME ":19862"
 const char *bound_ip(void);

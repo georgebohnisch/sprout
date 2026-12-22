@@ -441,6 +441,9 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
                 if (yyjson_equals_str(name, full))
                     break;
             }
+#ifdef PINK_MAC
+            activity_tool(i);
+#endif
             call.id = i;
             if (i == ToolCount || !arguments(&call, yyjson_obj_get(params, "arguments")))
                 code = -32602;
@@ -448,6 +451,10 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
     }
     puts_json(out, "{\"jsonrpc\":\"2.0\",\"id\":");
     puts_json(out, encoded ? encoded : "null");
+#ifdef PINK_MAC
+    if (code)
+        activity_error(LogInvalid);
+#endif
     if (code)
         print_json(out, ",\"error\":{\"code\":%d,\"message\":\"Invalid tool request\"}}", code);
     else {

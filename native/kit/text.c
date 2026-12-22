@@ -105,6 +105,10 @@ bool quote_mac(Output *o, const void *bytes, size_t len) {
     return puts_json(o, "\"");
 }
 void text_result(Output *o, const void *data, size_t n, bool error) {
+#ifdef PINK_MAC
+    if (error)
+        activity_error(LogError);
+#endif
     if (error)
         puts_json(o, "\"isError\":true,");
     puts_json(o, "\"content\":[{\"type\":\"text\",\"text\":");

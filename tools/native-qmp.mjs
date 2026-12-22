@@ -82,20 +82,30 @@ try {
         assert.ok(pink);
         for (const c of 'pinkmcp') await key(c);
         break;
+      case 'status-window': case 'show-log': case 'close-log': case 'clear-log':
+        assert.ok(pink);
+        await key('meta_l',{'status-window':'1','show-log':'2','close-log':'w','clear-log':'k'}[action]);
+        break;
+      case 'oldest': case 'newest':
+        assert.ok(pink);
+        await key(action==='oldest'?'home':'end');
+        break;
       case 'allow-pink':
         assert.ok(pink);
         await key('meta_l','l');
         await pause(1000);
         break;
+      case 'unlock-first': case 'unlock-rest':
       case 'unlock':
       case 'bad-code': {
         assert.ok(pink);
         const {profile,readPrivate}=await import('./pink-profile.mjs');
         const code=readPrivate(profile(true),'Unlock Code.txt').toString().toLowerCase().replace(/\s/g,'');
         if(!/^[a-f0-9]{32}$/.test(code)) throw new Error('Invalid lab enrollment');
-        for (const [i,c] of [...code].entries())
+        const part=action==='unlock-first'?code.slice(0,8):action==='unlock-rest'?code.slice(8):code;
+        for (const [i,c] of [...part].entries())
           await key(i===0 && action==='bad-code' ? (c==='0'?'1':'0') : c);
-        await key('ret');
+        if(action!=='unlock-first')await key('ret');
         await pause(900);
         break;
       }

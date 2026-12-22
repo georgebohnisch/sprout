@@ -255,7 +255,13 @@ void serve_once(void) {
     OTCall call = {{sizeof remote, 0, &remote}, {0}, {0}, 0};
     if (OTListen(listener, &call))
         return;
+#ifdef PINK_MAC
+    activity_client(call.addr.len >= 8 && remote.family == 2 ? remote.host : 0);
+#endif
     if (call.addr.len < 8 || remote.family != 2 || !permitted_peer(remote.host)) {
+#ifdef PINK_MAC
+        activity_denied(LogPeer);
+#endif
         OTSndDisconnect(listener, &call);
         ++rejected;
         return;

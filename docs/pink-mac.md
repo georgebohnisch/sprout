@@ -2,11 +2,29 @@
 
 `PinkMCP` is the hardware test build of the [38-tool server](native-extensions.md). One PowerPC application terminates TLS, speaks MCP and makes the Toolbox calls. The program on Vega is a direct MCP client. AFP is only used to deliver the app and its sealed enrollment. You can unmount it after copying.
 
+## Updating an existing installation
+
+Quit PinkMCP on the iMac. Keep `MCP Identity` in its current local folder and leave the `MCP TLS` receipts in Preferences alone. Move the old **application only** to a backup folder. Copy **PinkMCP** from **Shared → classic-mcp → Pink Update** into the original local folder. Use the same unlock code. The update contains no enrollment material. If Finder loses the resource fork, expand the supplied MacBinary locally with StuffIt Expander.
+
+### Server Status and Request Log
+
+![PinkMCP status window on Mac OS 9](pink-status.png)
+
+The 326 × 96 content area leaves space for other applications at 640 × 480. Green means **Sharing On**. The light always has a text label. The address and port identify this Mac. Requests and Errors count the entire run, including denied connections. **Stop & Quit**, Command-Q or the status close box ends sharing. Leaving the app open leaves control enabled until you stop it or the network check fails.
+
+![Request Log showing the peer address and full MCP tool names](pink-request-log.png)
+
+* The app opens the log when sharing first starts. **Hide Log**, the log close box and Command-W leave the server running and recording requests. Use **Show Log** or Window → Request Log (Command-2) to see it again. Command-1 selects the status window.
+* Each row shows the Mac's local 24-hour time, the IPv4 peer reported by Open Transport, the MCP method or exact tool name, and the result. Proxies and QEMU forwarding can change the peer the Mac sees. The address does not come from an HTTP header. Widening the window reveals the request body length in bytes. A dash means the length isn't available or there's no body.
+* **Running** changes in place to **OK**, **Error** (tool failure), **Invalid** (bad request), **Denied** (access refused) or **Failed** (transport failure). A connection that fails before a method is known can only show a generic label such as TLS handshake. The client can send multiple requests on one TLS connection. Idle socket closure creates no row.
+* Use the scroll bar, arrow keys, Page Up, Page Down and Home to review earlier rows. End resumes following new requests. **Clear Log** or Command-K clears completed entries. A running request and the session totals remain. The images above are from an isolated test with deliberate rejections.
+* The [log](../native/pink/activity.c) overwrites the oldest entry after 128 records. Its fixed array occupies 1,536 bytes plus a few counters, independent of request sizes. It stores numeric fields and uses the server's own tool catalog for names. Only visible rows are formatted. Automatic redraws are limited to five per second. No file is created. Quitting clears the history. No arguments, free-form client strings, file paths, typed text, clipboard data, credentials or response bodies are logged.
+
 ## First run
 
 1. On Pink Mac, quit any previous control app. Copy **PinkMCP** and **MCP Identity** together from **Shared → classic-mcp → Pink HTTPS** to a new folder on the local hard disk. If Finder sees a document, decode `PinkMCP.bin` locally with StuffIt Expander. Keep the identity beside the decoded app. Treat the share and the delivery of the executable as trusted.
-2. Check Date & Time and the time zone on both Macs. Launch PinkMCP on the local disk. On Vega, open `~/Library/Application Support/Classic MCP Native/Pink Mac/Unlock Code.txt` privately. If the original was separately recovered from version history, use `Verified Unlock Code.txt` in the same folder instead. Run `node tools/pink.mjs audit` to verify the selected file without showing the code. Type all eight groups into PinkMCP and press Return. Spaces are optional. Escape clears the field. Incomplete entry clears after two minutes of inactivity.
-3. **Allow Control** gives the holder of the Vega client key access to the entire desktop, files, applications, input and clipboard. The window must be in front. Click the button or use Command-L within two minutes of unlocking. Bring the app forward and use **Stop & Quit** or Command-Q to end the session. Approval expires after 54,000 guest ticks, about 15 minutes. Unlocking is required on every launch.
+2. Check Date & Time and the time zone on both Macs. Launch PinkMCP on the local disk. On Vega, open `~/Library/Application Support/Classic MCP Native/Pink Mac/Unlock Code.txt` privately. If the original was separately recovered from version history, use `Verified Unlock Code.txt` in the same folder instead. Run `node tools/pink.mjs audit` to verify the selected file without showing the code. Type all eight groups into PinkMCP and press Return. Spaces are optional. Escape clears the field. There is no time limit on typing the code or on the subsequent approval prompt.
+3. **Allow Control** gives the holder of the Vega client key access to the entire desktop, files, applications, input and clipboard. The window must be in front. Click the button or use Command-L after unlocking. Bring the app forward and use **Stop & Quit** or Command-Q to end the session. Approval has no automatic expiry. Per-connection deadlines, explicit tool waits and cleanup of abandoned uploads still apply. Unlocking is required on every launch.
 4. Read the IPv4 address in the app. On Vega, from `classic-mcp-native` with Node 22 and the [SDK setup](native-https.md), run the following commands. Substitute the **current** address shown by PinkMCP for the example.
 
 ```sh
@@ -21,7 +39,7 @@ node tools/pink.mjs check
 
 The URL stays `https://pink-mac.home.arpa:19862/mcp`. The client supplies that DNS name to TLS and HTTP and resolves it to the requested socket address **inside the client**. The certificate contains that DNS SAN and no IP SAN. Both endpoints check the CA and the exact opposite leaf. This separates the reference name from routing in accordance with [RFC 9525](https://www.rfc-editor.org/rfc/rfc9525.html#section-6). The name uses the [home network namespace](https://www.rfc-editor.org/rfc/rfc8375.html). It does not register itself with local DNS.
 
-* If Pink Mac gets a new address, rerun `check` with that address. No certificate replacement or rebuild is necessary. The address update is manual. If the address changes during sharing, the app checks the interface about once a second while yielding and quits on a mismatch or lookup error. Reopen and approve it again.
+* If Pink Mac gets a new address, rerun `check` with that address. No certificate replacement or rebuild is necessary. The address update is manual. If the address changes during sharing, the app checks the interface about once a second while yielding and stops the listener on a mismatch or lookup error. The app stays open. Verify the network and choose **Allow Control** again.
 * Use one trusted private network. The listener binds the current private IPv4 interface and accepts peers in the same /24 only. Never forward the port through a router or publish a tunnel to it.
 * A web browser or a generic connector given just the URL lacks the route, private CA and client credentials. The tested client is the official TypeScript SDK with [per-client TLS options](../tools/pink-client.mjs). No desktop or cloud registration is part of this build.
 
@@ -39,6 +57,14 @@ node tools/pink-stage.mjs stage
 node tools/pink-stage.mjs verify
 ```
 
+For an **application update** after a build, run the following commands instead. The update path does not read Vega’s device profile. Preview uses a private scratch directory. The share commands require the intended Shared volume and refuse to overwrite an existing update.
+
+```sh
+node tools/pink-stage.mjs preview-update
+node tools/pink-stage.mjs update
+node tools/pink-stage.mjs verify-update
+```
+
 * The issuer refuses to overwrite the private profile. It creates fresh P-256 keys and a dedicated issuer. The server and client leaves have separate usage extensions. Validity begins a day before issuance to accommodate modest clock differences and ends 365 days after issuance. The issuer key and temporary unsealed server key are unlinked after issuance. The client private key and unlock code remain in private files on Vega. Protect the account, storage and backups. OS file deletion does not guarantee secure erasure.
 * Only the app, MacBinary fallback, authenticated ciphertext, instructions and notices are staged. The staging tool refuses to overwrite an existing folder. It compares both forks byte for byte and reads back Finder type and creator. The unlock secret is 16 random bytes encoded as hex. Keep it off the share and out of chat. Mac OS 9 has no application isolation suitable for protecting secrets against another application on the same machine. Use trusted software and hardware. The encrypted file does not authenticate the executable itself.
 * `MCP Identity` contains format marker `PINKMCP1`, a fresh 12-byte nonce, a 16-byte tag and IETF ChaCha20-Poly1305 ciphertext. The marker is authenticated. The key is the first 32 bytes of BLAKE2b-512 of the uniform unlock secret. The plaintext holds a random receipt ID, receipt authentication key, four length-prefixed DER values (CA, server certificate, client pin and server key), and 256 independent 256-byte CSPRNG inputs. The guest authenticates with Monocypher before starting PSA. It clears the code and in-memory envelope. Mbed TLS uses the Mac's date, signed GMT offset and a per-run tick baseline for certificate validity.
@@ -50,11 +76,11 @@ node tools/pink-stage.mjs verify
 
 | Display | Action |
 | --- | --- |
-| Wrong code or damaged identity | Check all eight groups and that the matching file was copied in binary form. |
+| Check the code and MCP Identity | Check all eight groups and that the matching file was copied in binary form. |
 | -201 | Put the app and `MCP Identity` in the same local folder. |
 | -202 or -203 | Check Preferences write access or arrange a fresh enrollment. Leave the receipt intact. |
 | -204 or -205 | Check both clocks, time zones and the certificate validity reported by `audit`. |
-| -2 | Check TCP/IP and private IPv4 configuration. |
+| Could not start sharing | Check TCP/IP and private IPv4 configuration. |
 | Vega connection failed | Confirm approval, displayed address and same /24. Use the dedicated client and the matching profile. |
 
 ## Reproduce the disposable tests
@@ -85,6 +111,31 @@ node tools/pink-boundary.mjs closed
 # Optionally relaunch and unlock again before shutdown
 node tools/native-qmp.mjs power-key return
 ```
+
+### Request log regression
+
+Use the isolated guest only. The firmware starts at 640 × 480. If the saved Mac OS Monitors preference restores another resolution, choose 640 × 480 in the guest Control Strip. After approval, run the following in the second terminal before quitting. The optional `--workflow` test uses a new synthetic folder on the disposable untitled volume and starts with SimpleText closed.
+
+```sh
+tools/secure-unit.sh
+tools/kit-test.sh
+export NATIVE_PINK=1
+node tools/native-qmp.mjs status-window
+node tools/pink-ui-test.mjs --workflow
+node tools/native-qmp.mjs show-log oldest screen
+node tools/native-qmp.mjs newest screen
+node tools/native-qmp.mjs clear-log screen
+node tools/native-qmp.mjs close-log status-window
+node tools/pink.mjs check --lab
+```
+
+To check the old prompt limits, use `node tools/native-qmp.mjs unlock-first screen` in place of `unlock` after the bad-code test. Wait at least 125 seconds, confirm the eight masked digits remain, then run `node tools/native-qmp.mjs unlock-rest screen`. Leave the approval screen open another 125 seconds and check the listener is closed before allowing control.
+
+For a long-running check, record the guest uptime from a heartbeat, keep the same approval for more than 900 seconds and repeat the ping. Check that the history rolls over, hiding the log keeps collecting, and clearing during a wait keeps only the running entry. Quit and verify `node tools/pink-boundary.mjs closed` before powering off.
+
+### Request log test results
+
+The new UI passed a 38-tool SDK run in Mac OS 9.2.1 at 640 × 480, including synthetic SimpleText input, saving, window inspection and a byte-identical two-fork round trip. The guest reported 1,715 KiB free before and after 144 pings. The sanitizer test covered 10,000 messages, invalid calls, all tool names, rollover and clearing during a call. Verified missing and alternate client certificate rejection, refusal before consent and after Stop & Quit, and both startup pauses beyond 120 seconds. The same approval still served a ping 929 guest seconds after the first heartbeat in the long-running test. That build preceded the final drawing and method-label refinements. The final request log build passed the 38-tool workflow again. MacBinary SHA-256 `4c4d3587fed51b6404219200ee6403bba82032a4c1ebc51b02f76a5367c0aa6b`. The earlier physical results below refer to the previous interface.
 
 ### Vega evidence, December 22, 2026
 

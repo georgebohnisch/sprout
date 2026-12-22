@@ -1,0 +1,154 @@
+// Disposable lab only. Start after allowing control and selecting Server Status.
+import {connect} from './pink-client.mjs';
+import {profile} from './pink-profile.mjs';
+import {setTimeout as pause} from 'node:timers/promises';
+import assert from 'node:assert/strict';
+const {client,close}=await connect(profile(true),'127.0.0.1',true);
+const successes=new Set();
+const call=async (name,args={},error=false)=>{
+  const r=await client.callTool({name:'classic_mac_'+name,arguments:args});
+  assert.equal(!!r.isError,error,name);
+  if(!error)successes.add('classic_mac_'+name);
+  return r.structuredContent??(r.content[0].text??r.content[0]);
+};
+try{
+  const {tools}=await client.listTools();
+  assert.equal(tools.length,38);
+  const status='Classic MCP HTTPS', history='Request Log';
+  const controls=async title=>{
+    const page=await call('get_window_controls',{owner:'PinkMCP',title});
+    assert.ok(page.matched && page.title===title);
+    assert.ok(page.bounds.right<=640 && page.bounds.bottom<=480);
+    return page.controls;
+  };
+  const click=async (buttons,label)=>{
+    const b=buttons.find(c=>c.type==='button' && c.label===label && c.visible && c.enabled);
+    assert.ok(b,'Missing button '+label);
+    const {left,top,right,bottom}=b.bounds;
+    await call('click',{x:(left+right)>>1,y:(top+bottom)>>1});
+    await pause(360);
+  };
+  let buttons=await controls(status);
+  assert.ok(buttons.some(b=>b.label==='Stop & Quit'));
+  if(buttons.some(b=>b.label==='Hide Log'))await click(buttons,'Hide Log');
+  assert.ok(!(await call('list_windows')).includes(history));
+  assert.equal(await call('ping'),'pong');
+  await click(await controls(status),'Show Log');
+  assert.ok((await call('list_windows')).includes(history));
+  assert.ok((await controls(status)).some(b=>b.label==='Hide Log'));
+  console.log('PASS compact status, Hide / Show Log and serving with the log closed');
+  const heap=s=>Number(s.match(/free heap (\d+) KiB/)[1]);
+  const before=await call('heartbeat');
+  assert.ok(before.includes('Front: PinkMCP'));
+  for(let i=0;i<144;i++)assert.equal(await call('ping'),'pong');
+  const after=await call('heartbeat');
+  console.log('PASS 144 pings across connection renewals, reported heap KiB',heap(before),'->',heap(after));
+  assert.match(after,/Screen \d+x\d+ at/);
+  const secret='Disposable-clipboard-fixture';
+  await call('set_clipboard',{text:secret});
+  assert.equal(await call('get_clipboard'),secret);
+  assert.ok((await call('wait_for_window',{owner:'PinkMCP',title:status,timeout_ms:500})).matched);
+  assert.ok((await call('wait_for_dialog',{title:'Disposable missing dialog',timeout_ms:300},true)).timedOut);
+  await controls(status);
+  assert.match(await call('get_about'),/Mac OS 9/);
+  const image=await call('screenshot',{x:10,y:32,width:460,height:355});
+  assert.equal(image.mimeType,'image/png');
+  const png=Buffer.from(image.data,'base64');
+  assert.equal(png.readUInt32BE(16),460);
+  assert.equal(png.readUInt32BE(20),355);
+  console.log('PASS synthetic clipboard, window controls, dialog timeout and guest PNG');
+  if(process.argv.includes('--workflow')){
+    await workflow();
+    assert.deepEqual(tools.map(t=>t.name).filter(name=>!successes.has(name)),[]);
+    console.log('PASS all '+successes.size+' tools on the active guest');
+  }
+}finally{await close();}
+
+
+// Only the restricted PinkMCP snapshot has this disposable profile. Leave
+// files inside the overlay, which QEMU discards on exit.
+async function workflow(){
+  const editor='SimpleText';
+  assert.match(await call('list_targets'),/local: pong/);
+  assert.match(await call('get_volumes'),/untitled:/i);
+  assert.ok(!(await call('list_processes')).includes(editor),'Begin with SimpleText closed');
+  const info=await call('get_system_info');
+  assert.ok(info.displays.some(d=>d.main && d.width>=640 && d.height>=480));
+  const dir='Untitled:Log Test '+Date.now().toString(36);
+  const leaf='Log Test.txt', file=dir+':'+leaf;
+  const text='PinkMCP sample', changed='Tool names only';
+  await call('create_folder',{path:dir});
+  await call('write_text',{path:file,text});
+  await call('write_text',{path:file,text:'No overwrite'},true);
+  assert.equal(await call('read_text',{path:file}),text);
+  assert.ok((await call('list_folder',{path:dir+':'})).includes(leaf));
+  const front=async name=>{
+    for(let i=0;i<15;i++){
+      await pause(250);
+      if((await call('heartbeat')).includes('Front: '+name+','))return;
+    }
+    assert.fail('Expected '+name+' in front');
+  };
+  const key=async (key,modifiers='cmd')=>{
+    await call('key_press',{key,modifiers});
+    await pause(350);
+  };
+  await call('launch_app',{creator:'ttxt'});
+  await front(editor);
+  await call('send_appleevent',{app:editor,event:'oapp'});
+  await call('open_document',{app:editor,path:file});
+  await front(editor);
+  const page=await call('wait_for_window',{owner:editor,title:leaf,timeout_ms:3000});
+  assert.ok(page.matched && (await call('get_front_window')).includes(leaf));
+  assert.match(await call('list_menus'),/Edit/);
+  assert.match(await call('get_menu_items',{menu:'Edit'}),/Select All/);
+  const x=page.bounds.left+20,y=page.bounds.top+32;
+  await call('mouse_move',{x,y});
+  await call('click',{x,y});
+  await call('mouse_drag',{x1:x,y1:y,x2:x+44,y2:y});
+  await front(editor);
+  assert.ok((await call('get_front_window')).includes(leaf));
+  await call('menu_select',{menu:'Edit',item:'Select All'});
+  await key('c');
+  assert.equal(await call('get_clipboard'),text);
+  await call('type_text',{text:changed});
+  await key('s');
+  assert.equal((await call('read_text',{path:file})).trim(),changed);
+  await key('f');
+  const dialog=await call('wait_for_dialog',{owner:editor,timeout_ms:2000});
+  assert.ok(dialog.matched);
+  assert.ok((await call('get_window_controls',{owner:editor})).controls.length>0);
+  await key('escape','');
+  await front(editor);
+  assert.ok((await call('get_front_window')).includes(leaf));
+  await call('quit_app',{name:editor});
+  await pause(600);
+  assert.ok(!(await call('list_processes')).includes(editor));
+  await call('activate_app',{name:'PinkMCP'});
+  await front('PinkMCP');
+  console.log('PASS serving in the background, editor launch, document, input, menus, save, dialog and quit');
+  const folder=dir+':Copies', clone=folder+':'+leaf;
+  const filename='sample.bin';
+  const get=async path=>{
+    const r=await call('download_file',{filename,path});
+    assert.ok(r.macbinary && r.eof);
+    const data=Buffer.from(r.data,'base64');
+    assert.equal(data.readUInt32BE(83),changed.length);
+    assert.ok(data.readUInt32BE(87)>0);
+    return data;
+  };
+  const initial=await get(file);
+  await call('create_folder',{path:folder});
+  await call('copy_file',{source:file,destination:clone});
+  await call('copy_file',{source:file,destination:clone},true);
+  assert.deepEqual(await get(clone),initial);
+  const newName='Moved.txt';
+  await call('rename_file',{source:clone,new_name:newName});
+  await call('move_file',{source:folder+':'+newName,destination:dir+':'+newName});
+  const matches=await call('search_files',{path:dir,name:newName});
+  assert.equal(matches.files.length,1);
+  assert.equal(matches.files[0].resourceBytes,initial.readUInt32BE(87));
+  await call('upload_file',{filename,path:clone,data:initial.toString('base64')});
+  assert.deepEqual(await get(clone),initial);
+  console.log('PASS no-overwrite, copy, rename, move, search and byte-identical two-fork MacBinary round trip');
+}

@@ -2,7 +2,7 @@
 
 **Pink Mac HTTPS test** · [Local setup, certificate provisioning and DHCP changes](docs/pink-mac.md)
 
-`PinkMCP` uses per-device mutual TLS and a local unlock code. Copy the application and `MCP Identity` to Pink Mac's local disk and choose **Allow Control** after unlocking. The certificate name stays the same when the address changes. Only the client route on Vega needs updating. All 38 tools passed on a [physical iMac running Mac OS 9.2.1](docs/pink-mac.md#physical-imac-december-22-2026) using a direct SDK client on Vega. Desktop client registration remains untested.
+`PinkMCP` uses per-device mutual TLS and a local unlock code. Copy the application and `MCP Identity` to Pink Mac's local disk and choose **Allow Control** after unlocking. The [compact status window and Request Log](docs/pink-mac.md#server-status-and-request-log) show each client IP, tool and outcome. The latest 128 entries stay in memory. Use **Stop & Quit** to stop sharing. The certificate name stays the same when the address changes. Only the client route on Vega needs updating. All 38 tools passed on a [physical iMac running Mac OS 9.2.1](docs/pink-mac.md#physical-imac-december-22-2026) using a direct SDK client on Vega. Desktop client registration remains untested.
 
 **Native HTTPS in QEMU** · [Build, test and security boundaries](docs/native-https.md)
 

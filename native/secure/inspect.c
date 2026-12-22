@@ -170,6 +170,9 @@ void inspect_window(Call *c, Output *out) {
     }
     uint32_t ms = (uint32_t)(TickCount() - start) * 1000 / 60;
     if (!found) {
+#ifdef PINK_MAC
+        activity_error(LogError);
+#endif
         const char *message = inspect ? "No matching front window" : "Window wait timed out";
         print_json(out,
                    "\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"%s\"}],"

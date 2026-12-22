@@ -3,6 +3,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#ifdef PINK_MAC
+#include "../pink/activity.h"
+#endif
 
 /* One synchronous request at a time. The sink owns framing and must discard an
    unfinished result if the call fails (e.g. consent revoked during capture). */
