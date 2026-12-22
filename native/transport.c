@@ -1,0 +1,206 @@
+#include "lab.h"
+#include <Multiverse.h>
+#include <string.h>
+#include "lab_ticket.h"
+
+/* Open Transport's classic application ABI (not in Multiversal).
+   The client record layout follows Aura's ot.h. See docs/credits.md. */
+typedef void *Endpoint;
+typedef struct {
+    uint32_t max, len;
+    void *data;
+} OTBuffer;
+typedef struct {
+    OTBuffer addr, options, data;
+    int32_t sequence;
+} OTCall;
+typedef struct {
+    uint16_t family, port;
+    uint32_t host;
+    uint8_t unused[8];
+} Inet;
+typedef struct {
+    OTBuffer addr;
+    uint32_t queue;
+} OTBinding;
+typedef struct {
+    uint32_t reserved[2], *words[3], pad[3];
+    uint8_t application, tail[7];
+} Client;
+extern int32_t InitOpenTransportPriv(uint32_t, Client *);
+extern void CloseOpenTransportPriv(Client *);
+extern void *OTCreateConfiguration(const char *);
+extern Endpoint OTOpenEndpointPriv(void *, uint32_t, void *, int32_t *, Client *);
+extern int32_t OTCloseProviderPriv(Endpoint, Client *);
+extern int32_t OTSetNonBlocking(Endpoint);
+extern int32_t OTBind(Endpoint, OTBinding *, OTBinding *);
+extern int32_t OTLook(Endpoint);
+extern int32_t OTListen(Endpoint, OTCall *);
+extern int32_t OTAccept(Endpoint, Endpoint, OTCall *);
+extern int32_t OTSndDisconnect(Endpoint, OTCall *);
+extern int32_t OTRcvDisconnect(Endpoint, void *);
+extern int32_t OTSndOrderlyDisconnect(Endpoint);
+extern int32_t OTRcvOrderlyDisconnect(Endpoint);
+extern int32_t OTSnd(Endpoint, void *, uint32_t, uint32_t);
+extern int32_t OTRcv(Endpoint, void *, uint32_t, uint32_t *);
+enum { kListen = 1, kDisconnect = 16, kOrderly = 128, kFlow = -3161, kNoData = -3162 };
+
+/* Only the IPv4 address at the beginning of InetInterfaceInfo is used. */
+typedef struct {
+    uint32_t address;
+    uint8_t rest[548];
+} Interface;
+extern int32_t OTInetGetInterfaceInfo(Interface *, int32_t);
+
+/* These addresses match only the private slirp setup in native-qemu.sh.
+   They are guardrails, not proof of machine identity. The build is lab-only. */
+enum { GuestIP = 0x0a00020f, Forwarder = 0x0a000202, Deadline = 180 };
+static Client client;
+static uint32_t words[3];
+static bool initialized;
+static Endpoint listener;
+static Exchange request;
+unsigned long accepted, rejected;
+_Static_assert(sizeof LAB_TICKET == TicketBytes + 1, "Missing throwaway lab ticket");
+
+static Endpoint endpoint(int32_t *err) {
+    void *config = OTCreateConfiguration("tcp");
+    if (!config) {
+        *err = memFullErr;
+        return NULL;
+    }
+    return OTOpenEndpointPriv(config, 0, NULL, err, &client);
+}
+
+void stop_listener(void) {
+    if (listener)
+        OTCloseProviderPriv(listener, &client);
+    listener = NULL;
+    if (initialized)
+        CloseOpenTransportPriv(&client);
+    initialized = false;
+}
+
+int start_listener(void) {
+    for (int i = 0; i < 3; ++i)
+        client.words[i] = words + i;
+    client.application = 1;
+    int32_t err = InitOpenTransportPriv(3, &client);
+    if (err)
+        return err;
+    initialized = true;
+    listener = endpoint(&err);
+    if (err || !listener)
+        return err ? err : -1;
+    Interface iface = {0};
+    if (OTInetGetInterfaceInfo(&iface, -1) || iface.address != GuestIP)
+        return -2;
+    Inet local = {2, LabPort, GuestIP, {0}}, bound = {0};
+    OTBinding req = {{sizeof local, sizeof local, &local}, 1};
+    OTBinding ret = {{sizeof bound, 0, &bound}, 0};
+    err = OTBind(listener, &req, &ret);
+    if (err)
+        return err;
+    if (bound.host != GuestIP || bound.port != LabPort || !ret.queue)
+        return -3;
+    return OTSetNonBlocking(listener);
+}
+
+static bool retry(int32_t n) {
+    return !n || n == kNoData || n == kFlow;
+}
+
+static int receive(Endpoint peer) {
+    uint32_t start = TickCount();
+    memset(&request, 0, sizeof request);
+    while (!quitting) {
+        if ((uint32_t)(TickCount() - start) >= Deadline)
+            return 408;
+        uint32_t flags = 0;
+        size_t capacity = HeaderLimit + BodyLimit - request.used;
+        if (!capacity)
+            return 413;
+        int32_t n = OTRcv(peer, request.input + request.used, capacity, &flags);
+        if (n > 0) {
+            request.used += (size_t)n;
+            int status = handle_http(&request, LAB_TICKET);
+            if (status)
+                return status;
+        } else if (retry(n))
+            pump(1);
+        else
+            return 0;
+    }
+    return 0;
+}
+
+static bool send_all(Endpoint peer, const char *p, size_t left) {
+    uint32_t start = TickCount();
+    while (left && !quitting && (uint32_t)(TickCount() - start) < Deadline) {
+        int32_t n = OTSnd(peer, (void *)p, left, 0);
+        if (n > 0) {
+            p += n;
+            left -= (size_t)n;
+        } else if (retry(n))
+            pump(1);
+        else
+            return false;
+    }
+    return left == 0;
+}
+
+static void finish(Endpoint peer) {
+    OTSndOrderlyDisconnect(peer);
+    uint32_t start = TickCount();
+    while (!quitting && (uint32_t)(TickCount() - start) < 20) {
+        int32_t event = OTLook(peer);
+        if (event == kOrderly) {
+            OTRcvOrderlyDisconnect(peer);
+            return;
+        }
+        if (event == kDisconnect) {
+            OTRcvDisconnect(peer, NULL);
+            return;
+        }
+        pump(1);
+    }
+}
+
+void serve_once(void) {
+    int32_t event = OTLook(listener);
+    if (event == kDisconnect)
+        OTRcvDisconnect(listener, NULL);
+    if (event != kListen)
+        return;
+    Inet remote = {0};
+    OTCall call = {{sizeof remote, 0, &remote}, {0}, {0}, 0};
+    if (OTListen(listener, &call))
+        return;
+    if (call.addr.len < 8 || remote.family != 2 || remote.host != Forwarder) {
+        OTSndDisconnect(listener, &call);
+        ++rejected;
+        return;
+    }
+    int32_t err = 0;
+    Endpoint peer = endpoint(&err);
+    if (!peer || err || OTAccept(listener, peer, &call)) {
+        OTSndDisconnect(listener, &call);
+        if (peer)
+            OTCloseProviderPriv(peer, &client);
+        ++rejected;
+        return;
+    }
+    int status = OTSetNonBlocking(peer) ? 0 : receive(peer);
+    if (status == 200 || status == 202)
+        ++accepted;
+    else
+        ++rejected;
+    if (status && !quitting) {
+        char headers[320];
+        int n = response_headers(&request, status, headers, sizeof headers);
+        if (n && send_all(peer, headers, n) && send_all(peer, request.reply, strlen(request.reply)))
+            finish(peer);
+    }
+    OTCloseProviderPriv(peer, &client);
+    memset(&request, 0, sizeof request);
+}

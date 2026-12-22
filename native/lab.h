@@ -1,0 +1,37 @@
+#ifndef NATIVE_LAB_H
+#define NATIVE_LAB_H
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Deliberately a different program, port and vocabulary from the paired agent. */
+#define LAB_AUTHORITY "127.0.0.1:19861"
+#define LAB_VERSION "2025-11-25"
+enum { LabPort = 19861, HeaderLimit = 4096, BodyLimit = 4096, ResponseLimit = 2048, TicketBytes = 64 };
+
+/* Received bytes may be split at any boundary. Input includes yyjson padding. */
+typedef struct {
+    char input[HeaderLimit + BodyLimit + 4];
+    char reply[ResponseLimit];
+    size_t used, head, length, scan;
+    bool version;
+} Exchange;
+
+typedef struct {
+    unsigned major, minor, patch;
+    unsigned long ticks, ram_kib;
+} About;
+
+/* The only guest data source available to the request handler. */
+About guest_about(void);
+int handle_http(Exchange *x, const char *ticket);
+int handle_rpc(Exchange *x);
+int response_headers(const Exchange *x, int status, char *buf, size_t size);
+
+int start_listener(void);
+void serve_once(void);
+void stop_listener(void);
+void pump(int ticks);
+extern bool quitting;
+extern unsigned long accepted, rejected;
+#endif
