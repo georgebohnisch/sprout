@@ -13,12 +13,12 @@ MCP client on Vega → 127.0.0.1:19861 → QEMU TCP forward → 10.0.2.15:19861
                                                        NativeLab /mcp
 ```
 
-The URL for the client is `http://127.0.0.1:19861/mcp`. Both tools take an empty object.
+The URL for the client is `http://127.0.0.1:19861/mcp`. Both tools take an empty object. The table uses the current short names. At `b0a3b63` the names had a `classic_mac_` prefix.
 
 | Tool | Result observed in the guest |
 | --- | --- |
-| `classic_mac_ping` | `pong` |
-| `classic_mac_get_about` | Text plus `{"os":"9.2.1","ramKiB":98304,"ticks":5208}`. The next call returned 5,224 ticks. The code reads Gestalt and TickCount on each call. |
+| `ping` | `pong` |
+| `get_about` | Text plus `{"os":"9.2.1","ramKiB":98304,"ticks":5208}`. The next call returned 5,224 ticks. The code reads Gestalt and TickCount on each call. |
 
 ### Verification on Vega, December 21, 2026
 

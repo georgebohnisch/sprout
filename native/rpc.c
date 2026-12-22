@@ -11,14 +11,14 @@ static uint64_t arena[6400];
 #define TOOL_FIELDS                                                                                    \
     "\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false},"          \
     "\"annotations\":{\"readOnlyHint\":true,\"destructiveHint\":false,\"openWorldHint\":false}"
-#define PING "classic_mac_ping"
-#define ABOUT "classic_mac_get_about"
+#define PING "ping"
+#define ABOUT "get_about"
 
 #define VERSIONS "[\"" STATELESS_VERSION "\",\"" LAB_VERSION "\"]"
 #ifdef KIT_HTTPS
 #include "secure/secure.h"
 #ifdef PINK_MAC
-#define SERVER_INFO "{\"name\":\"pink-mcp\",\"version\":\"0.3.0\"}"
+#define SERVER_INFO "{\"name\":\"pink-mcp\",\"version\":\"0.4.0\"}"
 #else
 #define SERVER_INFO "{\"name\":\"classic-mac-https\",\"version\":\"0.2.0\"}"
 #endif
@@ -148,9 +148,8 @@ static bool matches_name(const char *header, yyjson_val *name) {
     buf[n] = 0;
     return decode64(buf, &n) && yyjson_equals_strn(name, buf, n);
 #else
-    return (yyjson_equals_str(name, PING) && !strcmp(header, "=?base64?Y2xhc3NpY19tYWNfcGluZw==?=")) ||
-           (yyjson_equals_str(name, ABOUT) &&
-            !strcmp(header, "=?base64?Y2xhc3NpY19tYWNfZ2V0X2Fib3V0?="));
+    return (yyjson_equals_str(name, PING) && !strcmp(header, "=?base64?cGluZw==?=")) ||
+           (yyjson_equals_str(name, ABOUT) && !strcmp(header, "=?base64?Z2V0X2Fib3V0?="));
 #endif
 }
 
@@ -213,6 +212,9 @@ int handle_rpc(Exchange *x) {
     if (!yyjson_alc_pool_init(&pool, arena, sizeof arena))
         return 500;
     char *body = x->input + x->head;
+#ifdef PINK_MAC
+    activity_stage(body, x->length);
+#endif
     memset(body + x->length, 0, YYJSON_PADDING_SIZE);
     /* A full upload is mainly one string. Keep the parser arena independent
        of the string's length and still require a single complete JSON value. */
@@ -247,10 +249,6 @@ int handle_rpc(Exchange *x) {
                              !strncmp(yyjson_get_str(method), "notifications/", 14)
                          ? 202
                          : 400;
-#ifdef PINK_MAC
-        if (status == 202)
-            activity_body(root, x->length);
-#endif
         return status;
     }
     if (!yyjson_is_int(request_id) && !(yyjson_is_str(request_id) && yyjson_get_len(request_id) <= 128))
@@ -261,9 +259,6 @@ int handle_rpc(Exchange *x) {
     int error = check_version(x, id, method, params, &pool);
     if (error)
         return error;
-#ifdef PINK_MAC
-    activity_body(root, x->length);
-#endif
     if (x->modern && yyjson_equals_str(method, "server/discover"))
         return result(x, id, discover);
     if (!x->modern && yyjson_equals_str(method, "initialize")) {

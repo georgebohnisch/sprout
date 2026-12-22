@@ -11,7 +11,7 @@ On December 22, 2026, the native test app passed **30 tools and 16 extra checks 
 
 ## What was exercised
 
-Every row passed in the offline guest. Names have the prefix `classic_mac_`. All HTTP calls other than ping and limited about were independently refused, including requests with the correct lab ticket.
+Every row passed in the offline guest. Current native builds use the short names in the table. Earlier builds used the `classic_mac_` prefix. All HTTP calls other than ping and limited about were independently refused, including requests with the correct lab ticket.
 
 | Tool or tools | Observation in the guest |
 | --- | --- |

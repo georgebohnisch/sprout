@@ -23,4 +23,4 @@ check_variant secure-unit
 test "${1:-}" = --pink || exit 0
 mono=scratch/pink/monocypher-4.0.3/src
 check_variant pink-activity-unit -DPINK_MAC -Inative/pink -I"$mono" native/pink/activity.c \
-    native/pink/auth.c "$mono/monocypher.c"
+    -DLOG_FILE_MAX=60000 native/pink/journal.c tests/journal_io.c native/pink/auth.c "$mono/monocypher.c"

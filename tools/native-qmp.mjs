@@ -60,6 +60,16 @@ try {
   if (!(await read()).QMP) throw new Error('No QMP greeting');
   await rpc('qmp_capabilities');
   for (const action of process.argv.slice(2)) {
+    // Slow movement while classic MenuSelect is tracking (MCP is paused).
+    if(pink && /^menu-y--?\d{1,3}$/.test(action)){
+      const dy=Number(action.slice(7));
+      assert.ok(Math.abs(dy)<=240);
+      for(let j=0;j<Math.abs(dy);j+=4){
+        await rpc('input-send-event',{events:[{type:'rel',data:{axis:'y',value:Math.sign(dy)*Math.min(4,Math.abs(dy)-j)}}]});
+        await pause(26);
+      }
+      continue;
+    }
     switch (action) {
       case 'stop-during-read':assert.ok(pink);await quitWhileReading(true);break;
       case 'click': case 'double-click':
@@ -71,6 +81,13 @@ try {
           }
         }
         await pause(580);
+        break;
+      case 'next-page': assert.ok(pink);await key('right');await pause(200);break;
+      case 'previous-page': assert.ok(pink);await key('left');await pause(200);break;
+      case 'hold-mouse': case 'release-mouse':
+        assert.ok(pink);
+        await rpc('input-send-event',{events:[{type:'btn',data:{button:'left',down:action==='hold-mouse'}}]});
+        await pause(380);
         break;
       case 'copy-detail': assert.ok(pink);await key('meta_l','a');await key('meta_l','c');break;
       case 'status':

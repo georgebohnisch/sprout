@@ -70,7 +70,7 @@ void run_tool(Call *c, Output *o) {
 static void run(const char *name, const char *args, bool pass) {
     int n = snprintf(request, sizeof request,
                      "{\"jsonrpc\":\"2.0\",\"method\":\"tools/"
-                     "call\",\"id\":1,\"params\":{\"name\":\"classic_mac_%s\",\"arguments\":%s}}",
+                     "call\",\"id\":1,\"params\":{\"name\":\"%s\",\"arguments\":%s}}",
                      name, args);
     assert(n > 0 && n <= KitLimit);
     unsigned before = runs;

@@ -35,7 +35,7 @@ VERSION = "2025-11-25"
 HEADERS = {"Accept": "application/json, text/event-stream",
            "Content-Type": "application/json", "MCP-Protocol-Version": VERSION}
 PING = {"jsonrpc": "2.0", "id": 5, "method": "tools/call",
-        "params": {"name": "classic_mac_ping"}}
+        "params": {"name": "ping"}}
 
 
 def context(client="client", *, trusted=True, old=False):
@@ -147,8 +147,8 @@ def guards():
         assert request(**headers)[0] == 403
     assert request(b'{}{}')[0] == 400
     assert request(b" " * 49153)[0] == 413
-    for params in ({"name": "classic_mac_ping", "arguments": {"target": "remote"}},
-                   {"name": "classic_mac_read_text", "arguments": {"path": "Run Keys:Private"}}):
+    for params in ({"name": "ping", "arguments": {"target": "remote"}},
+                   {"name": "read_text", "arguments": {"path": "Run Keys:Private"}}):
         status, data = request(dict(PING, params=params))
         assert status == 200 and json.loads(data)["error"]["code"] == -32602
     print("PASS Host, Origin, bearer, framing, limits, target and key paths", flush=True)
@@ -181,7 +181,6 @@ async def exercise(session):
     times = []
 
     async def call(tool, *, fails=False, **kwargs):
-        tool = "classic_mac_" + tool
         assert tool in names
         start = time.monotonic()
         reply = await session.call_tool(tool, kwargs)
@@ -403,12 +402,12 @@ def tools():
 def stop(waiting=False):
     """Revoke consent during a verified but unfinished request."""
     ping()
-    status, content = request(dict(PING, params={"name": "classic_mac_heartbeat"}))
+    status, content = request(dict(PING, params={"name": "heartbeat"}))
     assert status == 200 and b"Front: SecureMac," in content
     with opened(context()) as s:
         packet = b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:19862\r\n"
         if waiting:
-            params = {"name": "classic_mac_wait_for_dialog",
+            params = {"name": "wait_for_dialog",
                       "arguments": {"owner": "SecureMac", "title": "Absent", "timeout_ms": 10000}}
             body = json.dumps(dict(PING, params=params)).encode()
             packet += "".join(f"{k}: {v}\r\n" for k, v in HEADERS.items()).encode()
@@ -441,7 +440,7 @@ async def large_file():
         info = await session.initialize()
         assert info.serverInfo.name == "classic-mac-https"
         directory = "Untitled:Large " + secrets.token_hex(5)
-        made = await session.call_tool("classic_mac_create_folder", {"path": directory})
+        made = await session.call_tool("create_folder", {"path": directory})
         assert not made.isError
         args = {"path": directory + ":Forks", "filename": "test.bin", "macbinary": True}
         data = bytes(range(256)) * 4096
@@ -450,13 +449,13 @@ async def large_file():
         start = time.monotonic()
         for offset in range(0, len(expected), 32768):
             raw = expected[offset:offset+32768]
-            r = await session.call_tool("classic_mac_upload_file", dict(
+            r = await session.call_tool("upload_file", dict(
                 args, offset=offset, total=len(expected), data=base64.b64encode(raw).decode()))
             assert not r.isError and r.structuredContent["nextOffset"] == offset + len(raw)
         assert r.structuredContent["eof"]
         middle = time.monotonic()
         for offset in range(0, len(expected), 32768):
-            r = await session.call_tool("classic_mac_download_file", dict(args, offset=offset, length=32768))
+            r = await session.call_tool("download_file", dict(args, offset=offset, length=32768))
             assert not r.isError and r.structuredContent["total"] == len(expected)
             raw = base64.b64decode(r.structuredContent["data"], validate=True)
             assert raw == expected[offset:offset+32768]

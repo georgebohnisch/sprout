@@ -116,9 +116,9 @@ typedef struct {
     int fields[10]; /* positive = required, negative = optional */
 } Tool;
 extern const Tool tools[ToolCount];
-#ifdef PINK_MAC
-const char *field_name(int field);
-#endif
+struct yyjson_val;
+/* Return ToolCount for an unknown name, including a name with embedded NUL. */
+enum ToolID tool_id(struct yyjson_val *name);
 typedef struct {
     enum ToolID id;
     char *s[FieldCount]; /* Mac Roman, or ASCII base64 for Data */

@@ -1,0 +1,40 @@
+/* Host test backend for the same journal logic. Temporary files persist
+   between repeated application opens within the test, and disappear on exit. */
+#include "journal.h"
+#include <stdio.h>
+#include <assert.h>
+#include <unistd.h>
+static FILE *files[8];
+int simulate_full;
+int log_open_file(LogFile *fd, uint32_t file, bool create, uint32_t *size) {
+    assert(file < 8);
+    if (!files[file]) {
+        if (!create)
+            return -43;
+        files[file] = tmpfile();
+        assert(files[file]);
+        assert(fwrite("PML1TEST", 1, 8, files[file]) == 8);
+    }
+    *fd = file;
+    fseek(files[file], 0, SEEK_END);
+    *size = ftell(files[file]);
+    return 0;
+}
+int log_read_at(LogFile fd, uint32_t at, void *data, uint32_t n) {
+    return fseek(files[fd], at, SEEK_SET) || fread(data, 1, n, files[fd]) != n ? -39 : 0;
+}
+int log_write_at(LogFile fd, uint32_t at, const void *data, uint32_t n) {
+    if (fseek(files[fd], at, SEEK_SET))
+        return -39;
+    if (simulate_full == 1 + (fd == 0)) {
+        fwrite(data, 1, n / 2, files[fd]);
+        return -34;
+    }
+    return fwrite(data, 1, n, files[fd]) == n ? 0 : -34;
+}
+int log_trim(LogFile fd, uint32_t length) {
+    return fflush(files[fd]) || ftruncate(fileno(files[fd]), length) ? -39 : 0;
+}
+int log_close_file(LogFile fd) {
+    return fflush(files[fd]);
+}

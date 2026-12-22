@@ -11,6 +11,7 @@ typedef struct {
 } Panel;
 extern Panel panel;
 
+bool confirm_start(void);
 bool open_windows(void);
 void close_windows(void);
 void panel_changed(void);

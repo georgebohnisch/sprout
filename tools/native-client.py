@@ -13,7 +13,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 URL = "http://127.0.0.1:19861/mcp"
 REVISION = "2025-11-25"
-EXPECTED = {"classic_mac_ping", "classic_mac_get_about"}
+EXPECTED = {"ping", "get_about"}
 TOKEN = Path(__file__).resolve().parents[1] / "scratch/native/lab.token"
 
 
@@ -67,12 +67,12 @@ async def verify(off: bool) -> None:
             for tool in catalog:
                 print(tool.name, flush=True)
                 assert tool.annotations.readOnlyHint and not tool.annotations.destructiveHint
-            pong = await session.call_tool("classic_mac_ping", {})
+            pong = await session.call_tool("ping", {})
             assert not pong.isError and pong.content[0].text == "pong"
             print(pong.content[0].text, flush=True)
             readings = []
             for _ in range(2):
-                about = await session.call_tool("classic_mac_get_about", {})
+                about = await session.call_tool("get_about", {})
                 print(about.content[0].text, flush=True)
                 assert not about.isError
                 data = about.structuredContent

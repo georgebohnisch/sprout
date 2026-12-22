@@ -6,14 +6,15 @@ import assert from 'node:assert/strict';
 const {client,close}=await connect(profile(true),'127.0.0.1',true);
 const successes=new Set();
 const call=async (name,args={},error=false)=>{
-  const r=await client.callTool({name:'classic_mac_'+name,arguments:args});
+  const r=await client.callTool({name,arguments:args});
   assert.equal(!!r.isError,error,name);
-  if(!error)successes.add('classic_mac_'+name);
+  if(!error)successes.add(name);
   return r.structuredContent??(r.content[0].text??r.content[0]);
 };
 try{
   const {tools}=await client.listTools();
   assert.equal(tools.length,38);
+  assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
   const status='Classic MCP', history='Request Log';
   const controls=async title=>{
     const page=await call('get_window_controls',{owner:'PinkMCP',title});
@@ -28,6 +29,13 @@ try{
     await call('click',{x:(left+right)>>1,y:(top+bottom)>>1});
     await pause(360);
   };
+  const verifyMenus=async()=>{
+    const menus=(await call('list_menus')).trim().split(/\r?\n/);
+    assert.deepEqual(menus.slice(0,4),['Apple','File','Edit','Window']);
+    assert.ok(menus.includes('Help'));
+    assert.match(await call('get_menu_items',{menu:'Apple'}),/^About PinkMCP/);
+  };
+  await verifyMenus();
   let buttons=await controls(status);
   assert.ok(buttons.some(b=>b.label==='Stop Server'));
   if(buttons.some(b=>b.label==='Hide Log'))await click(buttons,'Hide Log');
@@ -59,6 +67,8 @@ try{
   console.log('PASS synthetic clipboard, window controls, dialog timeout and guest PNG');
   if(process.argv.includes('--workflow')){
     await workflow();
+    await verifyMenus();
+    console.log('PASS native Apple and system Help menus before and after changing foreground apps');
     assert.deepEqual(tools.map(t=>t.name).filter(name=>!successes.has(name)),[]);
     console.log('PASS all '+successes.size+' tools on the active guest');
   }

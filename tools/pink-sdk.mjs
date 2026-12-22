@@ -21,7 +21,9 @@ try{
   await client.connect(transport);
   const {tools}=await client.listTools();
   assert.equal(tools.length,38);
-  const response=await client.callTool({name:'classic_mac_ping',arguments:{}});
+  assert.equal(new Set(tools.map(t=>t.name)).size,38);
+  assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
+  const response=await client.callTool({name:'ping',arguments:{}});
   assert.equal(response.content[0].text,'pong');
   console.log('PASS',mode,'stock SDK transport, no client certificate, 38 tools and pong');
 }finally{await client.close();}

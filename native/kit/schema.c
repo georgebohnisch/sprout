@@ -6,7 +6,6 @@
 #define READ true, false
 #define CHANGE false, true
 #define ACTION false, false
-#define PREFIX "classic_mac_"
 const Tool tools[ToolCount] = {
     [T_Targets] = {"list_targets", "List this server's single local target.", READ, {0}},
     [T_Ping] = {"ping", "Check the local app.", READ, {0}},
@@ -135,11 +134,6 @@ static const char *names[FieldCount] = {
     "path",       "creator",   "name",      "app",       "event",  "offset", "length",      "overwrite",
     "filename",   "macbinary", "file_type", "data",      "total",  "target", "owner",       "title",
     "timeout_ms", "pattern",   "extension", "max_depth", "limit",  "source", "destination", "new_name"};
-#ifdef PINK_MAC
-const char *field_name(int field) {
-    return names[field];
-}
-#endif
 #define STR "\"type\":\"string\""
 #define INT "\"type\":\"integer\""
 #define BOOL "\"type\":\"boolean\""
@@ -192,11 +186,17 @@ static int field_at(int t, int i) {
     int n = tools[t].fields[i];
     return n < 0 ? -n : n;
 }
+enum ToolID tool_id(yyjson_val *name) {
+    for (int i = 0; i < ToolCount; i++)
+        if (yyjson_equals_str(name, tools[i].name))
+            return (enum ToolID)i;
+    return ToolCount;
+}
 static void catalog(Output *o) {
     puts_json(o, "\"tools\":[");
     for (int t = 0; t < ToolCount; t++) {
         const Tool *tool = tools + t;
-        print_json(o, "%s{\"name\":\"" PREFIX "%s\",\"description\":", t ? "," : "", tool->name);
+        print_json(o, "%s{\"name\":\"%s\",\"description\":", t ? "," : "", tool->name);
         quote_mac(o, tool->description, strlen(tool->description));
         print_json(
             o,
@@ -404,7 +404,7 @@ static bool arguments(Call *c, yyjson_val *args) {
     return c->id != T_Launch || c->present[Path] != c->present[Creator];
 }
 
-/* This module is intentionally absent from the HTTP binary. No caller-supplied
+/* This module is intentionally absent from the two-tool NativeLab binary. No caller-supplied
    flags, bearer, headers, or JSON fields can assert a secure connection. */
 #ifdef KIT_HTTPS
 #include "secure.h"
@@ -438,19 +438,11 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
         if (!yyjson_equals_str(method, "tools/call"))
             code = -32601;
         else {
-            yyjson_val *name = yyjson_obj_get(params, "name");
-            int i = 0;
-            for (; i < ToolCount; i++) {
-                char full[64];
-                snprintf(full, sizeof full, PREFIX "%s", tools[i].name);
-                if (yyjson_equals_str(name, full))
-                    break;
-            }
+            call.id = tool_id(yyjson_obj_get(params, "name"));
 #ifdef PINK_MAC
-            activity_tool(i);
+            activity_tool(call.id);
 #endif
-            call.id = i;
-            if (i == ToolCount || !arguments(&call, yyjson_obj_get(params, "arguments")))
+            if (call.id == ToolCount || !arguments(&call, yyjson_obj_get(params, "arguments")))
                 code = -32602;
         }
     }

@@ -19,21 +19,22 @@ enum ActivityKind {
     LogToolBase
 };
 enum ActivityResult { LogRunning, LogOK, LogInvalid, LogDenied, LogError, LogFailed };
-enum { HistoryCapacity = 128, DetailCount = 8, DetailBytes = 1024 };
-typedef struct {
-    char text[DetailBytes];
-    bool redacted, truncated;
-} LogDetail;
-struct yyjson_val;
-bool activity_capturing(void);
-bool activity_capture(bool enable);
-void activity_body(struct yyjson_val *root, size_t length);
+enum { IndexPage = 64, DetailBytes = 2048 };
 typedef struct {
     uint32_t seconds, peer;
     uint16_t bytes;
     uint8_t kind, result;
+    uint32_t file, end;
+    uint16_t stored, reserved;
+    uint32_t check;
 } LogRow;
-const LogDetail *activity_detail(const LogRow *row, bool *expired);
+bool activity_capturing(void);
+bool activity_capture(bool enable);
+void activity_stage(const char *body, size_t length);
+void activity_open(void);
+void activity_close(void);
+bool activity_read(unsigned index, unsigned offset, void *dest, unsigned n);
+extern int log_problem;
 typedef struct {
     uint32_t requests, errors, revision;
     unsigned count;
@@ -49,5 +50,5 @@ void activity_finish(int http, size_t bytes);
 const LogRow *activity_row(unsigned index);
 const char *activity_name(uint8_t kind);
 const char *activity_result(uint8_t status);
-void activity_clear(void);
+bool activity_clear(void);
 #endif

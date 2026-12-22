@@ -11,24 +11,25 @@ enum {
     geneva = 3,
     monaco = 4,
     MainWidth = 356,
-    MainHeight = 112,
+    MainHeight = 95,
     LogWidth = 436,
     LogHeight = 216,
     Header = 20,
-    Footer = 50,
+    Footer = 32,
     RowHeight = 14,
     Bar = 15,
+    AppleID = 128,
     FileID = 129,
     WindowID = 130,
     EditID = 131
 };
 static WindowPtr statusWindow, logWindow;
-static ControlHandle primary, secondary, clearButton, scrollBar;
+static ControlHandle primary, secondary, settingsButton, copyURLButton, clearButton, scrollBar;
 static ControlActionUPP scrollProc;
-static MenuHandle fileMenu, windowMenu, edit;
+static MenuHandle appleMenu, fileMenu, edit;
 static bool showing, following = true, servedBefore;
 static int first;
-static uint32_t displayed, lastDraw, priorTotal, priorCount;
+static uint32_t displayed, lastDraw;
 static RgnHandle savedClip;
 
 static RGBColor black = {0, 0, 0}, white = {65535, 65535, 65535};
@@ -75,20 +76,14 @@ static void title(ControlHandle button, const char *s) {
     Str255 buf;
     SetControlTitle(button, pascal_text(s, buf));
 }
-static void item(MenuHandle menu, const char *s) {
-    Str255 buf;
-    AppendMenu(menu, pascal_text(s, buf));
-}
 static void led(void) {
-    RGBColor on = {0, 0xbaba, 0x3232}, off = {0x9999, 0x9999, 0x9999}, amber = {0xffff, 0xaaaa, 0};
+    RGBColor on = {0, 0xbaba, 0x3232}, off = {0xe2e2, 0x1d1d, 0x1111};
     Rect r = {9, 11, 22, 24};
     RGBForeColor(&white);
     OffsetRect(&r, 0, 1);
     FrameOval(&r);
     OffsetRect(&r, 0, -1);
-    RGBForeColor(panel.phase == Serving        ? (!options.https || !options.bearer ? &amber : &on)
-                 : panel.phase == SetupFailure ? &red
-                                               : &off);
+    RGBForeColor(panel.phase == Serving ? &on : &off);
     PaintOval(&r);
     RGBForeColor(&darkGray);
     FrameOval(&r);
@@ -106,37 +101,57 @@ static void heading(const char *s) {
     font(geneva, 10, 0);
 }
 
+static char statusURL[64];
+static void make_url(char *dest, size_t size, bool https, const char *ip) {
+    if (https)
+        snprintf(dest, size, "https://" LAB_AUTHORITY "/mcp");
+    else if (ip && *ip)
+        snprintf(dest, size, "http://%s:%d/mcp", ip, LabPort);
+    else
+        *dest = 0;
+}
+static void copy_url(void) {
+    if (!*statusURL)
+        return;
+    if (ZeroScrap() || PutScrap(strlen(statusURL), 'TEXT', statusURL))
+        SysBeep(1);
+}
+/* The risk notice belongs at the moment of consent. Nothing listens until
+   the local user agrees. Reconfirm after a mode or active network change. */
+bool confirm_start(void) {
+    Str255 first, second;
+    const char *access = options.bearer
+                             ? "Anyone with the bearer token on this network can control this Mac."
+                             : "Anyone on this network can control this Mac without a password.";
+    const char *traffic = options.https
+                              ? "HTTPS encrypts traffic. Only start the server on a trusted network."
+                              : "HTTP is unencrypted. Others can read and replay traffic, including "
+                                "files and screen images.";
+    if (options.bearer && !options.https)
+        traffic =
+            "HTTP is unencrypted. Others can read and reuse the token and see files and screen images.";
+    ParamText(pascal_text(access, first), pascal_text(traffic, second), (Byte *)"\0", (Byte *)"\0");
+    int16_t item = CautionAlert(140, NULL);
+    ParamText((Byte *)"\0", (Byte *)"\0", (Byte *)"\0", (Byte *)"\0");
+    return item == 1;
+}
 static void statistics(void) {
-    char s[48];
-    paint_rect((Rect){53, 6, 71, MainWidth - 6}, &platinum);
+    char s[56];
+    paint_rect((Rect){6, 150, 24, MainWidth - 6}, &platinum);
     font(geneva, 10, 0);
     RGBForeColor(&darkGray);
-    snprintf(s, sizeof s, "Requests  %lu", (unsigned long)log_stats.requests);
-    text(12, 66, s);
-    snprintf(s, sizeof s, "Errors  %lu", (unsigned long)log_stats.errors);
-    if (log_stats.errors)
-        RGBForeColor(&red);
-    text(133, 66, s);
-    RGBForeColor(&darkGray);
-    right_text(MainWidth - 12, 66, "Private LAN only");
-    RGBForeColor(&black);
-}
-static void mode_label(void) {
-    char mode[54];
-    snprintf(mode, sizeof mode, "%s  \245  %s", options.https ? "HTTPS" : "HTTP",
-             options.bearer ? "Bearer token" : "No authentication");
-    RGBForeColor(!options.bearer ? &red : &darkGray);
-    right_text(MainWidth - 12, 19, mode);
-    RGBForeColor(&black);
-}
-static void warning(void) {
-    if (!options.bearer) {
-        RGBForeColor(&red);
-        text(12, 35, "Anyone on this network can control this Mac.");
-    } else {
-        RGBForeColor(&black);
-        text(12, 35, "Clients with the token can control this Mac.");
-    }
+    if (panel.phase == SetupFailure || panel.problem)
+        snprintf(s, sizeof s, "Error %d", panel.problem);
+    else if (log_problem)
+        snprintf(s, sizeof s, "Log error %d", log_problem);
+    else if (panel.phase == Paused)
+        strcpy(s, "Network changed");
+    else
+        snprintf(s, sizeof s, "Requests  %lu     Errors  %lu", (unsigned long)log_stats.requests,
+                 (unsigned long)log_stats.errors);
+    if (width_of(s) > MainWidth - 164)
+        font(geneva, 9, 0);
+    right_text(MainWidth - 12, 19, s);
     RGBForeColor(&black);
 }
 static void draw_status(void) {
@@ -144,74 +159,41 @@ static void draw_status(void) {
     paint_rect(statusWindow->portRect, &platinum);
     RGBForeColor(&black);
     heading(panel.phase == Serving ? "Server Running" : "Server Stopped");
-    if (panel.phase != SetupFailure) {
-        mode_label();
-        warning();
-    }
-    switch (panel.phase) {
-    case AskControl:
-    case Paused:
-        text(12, 50,
-             options.https ? "Clients can use the screen, input, files and clipboard."
-                           : "Unencrypted. Traffic can be read and replayed.");
-        RGBForeColor(&darkGray);
-        if (panel.phase == Paused) {
-            RGBForeColor(&red);
-            text(12, 66,
-                 panel.problem ? "Check TCP/IP and the private LAN address."
-                               : "Network changed. Check the LAN before restarting.");
-        } else
-            text(12, 66,
-                 options.https ? "Private LAN only. Check the certificate before use."
-                               : "Private LAN only. Use HTTPS for sensitive data.");
-        break;
-    case Serving: {
-        char line[64];
-        if (options.https)
-            snprintf(line, sizeof line, "%s    TCP %d", bound_ip(), LabPort);
-        else
-            snprintf(line, sizeof line, "http://%s:%d/mcp", bound_ip(), LabPort);
-        font(monaco, 9, 0);
-        text(12, 49, line);
-        if (!options.https) {
-            RGBForeColor(&red);
-            right_text(MainWidth - 12, 49, "Unencrypted");
-        }
-        statistics();
-        break;
-    }
-    case SetupFailure: {
-        char s[44];
-        snprintf(s, sizeof s, "Error %d", panel.problem);
-        RGBForeColor(&red);
-        right_text(MainWidth - 12, 19, s);
-        RGBForeColor(&black);
-        text(12, 40,
+    statistics();
+    if (panel.phase == SetupFailure) {
+        font(geneva, 10, 0);
+        text(12, 43,
              panel.problem == NoState    ? "Check MCP TLS Server in Preferences."
              : panel.problem == BadClock ? "Check Date & Time and the time zone."
-                                         : "Unable to set up HTTPS. Server stopped.");
-        text(12, 57, "Check local disk access and the saved identity.");
-        break;
+                                         : "Check the saved HTTPS identity and local disk.");
+    } else {
+        Rect box = {29, 12, 51, 254};
+        paint_rect(box, &white);
+        RGBForeColor(&shade);
+        FrameRect(&box);
+        RGBForeColor(&black);
+        font(monaco, 9, 0);
+        text(18, 43, *statusURL ? statusURL : "Check TCP/IP settings.");
+        RGBBackColor(&platinum);
     }
-    }
-    rule(11, MainWidth - 12, 73);
+    rule(11, MainWidth - 12, 57);
     font(0, 12, 0);
     RGBForeColor(&black);
     DrawControls(statusWindow);
 }
 
-/* A row's serial, never a pointer into the rotating history, identifies the
-   selected request. TextEdit owns at most one preview, while it is visible. */
+/* Indices remain stable until Clear Log. TextEdit owns a single page. */
 static WindowPtr inspector;
-static ControlHandle viewButton, captureButton, bodyScroll, copyButton, closeButton;
+static ControlHandle viewButton, captureButton, bodyScroll, copyButton, closeButton, previousButton,
+    nextButton;
 static TEHandle bodyText;
 static Rect bodyBox = {46, 16, 202, 371};
-static bool selected, inspectOpen, hadBody;
+static bool selected, inspectOpen, copyFailed;
+static unsigned detailPage;
 static int detailResult;
 static uint32_t selection, inspecting, lastClick;
 static const LogRow *row_for(uint32_t serial) {
-    uint32_t age = log_stats.requests - serial;
-    return age < log_stats.count ? activity_row(log_stats.count - 1 - age) : NULL;
+    return activity_row(serial);
 }
 static void body_font(void) {
     SetPort(inspector);
@@ -244,43 +226,41 @@ static void draw_detail(void) {
     RGBForeColor(&black);
     font(geneva, 10, bold);
     const LogRow *row = row_for(inspecting);
-    bool expired = false;
-    const LogDetail *d = activity_detail(row, &expired);
     char line[92];
     if (row) {
         uint32_t p = row->peer;
-        snprintf(line, sizeof line, "%s%s    %u.%u.%u.%u",
-                 row->kind >= LogToolBase ? "classic_mac_" : "", activity_name(row->kind),
-                 (unsigned)(p >> 24), (unsigned)(p >> 16) & 255, (unsigned)(p >> 8) & 255,
-                 (unsigned)p & 255);
+        snprintf(line, sizeof line, "%s    %u.%u.%u.%u", activity_name(row->kind), (unsigned)(p >> 24),
+                 (unsigned)(p >> 16) & 255, (unsigned)(p >> 8) & 255, (unsigned)p & 255);
         text(12, 16, line);
         font(geneva, 10, 0);
-        snprintf(line, sizeof line, "%s     %u bytes%s%s", activity_result(row->result),
-                 (unsigned)row->bytes, d && d->redacted ? "     Redacted" : "",
-                 d && d->truncated ? "     Truncated (1 KB limit)" : "");
-        RGBForeColor(d && d->truncated ? &red : &darkGray);
+        snprintf(line, sizeof line, "%s     %u bytes", activity_result(row->result),
+                 (unsigned)row->bytes);
+        RGBForeColor(&darkGray);
         text(12, 32, line);
+        if (copyFailed)
+            right_text(390, 32, "Could not copy request.");
+        else if (row->stored > DetailBytes) {
+            snprintf(line, sizeof line, "Page %u of %u", detailPage + 1,
+                     (row->stored + DetailBytes - 1) / DetailBytes);
+            right_text(390, 32, line);
+        }
     } else
-        text(12, 16, "Request no longer in the log.");
+        text(12, 16, "Log entry unavailable.");
     Rect border = {41, 11, 207, 390};
     paint_rect(border, &white);
     RGBForeColor(&darkGray);
     FrameRect(&border);
-    if (bodyText && d) {
+    if (bodyText && row) {
         body_font();
         TEUpdate(&bodyBox, bodyText);
     } else {
         font(geneva, 10, 0);
         text(18, 62,
-             !row                       ? "This row was replaced by a newer request."
-             : row->result == LogDenied ? "Access denied. Request body unavailable."
-             : expired                  ? "This body was replaced by a newer request."
-             : d                        ? "Insufficient memory to show this request."
-                                        : "No body was captured for this request.");
-        if (!d && row && row->result != LogDenied)
-            text(18, 80,
-                 activity_capturing() ? "Only the last eight eligible requests are kept."
-                                      : "Turn on Capture Bodies to inspect future requests.");
+             !row                        ? "Could not read the log entry."
+             : row->result == LogDenied  ? "Access denied. No body was saved."
+             : row->result == LogRunning ? "Waiting for the request to finish..."
+             : row->stored               ? "Could not display this page."
+                                         : "No body was captured for this request.");
     }
     RGBForeColor(&black);
     RGBBackColor(&platinum);
@@ -300,14 +280,33 @@ static void body_to(int line) {
     TEScroll(0, -line * (*bodyText)->lineHeight - offset, bodyText);
     SetControlValue(bodyScroll, line);
 }
+static void copy_all(void) {
+    const LogRow *row = row_for(inspecting);
+    if (!row || !row->stored)
+        return;
+    unsigned n = row->stored;
+    Handle h = NewHandle(n);
+    copyFailed = true;
+    if (h) {
+        HLock(h);
+        if (activity_read(inspecting, 0, *h, n))
+            copyFailed = ZeroScrap() || PutScrap(n, 'TEXT', *h);
+        crypto_wipe(*h, n);
+        HUnlock(h);
+        DisposeHandle(h);
+    }
+    if (copyFailed)
+        SysBeep(1);
+    SetPort(inspector);
+    InvalRect(&inspector->portRect);
+}
 static void copy_body(void) {
-    bool expired;
-    if (!bodyText || !activity_detail(row_for(inspecting), &expired))
+    if (!bodyText)
         return;
     int start = (*bodyText)->selStart, end = (*bodyText)->selEnd;
     if (start == end) {
-        start = 0;
-        end = (*bodyText)->teLength;
+        copy_all();
+        return;
     }
     Handle h = (*bodyText)->hText;
     HLock(h);
@@ -315,40 +314,76 @@ static void copy_body(void) {
         SysBeep(1);
     HUnlock(h);
 }
-static void show_detail(void) {
-    const LogRow *row = row_for(selection);
-    if (!selected || !row)
+/* Pages are byte-addressed, but never split a UTF-8 character on display.
+   Copy All always uses the raw bytes on disk, not TextEdit's Mac Roman. */
+static unsigned display_page(unsigned offset, unsigned length, char *page) {
+    unsigned n = length - offset;
+    if (n > DetailBytes + 3)
+        n = DetailBytes + 3;
+    if (!activity_read(inspecting, offset, page, n))
+        return 0;
+    unsigned out = 0;
+    for (unsigned i = 0; i < n && i < DetailBytes;) {
+        unsigned c = (uint8_t)page[i++];
+        if (c < 128) {
+            page[out++] = c == '\n' ? '\r' : c;
+        } else if (c >= 192) {
+            char ch[5] = {(char)c};
+            unsigned k = 1;
+            while (i < n && (page[i] & 192) == 128 && k < 4)
+                ch[k++] = page[i++];
+            page[out++] = to_mac(ch, k) ? ch[0] : '?';
+        }
+    }
+    return out;
+}
+static void load_page(unsigned number) {
+    const LogRow *row = row_for(inspecting);
+    unsigned length = row ? row->stored : 0;
+    if (number && number > (length ? (length - 1) / DetailBytes : 0))
         return;
-    inspecting = selection;
     release_body();
-    bool expired;
-    const LogDetail *d = activity_detail(row, &expired);
-    hadBody = d != NULL;
-    detailResult = row->result;
+    detailPage = number;
+    detailResult = row ? (int)row->result : -1;
+    copyFailed = false;
     body_font();
     int last = 0;
-    if (d) {
-        bodyText = TENew(&bodyBox, &bodyBox);
+    if (length) {
+        char page[DetailBytes + 3];
+        unsigned n = display_page(number * DetailBytes, length, page);
+        if (n)
+            bodyText = TENew(&bodyBox, &bodyBox);
         if (bodyText) {
-            TESetText((Ptr)d->text, strlen(d->text), bodyText);
-            if ((*bodyText)->teLength != (int)strlen(d->text))
+            TESetText((Ptr)page, n, bodyText);
+            if ((*bodyText)->teLength != (int)n || !(*bodyText)->lineHeight)
                 release_body();
             else {
                 int visible = (bodyBox.bottom - bodyBox.top) / (*bodyText)->lineHeight;
                 last = (*bodyText)->nLines - visible;
                 if (last < 0)
                     last = 0;
+                if (FrontWindow() == inspector)
+                    TEActivate(bodyText);
             }
         }
+        crypto_wipe(page, sizeof page);
     }
     SetControlMaximum(bodyScroll, last);
     SetControlValue(bodyScroll, 0);
     HiliteControl(bodyScroll, last ? 0 : 255);
-    HiliteControl(copyButton, bodyText ? 0 : 255);
+    HiliteControl(copyButton, length ? 0 : 255);
+    HiliteControl(previousButton, number ? 0 : 255);
+    HiliteControl(nextButton, (number + 1) * DetailBytes < length ? 0 : 255);
+    InvalRect(&inspector->portRect);
+}
+static void show_detail(void) {
+    if (!selected || !row_for(selection))
+        return;
+    inspecting = selection;
+    load_page(0);
     inspectOpen = true;
     ShowWindow(inspector);
     SelectWindow(inspector);
-    InvalRect(&inspector->portRect);
 }
 static void inspect_key(unsigned key) {
     if (key == 27 || key == 13) {
@@ -357,6 +392,13 @@ static void inspect_key(unsigned key) {
     }
     int v = GetControlValue(bodyScroll);
     switch (key) {
+    case 28:
+        if (detailPage)
+            load_page(detailPage - 1);
+        break;
+    case 29:
+        load_page(detailPage + 1);
+        break;
     case 30:
         body_to(v - 1);
         break;
@@ -378,6 +420,8 @@ static void inspect_key(unsigned key) {
     }
 }
 static void toggle_capture(void) {
+    if (!activity_capturing() && CautionAlert(141, NULL) != 1)
+        return;
     if (!activity_capture(!activity_capturing())) {
         SysBeep(1);
         return;
@@ -402,10 +446,13 @@ static void position_log(void) {
     if (first < 0)
         first = 0;
     following = first == last;
-    if (GetControlMaximum(scrollBar) != last)
-        SetControlMaximum(scrollBar, last);
-    if (GetControlValue(scrollBar) != first)
-        SetControlValue(scrollBar, first);
+    /* The classic Control Manager's range is signed 16-bit. */
+    int maximum = last > 32767 ? 32767 : last;
+    int thumb = last > 32767 ? (int)((uint64_t)first * 32767 / last) : first;
+    if (GetControlMaximum(scrollBar) != maximum)
+        SetControlMaximum(scrollBar, maximum);
+    if (GetControlValue(scrollBar) != thumb)
+        SetControlValue(scrollBar, thumb);
     HiliteControl(scrollBar, last ? 0 : 255);
 }
 static void header_cell(int x, const char *name) {
@@ -442,7 +489,7 @@ static void draw_rows(void) {
         const LogRow *row = activity_row(first + i);
         if (!row)
             break;
-        bool highlight = selected && row == row_for(selection);
+        bool highlight = selected && (unsigned)(first + i) == selection;
         if (highlight) {
             RGBColor hilite = {0xbaba, 0xdada, 0xffff};
             paint_rect((Rect){Header + i * RowHeight, 0, Header + (i + 1) * RowHeight, right}, &hilite);
@@ -459,9 +506,7 @@ static void draw_rows(void) {
                  (unsigned)(p >> 8) & 255, (unsigned)p & 255);
         RGBForeColor(&black);
         text(66, baseline, p ? s : "-");
-        snprintf(s, sizeof s, "%s%s", row->kind >= LogToolBase ? "classic_mac_" : "",
-                 activity_name(row->kind));
-        text(166, baseline, s);
+        text(166, baseline, activity_name(row->kind));
         if (right >= 465) {
             snprintf(s, sizeof s, "%u", (unsigned)row->bytes);
             right_text(right - 67, baseline, row->bytes ? s : "-");
@@ -478,21 +523,11 @@ static void draw_rows(void) {
         const char *empty = panel.phase == Serving ? "Waiting for requests..." : "Server stopped.";
         text((right - width_of(empty)) / 2, (bottom + Header) / 2 + 4, empty);
     }
-    paint_rect((Rect){bottom, 0, bottom + 22, right}, &platinum);
+    RGBBackColor(&platinum);
     rule(0, right - 1, bottom);
     int hilite = selected && row_for(selection) ? 0 : 255;
     if ((*viewButton)->contrlHilite != hilite)
         HiliteControl(viewButton, hilite);
-    char summary[72];
-    if (shown)
-        snprintf(summary, sizeof summary, "%d-%d of %u     %s", first + 1, first + shown,
-                 log_stats.count, following ? "Following latest" : "Scroll to end for latest");
-    else
-        snprintf(summary, sizeof summary, "History holds the last %d requests.", HistoryCapacity);
-    RGBForeColor(&darkGray);
-    text(9, bottom + 15, summary);
-    right_text(right - 8, bottom + 15,
-               activity_capturing() ? "Last 8 bodies, up to 1 KB each" : "Body capture off");
     RGBForeColor(&black);
     font(0, 12, 0);
 }
@@ -516,9 +551,9 @@ static void click_row(Point where) {
         where.h >= logWindow->portRect.right - Bar)
         return;
     unsigned i = first + (where.v - Header) / RowHeight;
-    if (i >= priorCount)
+    if (i >= log_stats.count)
         return;
-    uint32_t serial = priorTotal - priorCount + 1 + i;
+    uint32_t serial = i;
     uint32_t now = TickCount();
     bool twice = selected && serial == selection && now - lastClick <= (uint32_t)GetDblTime();
     selected = row_for(serial) != NULL;
@@ -582,43 +617,23 @@ static void grow_log(Point where) {
     InvalRect(&logWindow->portRect);
 }
 
-/* Follow the newest entry unless the user scrolled back. Keep an older
-   page still as entries roll off the head of the circular buffer. */
+/* A user scrolling back stays at the same row as requests arrive. */
 void refresh_windows(void) {
     if (displayed == log_stats.revision || (uint32_t)(TickCount() - lastDraw) < 12)
         return;
     lastDraw = TickCount();
     displayed = log_stats.revision;
-    if (!following) {
-        uint32_t lost = log_stats.requests - priorTotal + priorCount - log_stats.count;
-        first = lost >= (unsigned)first ? 0 : first - (int)lost;
-    }
-    priorTotal = log_stats.requests;
-    priorCount = log_stats.count;
     GrafPtr saved;
     GetPort(&saved);
     if (selected && !row_for(selection))
         selected = false;
     if (inspectOpen) {
-        bool gone;
         const LogRow *row = row_for(inspecting);
-        bool evicted = hadBody && !activity_detail(row, &gone);
-        if (evicted) {
-            release_body();
-            hadBody = false;
-            SetPort(inspector);
-            HiliteControl(bodyScroll, 255);
-            HiliteControl(copyButton, 255);
-        }
-        int result = row ? row->result : -1;
-        if (evicted || result != detailResult) {
-            detailResult = result;
-            SetPort(inspector);
-            InvalRect(&inspector->portRect);
-        }
+        if ((row ? (int)row->result : -1) != detailResult)
+            load_page(0);
     }
     /* A covered window gets an update event when it becomes visible. */
-    if (panel.phase == Serving && !EmptyRgn(statusWindow->visRgn)) {
+    if (!EmptyRgn(statusWindow->visRgn)) {
         SetPort(statusWindow);
         statistics();
         font(0, 12, 0);
@@ -631,13 +646,14 @@ void refresh_windows(void) {
     SetPort(saved);
 }
 static void clear_log(void) {
+    if (!log_stats.count || CautionAlert(142, NULL) != 1)
+        return;
     close_detail();
     selected = false;
-    activity_clear();
+    if (!activity_clear())
+        SysBeep(1);
     first = 0;
     following = true;
-    priorCount = log_stats.count;
-    priorTotal = log_stats.requests;
     lastDraw = TickCount() - 12;
     refresh_windows();
 }
@@ -670,20 +686,19 @@ static void draw_preferences(void) {
     text(16, 90, "Connection");
     rule(106, 411, 85);
     char url[72];
-    if (draft.https)
-        strcpy(url, "https://" LAB_AUTHORITY "/mcp");
-    else if (*localIP)
-        snprintf(url, sizeof url, "http://%s:%d/mcp", localIP, LabPort);
-    else
+    make_url(url, sizeof url, draft.https, localIP);
+    if (!*url)
         strcpy(url, "No private IPv4 address. Check TCP/IP.");
     font(monaco, 9, 0);
     text(20, 134, url);
+    if (draft.https && *localIP)
+        right_text(408, 134, localIP);
     font(geneva, 10, 0);
-    RGBForeColor(draft.https ? &black : &red);
+    RGBForeColor(&darkGray);
     text(20, 151,
          draft.https ? "Verify the exported CA. Point the host name to this Mac."
                      : "HTTP is unencrypted. Traffic and tokens can be read and replayed.");
-    RGBForeColor(draft.bearer ? &black : &red);
+    RGBForeColor(&darkGray);
     text(20, 166,
          draft.bearer ? "Send the Authorization header with Bearer and your token."
                       : "No authentication. Anyone on this network can control this Mac.");
@@ -1003,8 +1018,7 @@ static void show_log(bool open, bool focus) {
         SelectWindow(statusWindow);
     }
     SetPort(statusWindow);
-    if (panel.phase == Serving)
-        title(secondary, open ? "Hide Log" : "Show Log");
+    title(secondary, open ? "Hide Log" : "Show Log");
     if (open || preferencesOpen)
         EnableItem(fileMenu, 1);
     else
@@ -1013,26 +1027,29 @@ static void show_log(bool open, bool focus) {
 void panel_changed(void) {
     static int priorPhase = -1;
     SetPort(statusWindow);
+    if (panel.phase == SetupFailure) {
+        *statusURL = 0;
+        HideControl(copyURLButton);
+    } else {
+        if (panel.phase == Serving)
+            strcpy(localIP, bound_ip());
+        else
+            lan_address(localIP);
+        make_url(statusURL, sizeof statusURL, options.https, localIP);
+        HiliteControl(copyURLButton, *statusURL ? 0 : 255);
+    }
     if (priorPhase != (int)panel.phase) {
         priorPhase = panel.phase;
         title(primary, panel.phase == Serving ? "Stop Server" : "Start Server");
         HiliteControl(primary, panel.phase == SetupFailure ? 255 : 0);
-        if (panel.phase == SetupFailure)
-            HideControl(secondary);
-        else if (panel.phase == AskControl || panel.phase == Paused)
-            title(secondary, "Preferences\311");
-        else if (panel.phase == Serving)
-            title(secondary, showing ? "Hide Log" : "Show Log");
+        HiliteControl(settingsButton, panel.phase == SetupFailure ? 255 : 0);
         if (preferencesOpen && (panel.phase == AskControl || panel.phase == Paused)) {
             draft = options;
-            lan_address(localIP);
             pref_controls();
             SetPort(statusWindow);
         }
         if (panel.phase == Serving && !servedBefore) {
             servedBefore = true;
-            EnableItem(windowMenu, 2);
-            EnableItem(windowMenu, 4);
             show_log(true, false);
         }
         if (showing) {
@@ -1049,18 +1066,28 @@ static void update_paste(void) {
         EnableItem(edit, 4);
     else
         DisableItem(edit, 4);
-    if (FrontWindow() == inspector && bodyText) {
+    bool detail = FrontWindow() == inspector && bodyText;
+    if (detail || (FrontWindow() == statusWindow && *statusURL))
         EnableItem(edit, 1);
-        EnableItem(edit, 2);
-    } else {
+    else
         DisableItem(edit, 1);
+    if (detail)
+        EnableItem(edit, 2);
+    else
         DisableItem(edit, 2);
-    }
 }
 static void menu_choice(int32_t choice) {
     int menu = (uint32_t)choice >> 16, number = choice & 65535;
     HiliteMenu(0);
-    if (menu == FileID) {
+    if (menu == AppleID && number > 0) {
+        if (number == 1)
+            Alert(143, NULL);
+        else if (number > 2) {
+            Str255 name;
+            GetMenuItemText(appleMenu, number, name);
+            OpenDeskAcc(name);
+        }
+    } else if (menu == FileID) {
         if (number == 1) {
             if (FrontWindow() == preferences)
                 show_preferences(false);
@@ -1071,8 +1098,9 @@ static void menu_choice(int32_t choice) {
         }
         if (number == 3)
             quitting = true;
-    } else if (menu == EditID && FrontWindow() == inspector && bodyText &&
-               (number == 1 || number == 2)) {
+    } else if (menu == EditID && FrontWindow() == statusWindow && number == 1)
+        copy_url();
+    else if (menu == EditID && FrontWindow() == inspector && bodyText && (number == 1 || number == 2)) {
         body_font();
         if (number == 1)
             copy_body();
@@ -1085,9 +1113,9 @@ static void menu_choice(int32_t choice) {
     else if (menu == WindowID) {
         if (number == 1)
             SelectWindow(statusWindow);
-        if (number == 2 && servedBefore)
+        if (number == 2)
             show_log(true, true);
-        if (number == 4 && servedBefore)
+        if (number == 4)
             clear_log();
     }
 }
@@ -1200,10 +1228,15 @@ static void key_event(EventRecord *event) {
         }
     }
 }
-static void mouse_event(Point where) {
+static void mouse_event(EventRecord *event) {
+    Point where = event->where;
     WindowPtr w;
     ControlHandle c;
     int area = FindWindow(where, &w);
+    if (area == inSysWindow) {
+        SystemClick(event, w);
+        return;
+    }
     if (area == inMenuBar) {
         update_paste();
         menu_choice(MenuSelect(where));
@@ -1261,7 +1294,9 @@ static void mouse_event(Point where) {
                     if (c == bodyScroll)
                         body_to(GetControlValue(c));
                     else
-                        scroll_to(GetControlValue(c));
+                        scroll_to(limit() > 32767
+                                      ? (int)((uint64_t)GetControlValue(c) * limit() / 32767)
+                                      : GetControlValue(c));
                 }
             } else
                 TrackControl(c, where, scrollProc);
@@ -1273,19 +1308,24 @@ static void mouse_event(Point where) {
                     SelectWindow(preferences);
                 else
                     primary_action();
-            } else if (c == secondary) {
-                if (panel.phase == AskControl || panel.phase == Paused)
-                    show_preferences(true);
-                else if (servedBefore)
-                    show_log(!showing, false);
-            } else if (c == viewButton)
+            } else if (c == secondary)
+                show_log(!showing, false);
+            else if (c == settingsButton)
+                show_preferences(true);
+            else if (c == copyURLButton)
+                copy_url();
+            else if (c == viewButton)
                 show_detail();
             else if (c == captureButton)
                 toggle_capture();
             else if (c == closeButton)
                 close_detail();
             else if (c == copyButton)
-                copy_body();
+                copy_all();
+            else if (c == previousButton && detailPage)
+                load_page(detailPage - 1);
+            else if (c == nextButton)
+                load_page(detailPage + 1);
             else if (c == clearButton)
                 clear_log();
         }
@@ -1331,7 +1371,7 @@ void window_event(EventRecord *event) {
         key_event(event);
         break;
     case mouseDown:
-        mouse_event(event->where);
+        mouse_event(event);
         break;
     }
     SetPort(saved);
@@ -1339,30 +1379,18 @@ void window_event(EventRecord *event) {
 bool open_windows(void) {
     savedClip = NewRgn();
     scrollProc = NewControlActionUPP(scroll_action);
-    fileMenu = NewMenu(FileID, (Byte *)"\004File");
-    windowMenu = NewMenu(WindowID, (Byte *)"\006Window");
-    edit = NewMenu(EditID, (Byte *)"\004Edit");
-    if (!edit || !savedClip || !scrollProc || !fileMenu || !windowMenu)
+    Handle bar = GetNewMBar(128);
+    if (!bar)
         return false;
-    item(edit, "Copy/C");
-    item(edit, "Select All/A");
-    item(edit, "(-");
-    item(edit, "Paste/V");
-    item(edit, "(-");
-    item(edit, "Preferences\311/,");
-    item(fileMenu, "Close Window/W");
-    item(fileMenu, "(-");
-    item(fileMenu, "Quit/Q");
-    item(windowMenu, "Server Status/1");
-    item(windowMenu, "Request Log/2");
-    item(windowMenu, "(-");
-    item(windowMenu, "Clear Log/K");
+    SetMenuBar(bar);
+    DisposeHandle(bar);
+    appleMenu = GetMenuHandle(AppleID);
+    fileMenu = GetMenuHandle(FileID);
+    edit = GetMenuHandle(EditID);
+    if (!appleMenu || !edit || !savedClip || !scrollProc || !fileMenu || !GetMenuHandle(WindowID))
+        return false;
+    AppendResMenu(appleMenu, 'DRVR');
     DisableItem(fileMenu, 1);
-    DisableItem(windowMenu, 2);
-    DisableItem(windowMenu, 4);
-    InsertMenu(fileMenu, 0);
-    InsertMenu(edit, 0);
-    InsertMenu(windowMenu, 0);
     DrawMenuBar();
     Rect bounds = {54, 16, 54 + MainHeight, 16 + MainWidth};
     statusWindow = NewCWindow(NULL, &bounds, (Byte *)"\013Classic MCP", true, noGrowDocProc,
@@ -1380,10 +1408,17 @@ bool open_windows(void) {
         return false;
     SetPort(statusWindow);
     RGBBackColor(&platinum);
-    primary = NewControl(statusWindow, &(Rect){81, 222, 101, 344}, (Byte *)"\006Unlock", true, 0, 0, 0,
-                         pushButProc, 0);
-    secondary = NewControl(statusWindow, &(Rect){81, 12, 101, 122}, (Byte *)"\006Cancel", true, 0, 0, 0,
-                           pushButProc, 0);
+    Str255 buf;
+    primary = NewControl(statusWindow, &(Rect){64, 234, 84, 344}, pascal_text("Start Server", buf),
+                         true, 0, 0, 0, pushButProc, 0);
+    secondary = NewControl(statusWindow, &(Rect){64, 12, 84, 102}, pascal_text("Show Log", buf), true,
+                           0, 0, 0, pushButProc, 0);
+    settingsButton = NewControl(statusWindow, &(Rect){64, 112, 84, 222},
+                                pascal_text("Preferences\311", buf), true, 0, 0, 0, pushButProc, 0);
+    copyURLButton = NewControl(statusWindow, &(Rect){30, 264, 50, 344}, pascal_text("Copy URL", buf),
+                               true, 0, 0, 0, pushButProc, 0);
+    if (!settingsButton || !copyURLButton)
+        return false;
     SetPort(logWindow);
     RGBBackColor(&platinum);
     clearButton = NewControl(
@@ -1403,11 +1438,16 @@ bool open_windows(void) {
     RGBBackColor(&platinum);
     bodyScroll = NewControl(inspector, &(Rect){41, 374, 207, 390}, (Byte *)"\0", true, 0, 0, 0,
                             scrollBarProc, 0);
-    copyButton = NewControl(inspector, &(Rect){215, 12, 235, 92}, (Byte *)"\004Copy", true, 0, 0, 0,
+    copyButton = NewControl(inspector, &(Rect){215, 12, 235, 92}, (Byte *)"\010Copy All", true, 0, 0, 0,
                             pushButProc, 0);
     closeButton = NewControl(inspector, &(Rect){215, 310, 235, 390}, (Byte *)"\005Close", true, 0, 0, 0,
                              pushButProc, 0);
-    if (!bodyScroll || !copyButton || !closeButton || !captureButton || !viewButton)
+    previousButton = NewControl(inspector, &(Rect){215, 110, 235, 195}, (Byte *)"\010Previous", true, 0,
+                                0, 0, pushButProc, 0);
+    nextButton = NewControl(inspector, &(Rect){215, 205, 235, 290}, (Byte *)"\004Next", true, 0, 0, 0,
+                            pushButProc, 0);
+    if (!previousButton || !nextButton || !bodyScroll || !copyButton || !closeButton ||
+        !captureButton || !viewButton)
         return false;
     SetPort(preferences);
     RGBBackColor(&platinum);

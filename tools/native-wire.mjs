@@ -84,11 +84,11 @@ const hello = await check('initialize',200,init,{'MCP-Protocol-Version':null});
 assert.equal(hello.data.result.protocolVersion, revision);
 await check('initialized',202,{jsonrpc:'2.0',method:'notifications/initialized'});
 const listing = await check('tool discovery',200,rpc('tools/list'));
-assert.deepEqual(listing.data.result.tools.map(t=>t.name), ['classic_mac_ping','classic_mac_get_about']);
+assert.deepEqual(listing.data.result.tools.map(t=>t.name), ['ping','get_about']);
 const pong = await check('split headers and body, escaped ID',200,
-  rpc('tools/call', {name:'classic_mac_ping'}, 'id "雪"\\\n'), {}, {split:true});
+  rpc('tools/call', {name:'ping'}, 'id "雪"\\\n'), {}, {split:true});
 assert.equal(pong.data.result.content[0].text,'pong');
-const about = await check('OS version and RAM',200,call('classic_mac_get_about'));
+const about = await check('OS version and RAM',200,call('get_about'));
 assert.equal(about.data.result.structuredContent.ramKiB, 98304);
 console.log(about.data.result.content[0].text);
 const blocked = await check('missing ticket',401,init,{Authorization:null});
@@ -113,8 +113,8 @@ await check('invalid JSON',400,'{',{}, {},-32700);
 await check('batch rejected',400,[ping],{}, {},-32600);
 await check('duplicate method',400,'{"jsonrpc":"2.0","id":1,"method":"ping","me\\u0074hod":"ping"}',{}, {},-32600);
 await check('unknown method',200,rpc('unavailable'),{}, {},-32601);
-await check('absent control tool',200,call('classic_mac_click'),{}, {},-32602);
-await check('undeclared arguments',200,rpc('tools/call',{name:'classic_mac_ping',arguments:{x:1}}),{}, {},-32602);
+await check('absent control tool',200,call('click'),{}, {},-32602);
+await check('undeclared arguments',200,rpc('tools/call',{name:'ping',arguments:{x:1}}),{}, {},-32602);
 await check('incomplete body times out',408,'{',{'Content-Length':20});
 await check('healthy after rejections',200,ping);
 
@@ -127,8 +127,8 @@ const modern = (method, params={}, version=current) => rpc(method, {
   },
 });
 const headers = method => ({'MCP-Protocol-Version':current,'Mcp-Method':method});
-const request = modern('tools/call',{name:'classic_mac_ping', arguments:{}});
-const routing = {...headers('tools/call'), 'Mcp-Name':'classic_mac_ping'};
+const request = modern('tools/call',{name:'ping', arguments:{}});
+const routing = {...headers('tools/call'), 'Mcp-Name':'ping'};
 const discovery = await check('current discovery', 200, modern('server/discover'), headers('server/discover'));
 assert.deepEqual(discovery.data.result.supportedVersions,[current, revision]);
 assert.equal(discovery.data.result.resultType,'complete');
@@ -137,13 +137,13 @@ for (const r of [discovery, currentList]) {
   assert.equal(r.data.result.ttlMs, 0);
   assert.equal(r.data.result.cacheScope,'private');
 }
-const encoded = '=?base64?' + Buffer.from('classic_mac_ping').toString('base64') + '?=';
+const encoded = '=?base64?' + Buffer.from('ping').toString('base64') + '?=';
 const direct = await check('encoded name',200,request,{...routing,'Mcp-Name':encoded});
 assert.equal(direct.data.result.content[0].text,'pong');
 await check('missing method',400,request,{...routing,'Mcp-Method':null},{},-32020);
 await check('method mismatch',400,request,{...routing,'Mcp-Method':'ping'},{},-32020);
 await check('missing name',400,request,headers('tools/call'),{},-32020);
-await check('name mismatch',400,request,{...routing,'Mcp-Name':'classic_mac_get_about'},{},-32020);
+await check('name mismatch',400,request,{...routing,'Mcp-Name':'get_about'},{},-32020);
 await check('version mismatch',400,request,{...routing,'MCP-Protocol-Version':revision},{},-32020);
 await check('missing metadata',400,ping,headers('ping'),{},-32602);
 const bad = '2099-01-01';
@@ -157,13 +157,13 @@ console.log(passed, 'native HTTP checks passed');
 // is never linked into this server and a ticket confers no control capability.
 if (process.argv.includes('--kit')) {
   const original = readFileSync(new URL('../classic_mcp/server.py', import.meta.url), 'utf8');
-  const names = [...original.matchAll(/@tool\("([a-z_]+)"/g)].map(m=>'classic_mac_'+m[1]);
+  const names = [...original.matchAll(/@tool\("([a-z_]+)"/g)].map(m=>m[1]);
   assert.equal(new Set(names).size, 30);
-  const enabled = ['classic_mac_ping','classic_mac_get_about'];
+  const enabled = ['ping','get_about'];
   assert.deepEqual(currentList.data.result.tools.map(t=>t.name),enabled);
   const privateTools = names.filter(name=>!enabled.includes(name));
   privateTools.push(...['wait_for_window','wait_for_dialog','get_window_controls','search_files',
-    'move_file','rename_file','copy_file','get_system_info'].map(name => 'classic_mac_'+name));
+    'move_file','rename_file','copy_file','get_system_info']);
   assert.equal(new Set(privateTools).size, 36);
   for (const name of privateTools) {
     const arg = {name, arguments:{}};
@@ -171,7 +171,7 @@ if (process.argv.includes('--kit')) {
     await check('modern denied '+name,200,modern('tools/call',arg),{...routing,'Mcp-Name':name}, {},-32602);
   }
   await check('no authorization via JSON',200,rpc('tools/call',{
-    name:'classic_mac_heartbeat',arguments:{secure:true,localConsent:true}
+    name:'heartbeat',arguments:{secure:true,localConsent:true}
   }),{}, {},-32602);
   await check('healthy after full catalog checks',200,ping);
   console.log('PASS all 36 private tool names refused on both HTTP revisions,',passed,'checks total');

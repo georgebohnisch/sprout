@@ -84,12 +84,21 @@ void primary_action(void) {
         panel.problem = NoState;
         panel.phase = SetupFailure;
     } else {
+        static int approvedMode = -1;
+        int mode = (options.https ? 2 : 0) | (options.bearer ? 1 : 0);
+        if (approvedMode != mode || panel.phase == Paused) {
+            if (!confirm_start() || quitting || GetFrontProcess(&front) ||
+                memcmp(&me, &front, sizeof me))
+                return;
+        }
         panel.problem = start_listener();
         if (panel.problem) {
             stop_listener();
             panel.phase = Paused;
-        } else
+        } else {
+            approvedMode = mode;
             panel.phase = Serving;
+        }
     }
     panel_changed();
 }
@@ -137,6 +146,7 @@ int main(void) {
     if (!panel.problem && options.https)
         panel.problem = secure_setup();
     panel.phase = panel.problem ? SetupFailure : AskControl;
+    activity_open();
     if (!open_windows())
         return 1;
     uint32_t last = 0;
@@ -161,8 +171,7 @@ int main(void) {
     stop_listener();
     secure_teardown();
     crypto_wipe(unlock_code, sizeof unlock_code);
-    activity_capture(false);
-    activity_clear();
+    activity_close();
     close_windows();
     return 0;
 }

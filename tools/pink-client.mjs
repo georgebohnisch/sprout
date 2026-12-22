@@ -36,8 +36,7 @@ export function bearer(dir,lab) {
 // On real OS 9, launching or opening a document can suspend the server for
 // longer than its short keep-alive window. End that response cleanly so the
 // next call uses a fresh socket. Never replay the operation.
-const releaseAfter = new Set(['launch_app','open_document','activate_app','quit_app','send_appleevent']
-  .map(name=>'classic_mac_'+name));
+const releaseAfter = new Set(['launch_app','open_document','activate_app','quit_app','send_appleevent']);
 
 export function modeOptions(lab, choice) {
   const mode=choice??(lab ? process.env.PINK_LAB_MODE||'http' : 'https-bearer');

@@ -38,7 +38,7 @@ if(process.argv[2]==='closed'){
   const credential=token?{authorization}:{};
   const ping='{"jsonrpc":"2.0","id":4,"method":"ping"}';
   const list='{"jsonrpc":"2.0","id":3,"method":"tools/list"}';
-  const sensitive='{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"classic_mac_screenshot"}}';
+  const sensitive='{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"screenshot"}}';
   await assert.rejects(probe({},{},list,false,!encrypted),err=>blocked(err)||err.code==='HPE_INVALID_CONSTANT');
   console.log('PASS',mode,'other transport refused');
   if(encrypted){
@@ -83,7 +83,7 @@ if(process.argv[2]==='closed'){
     assert.throws(()=>route(ip));
   const {client,close}=await connect(dir,'127.0.0.1',true);
   try{
-    const call=async(name,args={})=>client.callTool({name:'classic_mac_'+name,arguments:args});
+    const call=async(name,args={})=>client.callTool({name,arguments:args});
     const resp=await call('get_about');
     assert.ok(!resp.isError && /Mac OS 9\.2\.1/.test(resp.content[0].text));
     if(encrypted){

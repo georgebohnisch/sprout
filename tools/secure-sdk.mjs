@@ -68,7 +68,7 @@ try {
   assert.equal(new Set(tools.map(t=>t.name)).size,38);
   assert.equal(tools.length,38);
   const call = async (name, args={})=>{
-    const reply = await client.callTool({name:'classic_mac_'+name,arguments:args});
+    const reply = await client.callTool({name,arguments:args});
     assert.ok(!reply.isError);
     return reply.content[0].text;
   };

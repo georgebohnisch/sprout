@@ -15,7 +15,8 @@ async function main() {
     const {tools}=await client.listTools();
     assert.equal(tools.length,38);
     assert.equal(new Set(tools.map(t=>t.name)).size,38);
-    const resp=await client.callTool({name:'classic_mac_ping',arguments:{target:'local'}});
+    assert.ok(tools.every(t=>!t.name.startsWith("classic_mac_")), "Old tool catalog. Update PinkMCP and reconnect.");
+    const resp=await client.callTool({name:'ping',arguments:{target:'local'}});
     assert.ok(!resp.isError && resp.content[0].text==='pong');
     console.log('PASS',mode,encrypted||lab?endpoint.href:'http://'+ip+':19862/mcp','via',ip,'MCP',
       client.getNegotiatedProtocolVersion(),tools.length,'tools, pong');

@@ -52,7 +52,7 @@ static bool call(enum ToolID id, const char *fmt, ...) {
         return false;
     int start = snprintf(request, sizeof request,
                          "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/"
-                         "call\",\"params\":{\"name\":\"classic_mac_%s\",\"arguments\":",
+                         "call\",\"params\":{\"name\":\"%s\",\"arguments\":",
                          tools[id].name);
     va_list args;
     va_start(args, fmt);

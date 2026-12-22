@@ -17,7 +17,7 @@ rows = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
 catalog = ListToolsResult.model_validate(rows[0]["result"]).tools
 assert rows[0]["id"] == 'a"b'
 baseline = Path("classic_mcp/server.py").read_text()
-expected = ["classic_mac_" + name for name in re.findall(r'@tool\("([a-z_]+)"', baseline)]
+expected = re.findall(r'@tool\("([a-z_]+)"', baseline)
 assert len(set(expected)) == 30
 assert [t.name for t in catalog] == expected
 for tool in catalog:

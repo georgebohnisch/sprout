@@ -52,7 +52,7 @@ int secure_dispatch(yyjson_val *root, const char *id, bool modern) {
     return kit_secure_parsed(root, id, modern, &o) ? 200 : 500;
 }
 static int post(const char *body, const char *headers) {
-    char wire[4096];
+    static char wire[KitLimit + 512];
     int n = snprintf(wire, sizeof wire,
                      "POST /mcp HTTP/1.1\r\nHost: " LAB_AUTHORITY "\r\n"
                      "Accept: application/json, text/event-stream\r\nContent-Type: application/json\r\n"
@@ -77,7 +77,7 @@ static int post(const char *body, const char *headers) {
 #define MODERN "MCP-Protocol-Version: " STATELESS_VERSION "\r\nMCP-Method: tools/call\r\n"
 #define START                                                                                          \
     "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/"                                                \
-    "call\",\"params\":{\"name\":\"classic_mac_ping\""
+    "call\",\"params\":{\"name\":\"ping\""
 #define PING START "}}"
 #define NEWCALL                                                                                        \
     START ",\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"" STATELESS_VERSION               \
@@ -105,15 +105,15 @@ static void test_activity(void) {
         assert(latest()->result == LogRunning);
         activity_finish(200, KitLimit);
     }
-    assert(log_stats.count == 128 && !activity_row(128) && sizeof(LogRow) * 128 == 1536);
+    assert(log_stats.count == 10000 && !activity_row(10000) && sizeof(LogRow) * IndexPage <= 2048);
     assert(log_stats.requests == requests + 10000 && log_stats.errors == errors);
-    for (unsigned n = 0; n < 128; n++) {
-        unsigned i = 10000 - 128 + n;
+    for (unsigned n = 0; n < 10000; n++) {
+        unsigned i = n;
         const LogRow *r = activity_row(n);
-        assert(r->peer == ip + i && r->seconds == seconds - 127 + n && r->bytes == KitLimit);
+        assert(r->peer == ip + i && r->seconds == seconds - 9999 + n && r->bytes == KitLimit);
         assert(r->kind == LogToolBase + i % ToolCount && r->result == LogOK);
         assert(!strcmp(activity_name(r->kind), tools[i % ToolCount].name));
-        assert(strlen("classic_mac_") + strlen(activity_name(r->kind)) <= 31);
+        assert(strlen(activity_name(r->kind)) <= 31);
     }
     activity_client(ip);
     activity_method("tools/call", sizeof "tools/call" - 1);
@@ -144,78 +144,89 @@ static void test_activity(void) {
     assert(post(PING, LEGACY) == 200);
     assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
            latest()->bytes == strlen(PING));
-    puts("PASS 10,000 exchanges, 128 rows / 1,536 bytes, all 38 names, source IP, clock, errors, "
+    puts("PASS 10,000 exchanges, 64-row index cache, all 38 names, source IP, clock, errors, "
          "private names and mid-call clear");
 }
 
 static void test_bodies(void) {
-    bool expired = false;
-    const char *ping = "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"ping\"}";
+    extern int simulate_full;
     const char *valid = credential;
-    activity_clear();
-    assert(!activity_capturing() && post(ping, LEGACY) == 200);
-    assert(!activity_detail(latest(), &expired) && !expired);
+    const char *plain = "{ \"jsonrpc\" : \"2.0\", \"id\":17,\"method\":\"ping\" }\n";
+    char output[KitLimit + 1] = {0};
+    assert(activity_clear() && !activity_capturing() && post(plain, LEGACY) == 200);
+    assert(latest() && !latest()->stored);
     assert(activity_capture(true) && activity_capture(true));
-    assert(!activity_detail(latest(), &expired) && !expired);
-    assert(post(PING, LEGACY) == 200);
-    const LogDetail *body = activity_detail(latest(), &expired);
-    assert(body && !expired && !body->redacted && !body->truncated);
-    assert(strstr(body->text, "\"id\": 4") && strstr(body->text, "\"method\": \"tools/call\"") &&
-           strstr(body->text, "\"name\": \"classic_mac_ping\"") && !strstr(body->text, SAMPLE_TOKEN));
-    const LogRow *first = latest();
+    assert(post(plain, LEGACY) == 200 && latest()->stored == strlen(plain));
+    assert(activity_read(1, 0, output, strlen(plain)) && !memcmp(output, plain, strlen(plain)));
     credential = "";
-    assert(post(PING, LEGACY) == 401 && !activity_detail(latest(), &expired) && !expired);
+    assert(post(PING, LEGACY) == 401 && !latest()->stored);
     credential = valid;
-    assert(post(PING, LEGACY "Origin: null\r\n") == 403 && !activity_detail(latest(), &expired));
-    assert(post("{", LEGACY) == 400 && !activity_detail(latest(), &expired));
-    for (int i = 0; i < DetailCount - 1; i++)
-        assert(post(ping, LEGACY) == 200);
-    assert(activity_detail(first, &expired) && !expired);
-    assert(post(ping, LEGACY) == 200 && !activity_detail(first, &expired) && expired);
-    assert(post("{\"jsonrpc\":\"2.0\",\"id\":-9223372036854775808,\"method\":\"ping\"}", LEGACY) ==
-           200);
-    assert(strstr(activity_detail(latest(), &expired)->text, "-9223372036854775808"));
-    assert(post("{\"jsonrpc\":\"2.0\",\"id\":18446744073709551615,\"method\":\"ping\"}", LEGACY) ==
-           200);
-    assert(strstr(activity_detail(latest(), &expired)->text, "18446744073709551615"));
-    char message[3200];
-    snprintf(message, sizeof message,
-             "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"id\":\"hide-me\","
-             "\"params\":{\"name\":\"classic_mac_upload_file\",\"arguments\":{"
-             "\"path\":\"hide-me\",\"offset\":64,\"data\":\"%02000d\",\"text\":\"hide-me\","
-             "\"password\":\"hide-me\",\"x\\u0000hide-me\":123,\"hide-me\":{\"value\":\"hide-me\"}},"
-             "\"_meta\":{\"token\":\"" SAMPLE_TOKEN "\"}}}",
-             0);
-    assert(post(message, LEGACY) == 200);
-    body = activity_detail(latest(), &expired);
-    assert(body && body->redacted && body->truncated && !strstr(body->text, "000000") &&
-           !strstr(body->text, "hide-me") && !strstr(body->text, "password") &&
-           !strstr(body->text, SAMPLE_TOKEN) && strstr(body->text, "\"offset\": 64") &&
-           strstr(body->text, "\"data\": \"[redacted]\""));
-    strcpy(message, START ",\"arguments\":{");
-    for (int i = 0; i < 65; i++)
-        snprintf(message + strlen(message), sizeof message - strlen(message), "%s\"k%d\":0",
-                 i ? "," : "", i);
-    strcat(message, "}}}");
-    assert(post(message, LEGACY) == 200);
-    body = activity_detail(latest(), &expired);
-    assert(body && body->truncated && strlen(body->text) == DetailBytes - 1);
-    for (int i = 0; i < HistoryCapacity; i++)
-        activity_denied(LogPeer);
-    assert(!activity_detail(latest(), &expired) && !expired);
-    assert(post(ping, LEGACY) == 200 && activity_detail(latest(), &expired));
-    activity_clear();
-    assert(!activity_row(0) && activity_capturing());
-    assert(post(ping, LEGACY) == 200 && activity_detail(latest(), &expired));
-    assert(activity_capture(false) && !activity_detail(latest(), &expired) && !expired);
-    assert(activity_capture(true) && !activity_detail(latest(), &expired));
-    assert(activity_capture(false));
-    puts("PASS opt-in body previews, redaction, denied/invalid requests, truncation, eviction, wrap "
-         "and wipe");
+    assert(post(PING, LEGACY "Origin: null\r\n") == 403 && !latest()->stored);
+    assert(post("{", LEGACY) == 400 && !latest()->stored);
+    assert(post(START ",\"arguments\":{\"x\":42}}}", LEGACY) == 200 && !latest()->stored);
+    assert(!activity_read(2, 0, output, 1));
+    assert(post("{\"jsonrpc\":\"2.0\",\"method\":\"tools/"
+                "call\",\"id\":5,\"params\":{\"name\":\"read_text\",\"arguments\":{\"path\":\"Untitled:"
+                "System Folder:Preferences:MCP TLS Bodies 1\"}}}",
+                LEGACY) == 200);
+    assert(!latest()->stored && strstr(sink, "-32602"));
+    assert(post("{\"jsonrpc\":\"2.0\",\"method\":\"tools/"
+                "call\",\"id\":5,\"params\":{\"name\":\"read_text\",\"arguments\":{\"path\":\"Untitled:"
+                "System Folder:Preferences:MCP TLS Log Index\"}}}",
+                LEGACY) == 200);
+    assert(!latest()->stored && strstr(sink, "-32602"));
+    char large[KitLimit + 1];
+    const char *start = "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"id\":42,\"params\":{\"text\":\"";
+    const char *last = "END\\n\\u2603\"}}";
+    memset(large, 'x', KitLimit);
+    memcpy(large, start, strlen(start));
+    memcpy(large + KitLimit - strlen(last), last, strlen(last) + 1);
+    unsigned first = log_stats.count;
+    for (int i = 0; i < 3; i++) {
+        assert(post(large, LEGACY) == 200 && latest()->stored == KitLimit);
+    }
+    for (int i = 0; i < 350; i++)
+        assert(post(plain, LEGACY) == 200);
+    unsigned saved = log_stats.count;
+    activity_close();
+    activity_open();
+    assert(!log_problem && log_stats.count == saved && !activity_capturing());
+    assert(activity_row(first + 1)->file > activity_row(first)->file);
+    for (unsigned i = 0; i < 3; i++) {
+        assert(activity_read(first + i, 0, output, KitLimit) && !memcmp(output, large, KitLimit));
+        assert(!activity_read(first + i, KitLimit - 1, output, 2));
+        assert(activity_read(first + i, KitLimit - 8, output, 8) &&
+               !memcmp(output, large + KitLimit - 8, 8));
+    }
+    assert(activity_capture(true));
+    for (int step = 1; step <= 2; step++) {
+        simulate_full = step;
+        assert(post(plain, LEGACY) == 200 && log_problem == -34 && log_stats.count == saved);
+        simulate_full = 0;
+        assert(post(plain, LEGACY) == 200 && log_stats.count == ++saved);
+        activity_close();
+        activity_open();
+        assert(!log_problem && log_stats.count == saved);
+        assert(activity_read(saved - 1, 0, output, strlen(plain)) &&
+               !memcmp(output, plain, strlen(plain)));
+        assert(activity_read(first, 0, output, KitLimit) && !memcmp(output, large, KitLimit));
+        assert(activity_capture(true));
+    }
+    assert(activity_capture(false) && activity_read(1, 0, output, strlen(plain)));
+    assert(activity_clear() && !log_stats.count);
+    activity_close();
+    activity_open();
+    assert(!log_problem && !activity_row(0) && !log_stats.count);
+    puts("PASS exact 49152-byte bodies, paging, segment rollover, restart, denied requests, partial "
+         "data/index disk-full recovery, clear");
 }
 #endif
 
 int main(void) {
+#ifdef PINK_MAC
+    activity_open();
+    assert(!log_problem);
+#endif
     yyjson_doc *doc = yyjson_read(PING, strlen(PING), 0);
     assert(doc);
     for (int i = 0; i < 3; i++) {
@@ -266,7 +277,7 @@ int main(void) {
     credential = "";
     options = (Options){0};
     const char *discovery = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
-    assert(post(discovery, LEGACY) == 200 && strstr(sink, "classic_mac_ping"));
+    assert(post(discovery, LEGACY) == 200 && strstr(sink, "\"name\":\"ping\""));
     assert(post(discovery, LEGACY "Origin: null\r\n") == 403);
     assert(post(discovery, LEGACY "X-Forwarded-For: 10.0.2.2\r\n") == 403);
     assert(post(discovery, LEGACY "Authorization: Bearer abc\r\n") == 400);
@@ -290,9 +301,22 @@ int main(void) {
     assert(post(PING, LEGACY "Connection: keep-alive\r\nConnection: close\r\n") == 400);
     assert(post(PING "{}", LEGACY) == 400);
     assert(post(START ",\"arguments\":{\"x\":1,\"x\":2}}}", LEGACY) == 200 && strstr(sink, "-32602"));
-    assert(post(NEWCALL, MODERN "MCP-Name: classic_mac_screenshot\r\n") == 400);
+    /* MCP ping (protocol method) and tools/call with name ping are distinct.
+       Old names must fail at routing, never invoke a tool or enter previews. */
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}", LEGACY) == 200 &&
+           strstr(x.reply, "\"result\":{}"));
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/"
+                "call\",\"params\":{\"name\":\"classic_mac_ping\"}}",
+                LEGACY) == 200 &&
+           strstr(sink, "-32602"));
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/"
+                "call\",\"params\":{\"name\":\"ping\\u0000suffix\"}}",
+                LEGACY) == 200 &&
+           strstr(sink, "-32602"));
+    assert(post(NEWCALL, MODERN "MCP-Name: classic_mac_ping\r\n") == 400);
+    assert(post(NEWCALL, MODERN "MCP-Name: screenshot\r\n") == 400);
     assert(!invoked);
-    assert(post(NEWCALL, MODERN "MCP-Name: =?base64?Y2xhc3NpY19tYWNfcGluZw==?=\r\n") == 200);
+    assert(post(NEWCALL, MODERN "MCP-Name: =?base64?cGluZw==?=\r\n") == 200);
     assert(strstr(sink, "\"resultType\":\"complete\"") && !x.reuse && invoked == 1);
     assert(post(PING, LEGACY "Connection: keep-alive\r\n") == 200 && x.reuse && invoked == 2);
     assert(strstr(sink, "pong") && !kit_live());
@@ -319,7 +343,7 @@ int main(void) {
         char body[512];
         snprintf(body, sizeof body,
                  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/"
-                 "call\",\"params\":{\"name\":\"classic_mac_%s\",\"arguments\":%s}}",
+                 "call\",\"params\":{\"name\":\"%s\",\"arguments\":%s}}",
                  invalid[i][0], invalid[i][1]);
         assert(post(body, LEGACY) == 200 && strstr(sink, "-32602") && invoked == 2);
     }
@@ -327,7 +351,14 @@ int main(void) {
     yyjson_doc *catalog = yyjson_read(sink, used, 0);
     assert(catalog);
     yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(catalog), "result");
-    assert(yyjson_arr_size(yyjson_obj_get(result, "tools")) == 38);
+    yyjson_val *listing = yyjson_obj_get(result, "tools");
+    assert(yyjson_arr_size(listing) == 38 && ToolCount == 38);
+    for (int i = 0; i < ToolCount; i++) {
+        yyjson_val *name = yyjson_obj_get(yyjson_arr_get(listing, i), "name");
+        assert(yyjson_equals_str(name, tools[i].name));
+        assert(tool_id(name) == (enum ToolID)i && !strstr(tools[i].name, "classic_mac_"));
+    }
+    puts("PASS all 38 short names match dispatch, protocol ping separate, stale names rejected");
     yyjson_doc_free(catalog);
 #ifdef PINK_MAC
     assert(log_stats.count > 16 && latest()->kind == LogList && latest()->result == LogOK);
@@ -340,10 +371,11 @@ int main(void) {
     test_bodies();
     int before = invoked;
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{"
-                "\"name\":\"classic_mac_read_text\",\"arguments\":{\"path\":"
+                "\"name\":\"read_text\",\"arguments\":{\"path\":"
                 "\"Disk:System Folder:Preferences:mCp TlS Server\"}}}",
                 LEGACY) == 200);
     assert(strstr(sink, "-32602") && before == invoked);
+    activity_close();
     puts("PASS internal server preference paths refused before Toolbox dispatch");
 #endif
     puts("PASS 38 HTTPS schemas and 16 invalid extension argument cases");

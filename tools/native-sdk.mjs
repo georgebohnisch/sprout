@@ -37,12 +37,12 @@ try {
   assert.equal(client.getServerVersion()?.name, 'native-os9-lab');
   assert.equal(seen[0], 'server/discover');
   const listing = await client.listTools();
-  assert.deepEqual(listing.tools.map(tool=>tool.name), ['classic_mac_ping','classic_mac_get_about']);
+  assert.deepEqual(listing.tools.map(tool=>tool.name), ['ping','get_about']);
   for (const tool of listing.tools) {
     const reply = await client.callTool({name:tool.name, arguments:{}});
     assert.ok(!reply.isError);
     console.log(tool.name, reply.content[0].text);
-    if (tool.name === 'classic_mac_ping') assert.equal(reply.content[0].text, 'pong');
+    if (tool.name === 'ping') assert.equal(reply.content[0].text, 'pong');
     else {
       assert.equal(reply.structuredContent.os, '9.2.1');
       assert.equal(reply.structuredContent.ramKiB, 98304);
@@ -56,7 +56,7 @@ try {
     const times = [], ticks = [];
     for (let i = 0; i < 100; ++i) {
       const start = performance.now();
-      const reply = await client.callTool({name:'classic_mac_get_about', arguments:{}});
+      const reply = await client.callTool({name:'get_about', arguments:{}});
       times.push(performance.now() - start);
       assert.ok(!reply.isError);
       assert.equal(reply.structuredContent.os, '9.2.1');

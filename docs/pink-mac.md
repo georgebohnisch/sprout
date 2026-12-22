@@ -4,11 +4,13 @@ One PowerPC application serves [38 native tools](native-extensions.md) directly 
 
 **Start on a trusted, isolated LAN. Anyone on the permitted subnet can control the Mac in the default mode.** A fresh installation opens with **Server Stopped**, HTTP, no authentication and startup disabled. HTTP exposes the screen, clipboard, files, input and any token to observation or replay. HTTPS plus a bearer token is the recommended combination for private work. Never expose port 19862 to the internet or forward it through a router, proxy, tunnel or VPN.
 
+**Updating to 0.4.0** — Refresh the MCP client's tool list and update stored calls. All 38 native names now use the function name alone, such as `ping`, `screenshot` or `get_system_info`. There are no `classic_mac_` aliases. Clients may add their own namespace such as `mcp__pink__ping`. Protocol-level `ping` is separate from the `ping` tool.
+
 ## First launch
 
 1. Copy PinkMCP to a local disk retaining both forks. Expand `PinkMCP.bin` with StuffIt Expander if necessary. Keep the [previous mTLS app](pink-mtls-history.md), its `MCP Identity` and unlock code separate. This build uses its own preferences. An existing HTTPS + bearer profile from `9f4cfd7` keeps both protections.
-2. Read the warning. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings. No setup value or certificate is needed for the factory mode.
-3. Choose **Start Server** locally. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `classic_mac_ping`.
+2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings. No setup value or certificate is needed for the factory mode.
+3. Choose **Start Server** locally. Read the warning and confirm. Cancel leaves the server stopped. PinkMCP asks on the first start each launch, after a mode change or after a network pause. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
 
 ### Preferences
@@ -31,7 +33,7 @@ Choose **Stop Server** before editing. Changes are staged. **OK** or Return save
 1. Set the Mac’s date, time and time zone. Select **Use HTTPS** and **Set Up Keys…**. Generate 256 unique random bytes, for example with `openssl rand -hex 256` in a private terminal on a trusted modern computer. Transfer the 512 hex digits privately. Keep them out of chats, shared folders, logging and clipboard managers. Never reuse the value, a password or a sample.
 2. Type the digits or use **Edit → Paste**. A paste accepts whitespace and clears the classic Clipboard on success. Choose **Create Keys** or press Return. The app generates this installation’s issuer, server key and certificate on the Mac. Discard all copies of the initial value. Anyone who retained it may be able to reproduce the credentials.
 3. Choose **OK**. Reopen Preferences while stopped. **Export Certificate** (Command-E) creates `PinkMCP.pem` on the Desktop and refuses to overwrite an existing file. It contains only the public CA. Transfer it to the client and [verify the fingerprint](#client-trust) against the local display before trusting it.
-4. The server uses TLS 1.3 at `https://pink-mac.home.arpa:19862/mcp`. Point that name at the address shown in the main window. Only the chosen protocol listens. TLS failure never selects HTTP.
+4. The server uses TLS 1.3 at `https://pink-mac.home.arpa:19862/mcp`. Point that name at the IP address shown in Preferences. Only the chosen protocol listens. TLS failure never selects HTTP.
 
 **Launch at startup** is opt-in. Space toggles it outside token or seed entry. The app opens with the server stopped even after an automatic launch.
 
@@ -47,23 +49,28 @@ Period comparisons included [Finder Preferences](https://vintageapple.org/macboo
 
 ![Running HTTP on the isolated guest](pink-lan-status.png)
 
-The 356 × 112 status window shows the listener state, security mode, address, requests and errors. Command-L toggles the server from the front status window. There is no session expiry. Individual requests, idle sockets, incomplete uploads and waits remain bounded so one client cannot hold the cooperative server indefinitely.
+The 356 × 95 panel shows **Server Running** with a green lamp or **Server Stopped** with a red lamp. The lamp indicates listener state only. The status window shows the MCP URL. Use **Copy URL** or Command-C while that window is in front. Command-L toggles the listener. There is no session expiry. Individual requests, idle sockets, incomplete uploads and waits remain bounded. Request and error counts restart when you quit.
 
-![Client IP, exact tool name, outcome and body controls](pink-lan-log.png)
+PinkMCP installs a native menu bar with an Apple menu, File, Edit and Window. Mac OS supplies Help and the Application menu. [AppendResMenu](https://macrewind.com/techpubs/mac-toolbox/appendresmenu/) populates the Apple menu with this Mac's Apple Menu Items. The earlier build inserted only three application menus and omitted the Apple menu. The OS 9 desktop still draws the actual list of running apps. An MCP menu query may return blank labels for dynamically drawn Apple Menu Items. To verify them, open the Apple menu locally, launch Calculator and quit it. With SimpleText also open, switch between Finder, PinkMCP and SimpleText using the menu at the right edge.
 
-* The log opens on the first start. **Hide Log**, its close box and Command-W hide it while requests continue. Choose **Show Log** or Window → Request Log (Command-2). Command-1 selects Server Status.
-* Each row shows the Mac's local 24-hour time, the IPv4 peer reported by Open Transport, the MCP method or exact tool name, and the result. Proxies and QEMU forwarding can change the peer the Mac sees. The address does not come from an HTTP header. Widening the window reveals the request body length in bytes. A dash means the length isn't available or there's no body.
-* **Running** changes in place to **OK**, **Error** (tool failure), **Invalid** (bad request), **Denied** (access refused) or **Failed** (transport failure). A connection that fails before a method is known can only show a generic label such as TLS handshake. The client can send multiple requests on one connection. Idle socket closure creates no row.
-* Use the scroll bar, arrow keys, Page Up, Page Down and Home to review earlier rows. End resumes following new requests. **Clear Log** or Command-K clears completed entries. A running request and the session totals remain. The images above come from isolated tests with synthetic data.
-* The [summary ring](../native/pink/activity.c) holds 128 rows in 1,536 bytes plus counters and a 128-byte preview index. It uses built-in names and redraws visible rows up to five times a second. Totals span starts and stops until Quit. There is no log file.
+![Client IP, method or tool, result and log controls](pink-lan-log.png)
+
+* The log opens on the first start. **Hide Log**, the close box and Command-W hide it while logging continues. Use **Show Log** or Window → Request Log (Command-2). Command-1 selects Server Status.
+* Each row shows local time, the peer IPv4 address from Open Transport, the MCP method or exact tool name, and the outcome. A proxy or QEMU forwarding may affect the peer address. Widen the window to see request size in bytes. A dash indicates no length was available.
+* **Running** becomes **OK**, **Error** (tool failure), **Invalid**, **Denied** or **Failed** (transport failure). If the method is unknown, the row may say TLS handshake or HTTP request. A connection can carry multiple requests. Closing an idle socket adds no row.
+* Scroll or use the arrow keys, Page Up, Page Down and Home. End resumes following new requests. **Clear Log** or Command-K asks before clearing all completed entries and saved bodies. A running request and the current counters remain. Quit keeps completed entries.
 
 ![A synthetic screenshot request in Request Detail](pink-lan-detail.png)
 
-**Capture Bodies** starts unchecked each launch. Check it to retain the next eligible requests in memory. Double-click a row, or select it and choose **View Request** or Return. Drag to select, use Command-A for all text and Command-C or **Copy** to copy the selection or the whole preview. The scrollbar, arrow keys, Page Up, Page Down, Home and End navigate longer previews. Close with Command-W or Escape.
+**Capture Bodies** starts unchecked each launch. Confirm the warning to save the complete incoming JSON-RPC body of subsequent accepted requests, up to the existing 49,152-byte protocol limit. Operational tool errors can have bodies. Rejected authentication, invalid requests and failed exchanges only retain summaries. The log never records HTTP headers, responses or the server’s key material. The raw body can contain **unredacted text, paths, uploads, clipboard data and secrets submitted as arguments**. Data stays unencrypted on local disk until you clear the log. Turning capture off releases its buffer and preserves previous entries. A Clear Log does not wipe the Clipboard, backups or unallocated disk space.
 
-Only eight previews are retained, each in a 1,024-byte slot including its terminator. The optional buffer uses about 8 KiB plus the open TextEdit view. The inspector formats a JSON-RPC preview from parsed values. It keeps known method and tool names, numeric IDs, coordinates, bounds, numeric limits and flags. It masks free-form strings, paths, typed text, clipboard text, base64, string IDs, metadata, unknown fields and their values. Headers, tokens and responses are never copied into previews. Requests rejected at the access gate have no body. Large requests and clipped previews are marked **Truncated**. Redacted or clipped previews are for inspection and may be incomplete.
+Double-click an entry, or select it and choose **View Request** or Return. Scroll within a page using the scroll bar, arrow keys, Page Up, Page Down, Home and End. **Previous** and **Next** or the left and right arrow keys change pages. The Mac Roman view substitutes `?` for unsupported characters. Drag to select or press Command-A to select that page. Command-C copies the selection, or the full request with nothing selected. **Copy All** copies the original bytes of the entire request to the classic TEXT scrap, including original UTF-8 and line endings. The destination application may have its own encoding and length limits. Close with Command-W or Escape.
 
-An older summary can remain after its preview expires. An open preview clears on eviction. Turning off capture wipes and frees the buffer. **Clear Log** erases the saved previews and completed summaries. Quit clears both histories. Anything explicitly copied to the Clipboard is independent of these histories.
+**Storage and performance.** The [journal](../native/pink/journal.c) uses invisible `MCP TLS Log Index` and `MCP TLS Bodies N` files in the active local Preferences folder. The [storage adapter](../native/pink/journal_mac.c) checks for a local volume, file type, creator, alias flag and file header. The MCP file tools reserve those names. Anyone who can control the desktop may still see the log. Protect the computer and the volume accordingly.
+
+The [index cache](../native/pink/activity.c) holds 64 rows (1,792 bytes) and one in-progress record. Capture allocates one 48 KiB staging buffer. Request Detail displays one 2 KiB page at a time. Copy All temporarily allocates up to one full request. No background log scan is needed at launch. Each index entry costs 28 disk bytes plus the original body length when captured. Body files roll over before the classic signed 32-bit file offset limit. The same limit permits about 76 million index entries. There is no automatic eviction.
+
+Monitor free space. **Log error** in Server Status indicates a recording or retrieval failure. For example, `-34` means the log is full or the disk ran out of space. The server continues to respond and a failed append can leave a gap. Free space or clear the log, then check the next entry. A log error stays visible until Clear Log succeeds or the app reopens the files successfully. If corruption or a file conflict prevents opening the journal, quit and check the volume before moving those files aside. Keep any saved copy private.
 
 ## Client trust
 
@@ -156,7 +163,7 @@ cc -Wall -Wextra -Werror -I/opt/homebrew/opt/openssl/include -L/opt/homebrew/opt
 tools/pink-qemu.sh move
 ```
 
-The launcher runs two cold boots on a disposable overlay with restricted slirp, IPv6 off, a private QMP socket, no host shares and only `127.0.0.1:19862` forwarded. The guest first uses `10.0.2.15`. In a second shell, check the QMP status and let Finder finish booting. Acknowledge the cloned image’s disk check if shown. Keep the default guest window positions. All setup input below is synthetic.
+The launcher runs two cold boots on a disposable overlay with restricted slirp, IPv6 off, a private QMP socket, no host shares and only `127.0.0.1:19862` forwarded. The guest first uses `10.0.2.15`. For a single boot without the startup or address-change test, run `tools/pink-qemu.sh 2` instead. In a second shell, check the QMP status and let Finder finish booting. Acknowledge the cloned image’s disk check if shown. Keep the default guest window positions. All setup input below is synthetic.
 
 ```sh
 set -eu
@@ -172,10 +179,10 @@ check_pink_mode() {
 }
 pink_guest status close-windows select-cd open select-pink open
 node tools/pink-boundary.mjs closed
-pink_guest preferences toggle-https toggle-bearer toggle-startup cancel-preferences toggle-server
+pink_guest preferences toggle-https toggle-bearer toggle-startup cancel-preferences toggle-server return
 PINK_LAB_MODE=http node tools/pink-log-test.mjs
 check_pink_mode http
-pink_guest status-window preferences stop-server toggle-bearer set-token toggle-server
+pink_guest status-window preferences stop-server toggle-bearer set-token toggle-server return
 PINK_LAB_MODE=http-bearer node tools/pink-log-test.mjs
 check_pink_mode http-bearer
 pink_guest status-window preferences stop-server toggle-https export-certificate setup-keys
@@ -185,23 +192,23 @@ pink_guest close-preferences preferences export-certificate screen
 Read the two public fingerprint lines from the guest. Set `FP` to the 64 lowercase hex digits. The test driver generates fresh setup input and types it privately. It uses an owner-only `fixture.key` for the synthetic bearer. The same fixture in two modes is only for this disposable regression. `check-ca` requires an initially untrusted chain and matches its public root against the local display. It never sends a tool request before verification.
 
 ```sh
-pink_guest close-preferences toggle-server
+pink_guest close-preferences toggle-server return
 run="$PWD/scratch/pink/$(cat scratch/pink/live)"
 scratch/pink/check-ca "$FP" > "$run/ca.crt"
 export NODE_EXTRA_CA_CERTS="$run/ca.crt"
 check_pink_mode https-bearer
-pink_guest status-window preferences stop-server toggle-bearer close-preferences toggle-server
+pink_guest status-window preferences stop-server toggle-bearer close-preferences toggle-server return
 check_pink_mode https
-pink_guest status-window preferences stop-server toggle-bearer close-preferences toggle-server
+pink_guest status-window preferences stop-server toggle-bearer close-preferences toggle-server return
 export PINK_LAB_MODE=https-bearer
 ```
 
-For the startup test, copy the **MCP TLS** guest CD to the guest hard disk using Finder. Quit the CD app. Open the hard disk copy, enable **Launch at startup**, press OK and choose **Start Server**. Check the alias in Startup Items. Quit, confirm `node tools/pink-boundary.mjs closed`, and shut down the guest normally. On the second boot, wait for PinkMCP to open with the server stopped at `10.0.3.15`. Use the same second shell for the final commands.
+For a single boot, choose Quit, verify the closed endpoint and shut down the guest. For the startup test, copy the **MCP TLS** guest CD to the guest hard disk using Finder. Quit the CD app. Open the hard disk copy, enable **Launch at startup**, press OK and choose **Start Server**. Check the alias in Startup Items. Quit, confirm `node tools/pink-boundary.mjs closed`, and shut down the guest normally. On the second boot, wait for PinkMCP to open with the server stopped at `10.0.3.15`. Use the same second shell for the final commands.
 
 ```sh
 pink_guest status
 node tools/pink-boundary.mjs closed
-pink_guest preferences toggle-startup close-preferences toggle-server
+pink_guest preferences toggle-startup close-preferences toggle-server return
 check_pink_mode https-bearer 10.0.3.15
 pink_guest quit-app
 node tools/pink-boundary.mjs closed
@@ -210,9 +217,25 @@ pink_guest power-key return
 
 Confirm shutdown in Finder if necessary. The launcher cleans the temporary overlay, fixture and CA on normal exit. The stock SDK uses [process-scoped CA trust](https://nodejs.org/api/cli.html#node_extra_ca_certsfile) and a loopback-only resolver. The full workflow uses the same official SDK with the [one-shot client](../tools/pink-client.mjs) to handle Mac OS foreground app switches. No client process remains running.
 
-## Verification on Vega
+## Verification on Vega for 0.4.0
 
-Mac OS 9.2.1, QEMU mac99, 96 MB, PowerPC MacBinary SHA-256 `b1bdfd751c5120d1a3e315b79bdb0a8346813173b683fb4a0570dac9804bd8cf`. The four images above were captured directly from the disposable guest with synthetic requests.
+The 666,752-byte `PinkMCP.bin` has SHA-256 `ece7cc016ae38d5327df147486bb86fe423fe84cfad08aab02ef4acda3539f8f`. The local packaging check verified 664,714 bytes of PowerPC data, 1,725 bytes of resources and Finder type/creator `APPL/McPk`. Tests used Mac OS 9.2.1 in a disposable QEMU mac99 guest with 96 MiB RAM, no host shares, restricted networking and a single loopback forward. The screenshots on this page come from that guest.
+
+| Check | Observed result |
+| --- | --- |
+| Names | All 38 descriptors matched `91a37f1` after changing only their names. The old names all returned invalid parameters. Protocol ping returned an empty object and tool ping returned `pong`. |
+| Clients | The stock MCP TypeScript SDK listed 38 tools and pinged in each mode. The SDK workflow exercised all 38 in HTTP and HTTPS, both with and without bearer authentication. It launched SimpleText, saved and verified synthetic data, inspected windows, sent input, verified a PNG, exercised file operations and compared both forks of a MacBinary transfer. |
+| Desktop discovery | Codex CLI 0.166.0 found all 38 short names over HTTP with and without a token using a temporary home, an isolated app-server and only loopback access. No prompts or persistent client settings were used. |
+| Boundaries | Start confirmation cancellation, Stop, Quit and a partial request during Stop produced no MCP reply. Each mode refused the opposite protocol. Negative checks covered Host, Origin, forwarding, duplicate headers, missing and wrong tokens, throttling and connection reuse. Both HTTPS modes rejected an untrusted root and wrong server name. The exported public certificate matched the fingerprint and TLS root. |
+| Menu bar and status | The prior application menu bar in the guest lacked both ends. The new build displayed the Apple menu, File, Edit, Window, Help and the system Application menu. Opening Calculator from the Apple menu worked. The Application menu switched from PinkMCP to Finder, back to PinkMCP and to SimpleText. Quitting SimpleText returned to PinkMCP. Verified red stopped and green running lights, Copy URL, two full start/stop button cycles and log visibility. |
+| Guest log | A captured body remained available after 145 more requests, turning capture off, quitting, reopening and canceling Clear Log. Copy All matched a 22,025-byte JSON upload and the guest file matched its 16 KiB of data. All 24 pages of a 49,152-byte request matched byte for byte. Confirmed Clear Log and relaunched. A rejected bearer request and a capture-off request both lacked bodies. Reported free heap was unchanged across 144 pings per mode. |
+| Host tests | AddressSanitizer and UndefinedBehaviorSanitizer checks covered 10,000 rows, all tool names, exact accepted bytes, bounds, segment rollover, clear, restart, blocked internal filenames, invalid and denied bodies, and injected partial body and index writes on a full disk. The portable codec suite also passed. |
+
+Disk-full failures were simulated on the host. This build has not been run on the physical Mac, in Claude or ChatGPT, or on Mac OS 8. Startup alias and address-change boot tests below are from the previous build.
+
+## Previous verification on Vega (0.3.0 at 91a37f1)
+
+Mac OS 9.2.1, QEMU mac99, 96 MB, PowerPC MacBinary SHA-256 `b1bdfd751c5120d1a3e315b79bdb0a8346813173b683fb4a0570dac9804bd8cf`. The following results describe the previous version. Its RAM-only preview behavior has since changed.
 
 | Check | Observed result |
 | --- | --- |
