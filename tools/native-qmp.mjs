@@ -72,6 +72,7 @@ try {
         break;
       case 'quit-during-read': await quitWhileReading(); break;
       case 'quit-app': await key('meta_l','q'); await pause(900); break;
+      case 'power-key': await key('power'); break;
       case 'quit-vm': await rpc('quit'); break;
       default: throw new Error('Unknown lab action '+action);
     }

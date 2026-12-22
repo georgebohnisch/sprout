@@ -24,6 +24,13 @@ typedef struct {
     uint32_t queue;
 } OTBinding;
 typedef struct {
+    uint32_t length, level, name, status, value;
+} OTOption;
+typedef struct {
+    OTBuffer options;
+    uint32_t flags;
+} OTOptions;
+typedef struct {
     uint32_t reserved[2], *words[3], pad[3];
     uint8_t application, tail[7];
 } Client;
@@ -33,6 +40,7 @@ extern void *OTCreateConfiguration(const char *);
 extern Endpoint OTOpenEndpointPriv(void *, uint32_t, void *, int32_t *, Client *);
 extern int32_t OTCloseProviderPriv(Endpoint, Client *);
 extern int32_t OTSetNonBlocking(Endpoint);
+extern int32_t OTOptionManagement(Endpoint, OTOptions *, OTOptions *);
 extern int32_t OTBind(Endpoint, OTBinding *, OTBinding *);
 extern int32_t OTLook(Endpoint);
 extern int32_t OTListen(Endpoint, OTCall *);
@@ -81,6 +89,22 @@ void stop_listener(void) {
     initialized = false;
 }
 
+/* Apple's NW28. A recently closed connection can otherwise keep the port
+   unavailable on relaunch. We still require the exact interface and port. */
+static int32_t enable_rebind(Endpoint ep) {
+    enum { InetIP = 0, ReuseAddress = 4, Negotiate = 4, Success = 32 };
+    OTOption opt = {sizeof opt, InetIP, ReuseAddress, 0, 1}, reply = {0};
+    OTOptions req = {{sizeof opt, sizeof opt, &opt}, Negotiate};
+    OTOptions ret = {{sizeof reply, 0, &reply}, 0};
+    int32_t err = OTOptionManagement(ep, &req, &ret);
+    if (err)
+        return err;
+    if (ret.flags != Success || ret.options.len < sizeof reply || reply.status != Success ||
+        reply.level != InetIP || reply.name != ReuseAddress || reply.value != 1)
+        return -4;
+    return 0;
+}
+
 int start_listener(void) {
     for (int i = 0; i < 3; ++i)
         client.words[i] = words + i;
@@ -95,6 +119,9 @@ int start_listener(void) {
     Interface iface = {0};
     if (OTInetGetInterfaceInfo(&iface, -1) || iface.address != GuestIP)
         return -2;
+    err = enable_rebind(listener);
+    if (err)
+        return err;
     Inet local = {2, LabPort, GuestIP, {0}}, bound = {0};
     OTBinding req = {{sizeof local, sizeof local, &local}, 1};
     OTBinding ret = {{sizeof bound, 0, &bound}, 0};
