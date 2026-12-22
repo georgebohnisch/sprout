@@ -3,6 +3,9 @@
 #include "pink.h"
 #include <monocypher.h>
 #include <stdio.h>
+#include <mbedtls/pem.h>
+#include <mbedtls/x509_crt.h>
+#include <mbedtls/oid.h>
 #include <Multiverse.h>
 #include <mbedtls/platform.h>
 #include <mbedtls/platform_util.h>
@@ -12,20 +15,21 @@
 
 static mbedtls_pk_context key;
 static mbedtls_x509_crt server, issuer;
-static uint8_t seed[SeedBytes], pin[1024], envelope[MaxEnvelope];
+static uint8_t seed[CodeBytes];
 uint8_t unlock_code[CodeBytes];
-unsigned slots_left;
+Options options;
+char fingerprint[65];
 static bool cleared;
 typedef struct {
     int32_t latitude, longitude;
     uint32_t gmt;
 } Location;
 extern pascal void ReadLocation(Location *);
-static size_t remaining, pin_size;
+static size_t remaining;
 static uint32_t epoch, base_ticks;
 
-/* Supply independent bytes from the host CSPRNG to PSA's DRBG. There is
-   deliberately no fallback to a clock, pseudo-random Toolbox call or file. */
+/* Seed PSA's HMAC DRBG only from an operator-provisioned 256-byte CSPRNG
+   value or its persisted successor. Never assign entropy credit to ticks. */
 int mbedtls_platform_get_entropy(psa_driver_get_entropy_flags_t flags, size_t *bits, unsigned char *out,
                                  size_t n) {
     *bits = 0;
@@ -65,167 +69,314 @@ struct tm *mbedtls_platform_gmtime_r(const mbedtls_time_t *t, struct tm *out) {
     return out;
 }
 
-static size_t read_envelope(void) {
-    ProcessSerialNumber psn;
-    ProcessInfoRec info = {0};
-    FSSpec app;
-    Str255 name;
-    info.processInfoLength = sizeof(info);
-    info.processName = name;
-    info.processAppSpec = &app;
-    int err = GetCurrentProcess(&psn);
-    if (!err)
-        err = GetProcessInformation(&psn, &info);
-    if (err)
-        return 0;
-    /* The startup disk is local. For other disks, check the file server
-       address. Never import an identity directly from a share. */
-    int16_t startup;
-    int32_t systemDir;
-    const int16_t systemDisk = -32768; /* kOnSystemDisk */
-    if (FindFolder(systemDisk, kSystemFolderType, false, &startup, &systemDir) ||
-        startup != app.vRefNum) {
-        HParamBlockRec pb = {0};
-        GetVolParmsInfoBuffer volume = {0};
-        pb.ioParam.ioVRefNum = app.vRefNum;
-        pb.ioParam.ioBuffer = (Ptr)&volume;
-        pb.ioParam.ioReqCount = sizeof volume;
-        err = PBHGetVolParmsSync(&pb);
-        if (err)
-            return 0;
-        if (pb.ioParam.ioActCount < 14)
-            return 0;
-        if (volume.vMServerAdr)
-            return 0;
-    }
+typedef struct {
+    uint32_t version;
+    uint16_t rootLen, certLen, keyLen;
+    uint8_t reserved[2];
+    char token[32];
+    uint8_t next[CodeBytes], root[768], cert[768], secret[256], checksum[32];
+} Profile;
+static Profile profile, scratchProfile;
+static int16_t volume;
+static int32_t folder;
+static FSSpec file;
+static bool existing;
+static const uint8_t filename[] = "\016MCP TLS Server";
+static const char hex[] = "0123456789abcdef";
 
-    FSSpec spec;
+static void encode(const uint8_t *p, int n, char *s) {
+    while (n--) {
+        *s++ = hex[*p >> 4];
+        *s++ = hex[*p++ & 15];
+    }
+    *s = 0;
+}
+static int load_bytes(FSSpec *path, Profile *out) {
+    FInfo info;
+    if (FSpGetFInfo(path, &info) || info.fdType != 'PMcf' || info.fdCreator != 'McPk' ||
+        (info.fdFlags & 0x8000))
+        return NoState;
     int16_t fd;
-    if (FSMakeFSSpec(app.vRefNum, app.parID, (Byte *)"\014MCP Identity", &spec) ||
-        FSpOpenDF(&spec, fsRdPerm, &fd))
-        return 0;
-    int32_t len = 0, n = 0;
-    if (!GetEOF(fd, &len) && len > 0 && (size_t)len <= sizeof envelope) {
-        n = len;
-        if (FSRead(fd, &n, envelope) || n != len)
-            n = 0;
+    if (FSpOpenDF(path, fsRdPerm, &fd))
+        return NoState;
+    int32_t n = 0;
+    bool ok = !GetEOF(fd, &n) && n == sizeof *out && !FSRead(fd, &n, out) && n == sizeof *out;
+    if (FSClose(fd) || !ok)
+        return NoState;
+    uint8_t digest[32];
+    crypto_blake2b(digest, 32, (uint8_t *)out, offsetof(Profile, checksum));
+    if (crypto_verify32(digest, out->checksum) || out->version != 'PM02' || !out->keyLen ||
+        out->keyLen > sizeof out->secret || !out->rootLen || out->rootLen > sizeof out->root ||
+        !out->certLen || out->certLen > sizeof out->cert || out->reserved[0] || out->reserved[1] ||
+        memchr(out->token, 0, 32))
+        return NoState;
+    return 0;
+}
+int profile_exists(void) {
+    if (FindFolder(-32768, kPreferencesFolderType, true, &volume, &folder))
+        return NoState;
+    int e = FSMakeFSSpec(volume, folder, filename, &file);
+    existing = !e;
+    return e == fnfErr ? 0 : e ? NoState : 1;
+}
+static int write_bytes(FSSpec *dest, void *bytes, int32_t length) {
+    int16_t fd;
+    if (FSpOpenDF(dest, fsWrPerm, &fd))
+        return NoState;
+    int32_t n = length;
+    bool ok = !FSWrite(fd, &n, bytes) && n == length && !SetEOF(fd, n);
+    return FSClose(fd) || !ok || FlushVol(NULL, dest->vRefNum) ? NoState : 0;
+}
+static int persist(void) {
+    crypto_blake2b(profile.checksum, 32, (uint8_t *)&profile, offsetof(Profile, checksum));
+    FSSpec temp = file;
+    int err = dupFNErr;
+    for (int i = 0; err == dupFNErr && i < 8; i++) {
+        char name[32];
+        temp.name[0] =
+            snprintf(name, sizeof name, "MCP TLS New %08lx-%d", (unsigned long)TickCount(), i);
+        memcpy(temp.name + 1, name, temp.name[0]);
+        err = FSpCreate(&temp, 'McPk', 'PMcf', 0);
     }
-    return FSClose(fd) ? 0 : (size_t)n;
+    if (err)
+        return NoState;
+    err = write_bytes(&temp, &profile, sizeof profile);
+    if (!err &&
+        (load_bytes(&temp, &scratchProfile) || memcmp(&profile, &scratchProfile, sizeof profile)))
+        err = NoState;
+    if (!err && existing) {
+        if (load_bytes(&file, &scratchProfile))
+            err = NoState;
+        else
+            err = FSpExchangeFiles(&file, &temp);
+    } else if (!err)
+        err = FSpRename(&temp, filename);
+    if (existing || err)
+        FSpDelete(&temp);
+    if (!err && (FlushVol(NULL, volume) || load_bytes(&file, &scratchProfile) ||
+                 memcmp(&profile, &scratchProfile, sizeof profile)))
+        err = NoState;
+    crypto_wipe(&scratchProfile, sizeof scratchProfile);
+    existing = true;
+    return err;
+}
+int save_options(const Options *next) {
+    if (!cleared || !existing || !next || strlen(next->token) != TokenChars)
+        return NoState;
+    memcpy(profile.token, next->token, 32);
+    int e = persist();
+    if (e) {
+        cleared = false;
+        return e;
+    }
+    options = *next;
+    return 0;
+}
+int generate_token(char *token) {
+    uint8_t raw[16];
+    int err = psa_generate_random(raw, sizeof raw);
+    if (!err)
+        encode(raw, sizeof raw, token);
+    crypto_wipe(raw, sizeof raw);
+    return err;
+}
+int export_ca(void) {
+    int16_t disk;
+    int32_t desktop;
+    FSSpec dest;
+    if (!cleared || FindFolder(-32768, kDesktopFolderType, true, &disk, &desktop))
+        return NoState;
+    int e = FSMakeFSSpec(disk, desktop, (Byte *)"\013PinkMCP.pem", &dest);
+    if (e != fnfErr)
+        return e ? e : dupFNErr;
+    unsigned char pem[1300];
+    size_t n = 0;
+    e = mbedtls_pem_write_buffer("-----BEGIN CERTIFICATE-----\n", "-----END CERTIFICATE-----\n",
+                                 profile.root, profile.rootLen, pem, sizeof pem, &n);
+    if (e || !n)
+        return NoState;
+    e = FSpCreate(&dest, 'McPk', 'TEXT', 0);
+    if (!e)
+        e = write_bytes(&dest, pem, n - 1);
+    return e;
 }
 
-/* The receipt is a bounded, append-only sequence. A partial/invalid record is
-   fatal. Close, flush and re-open before handing any bytes to the DRBG. */
-static bool read_tail(int16_t fd, const Enrollment *e, int32_t n) {
-    uint8_t tag[ReceiptBytes], bytes[ReceiptBytes];
-    receipt(e, n / ReceiptBytes, tag);
-    int32_t count = ReceiptBytes;
-    return n >= ReceiptBytes && !(n % ReceiptBytes) && n <= Slots * ReceiptBytes &&
-           !SetFPos(fd, fsFromStart, n - ReceiptBytes) && !FSRead(fd, &count, bytes) &&
-           count == ReceiptBytes && !crypto_verify16(tag, bytes);
+static int new_key(mbedtls_pk_context *ctx) {
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    mbedtls_svc_key_id_t id = 0;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_EXPORT);
+    int err = psa_generate_key(&attr, &id);
+    psa_reset_key_attributes(&attr);
+    if (!err) {
+        err = mbedtls_pk_copy_from_psa(id, ctx);
+        psa_destroy_key(id);
+    }
+    return err;
 }
-static int reserve(const Enrollment *e) {
-    int16_t v, fd;
-    int32_t dir;
-    if (FindFolder(-32768, kPreferencesFolderType, true, &v, &dir))
-        return NoState;
-    FSSpec spec;
-    Str31 name;
-    name[0] = 24;
-    memcpy(name + 1, "MCP TLS ", 8);
-    for (unsigned i = 0; i < 8; i++)
-        snprintf((char *)name + 9 + 2 * i, 3, "%02x", e->id[i]);
-    OSErr err = FSMakeFSSpec(v, dir, name, &spec);
-    bool first = err == fnfErr;
-    if (first)
-        err = FSpCreate(&spec, 'McPk', 'pref', 0);
-    if (err || FSpOpenDF(&spec, fsRdWrPerm, &fd))
-        return NoState;
-    int32_t n = 0, count = ReceiptBytes;
-    int status = NoState;
-    if (!GetEOF(fd, &n) && (first ? n == 0 : read_tail(fd, e, n))) {
-        if (n == Slots * ReceiptBytes)
-            status = Exhausted;
+static void date_string(uint32_t t, char *s) {
+    DateTimeRec d;
+    SecondsToDate(t + 2082844800u, &d);
+    snprintf(s, 16, "%04u%02u%02u000000", (unsigned)d.year, (unsigned)d.month, (unsigned)d.day);
+}
+static int certificate(mbedtls_pk_context *root, bool ca, uint8_t *out, uint16_t *len) {
+    mbedtls_x509write_cert w;
+    mbedtls_x509write_crt_init(&w);
+    mbedtls_x509write_crt_set_md_alg(&w, MBEDTLS_MD_SHA256);
+    mbedtls_x509write_crt_set_issuer_key(&w, root);
+    mbedtls_x509write_crt_set_subject_key(&w, ca ? root : &key);
+    uint8_t serial[16];
+    int e = psa_generate_random(serial, sizeof serial);
+    if (!e) {
+        serial[0] = (serial[0] & 0x3f) | 0x40;
+        e = mbedtls_x509write_crt_set_serial_raw(&w, serial, sizeof serial);
+    }
+    const char *issuerName = "CN=PinkMCP Local CA";
+    char from[16], until[16];
+    date_string(epoch - 86400, from);
+    date_string(epoch + 365u * 86400, until);
+    if (!e)
+        e = mbedtls_x509write_crt_set_issuer_name(&w, issuerName);
+    if (!e)
+        e = mbedtls_x509write_crt_set_subject_name(&w, ca ? issuerName : "CN=" PINK_NAME);
+    if (!e)
+        e = mbedtls_x509write_crt_set_validity(&w, from, until);
+    if (!e)
+        e = mbedtls_x509write_crt_set_basic_constraints(&w, ca, ca ? 0 : -1);
+    if (!e)
+        e = mbedtls_x509write_crt_set_key_usage(&w, ca ? MBEDTLS_X509_KU_KEY_CERT_SIGN
+                                                       : MBEDTLS_X509_KU_DIGITAL_SIGNATURE);
+    if (!e && !ca) {
+        /* DER GeneralNames containing one dNSName. The address can change. */
+        static const uint8_t san[] = {0x30, 2 + sizeof(PINK_NAME) - 1, 0x82, sizeof(PINK_NAME) - 1};
+        uint8_t dns[sizeof san + sizeof(PINK_NAME) - 1];
+        memcpy(dns, san, sizeof san);
+        memcpy(dns + sizeof san, PINK_NAME, sizeof(PINK_NAME) - 1);
+        e = mbedtls_x509write_crt_set_extension(&w, MBEDTLS_OID_SUBJECT_ALT_NAME,
+                                                MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_ALT_NAME), 0, dns,
+                                                sizeof dns);
+    }
+    if (!e) {
+        int n = mbedtls_x509write_crt_der(&w, out, 768);
+        if (n <= 0)
+            e = n ? n : BadChain;
         else {
-            uint8_t tag[ReceiptBytes];
-            receipt(e, n / ReceiptBytes + 1, tag);
-            if (!SetFPos(fd, fsFromStart, n) && !FSWrite(fd, &count, tag) && count == ReceiptBytes)
-                status = 0;
+            memmove(out, out + 768 - n, n);
+            *len = n;
         }
     }
-    if (FSClose(fd))
-        return NoState;
-    if (status)
-        return status;
-    if (FlushVol(NULL, v) || FSpOpenDF(&spec, fsRdPerm, &fd))
-        return NoState;
-    int32_t actual = 0;
-    bool committed = !GetEOF(fd, &actual) && actual == n + ReceiptBytes && read_tail(fd, e, actual);
-    if (FSClose(fd) || !committed)
-        return NoState;
-    unsigned slot = n / ReceiptBytes;
-    slots_left = Slots - slot - 1;
-    launch_seed(e, slot, epoch, TickCount(), seed);
-    remaining = sizeof seed;
-    return 0;
+    mbedtls_x509write_crt_free(&w);
+    return e;
 }
-bool pinned_client(const mbedtls_x509_crt *cert) {
-    /* Public certificate bytes. The TLS stack already verified proof of
-       possession, validity, usage and trust chain. Reject other CA leaves. */
-    return cert && pin_size && cert->raw.len == pin_size && !memcmp(cert->raw.p, pin, pin_size);
+static int issue(void) {
+    mbedtls_pk_context ca;
+    mbedtls_pk_init(&ca);
+    profile.version = 'PM02';
+    int e = new_key(&ca);
+    if (!e)
+        e = new_key(&key);
+    if (!e)
+        e = certificate(&ca, true, profile.root, &profile.rootLen);
+    if (!e)
+        e = certificate(&ca, false, profile.cert, &profile.certLen);
+    mbedtls_pk_free(&ca);
+    if (!e) {
+        int n = mbedtls_pk_write_key_der(&key, profile.secret, sizeof profile.secret);
+        if (n <= 0)
+            return n ? n : BadChain;
+        profile.keyLen = n;
+        memmove(profile.secret, profile.secret + sizeof profile.secret - n, n);
+        crypto_wipe(profile.secret + n, sizeof profile.secret - n);
+        e = generate_token(options.token);
+        if (!e)
+            memcpy(profile.token, options.token, 32);
+    }
+    return e;
 }
 
-bool keys_absent(void) {
-    /* No plaintext provisioning medium exists in this profile. */
-    return cleared;
-}
-static int activate(const Enrollment *e) {
-    uint32_t local = 0;
-    Location loc = {0};
-    ReadLocation(&loc);
-    /* The low signed 24 bits are seconds east of Greenwich, including DST. */
-    int32_t offset = (int32_t)(loc.gmt << 8) >> 8;
-    if (ReadDateTime(&local) || offset < -14 * 3600 || offset > 14 * 3600)
-        return BadClock;
-    int64_t unix_now = (int64_t)local - 2082844800LL - offset;
-    if (unix_now < 1700000000LL || unix_now > 2147300000LL)
-        return BadClock;
-    epoch = (uint32_t)unix_now;
-    base_ticks = TickCount();
-    mbedtls_platform_set_time(utc_now);
-    int err = reserve(e);
-    if (err)
-        return err;
-    if ((err = psa_crypto_init()) ||
-        (err = mbedtls_x509_crt_parse_der(&issuer, e->der[0], e->len[0])) ||
-        (err = mbedtls_x509_crt_parse_der(&server, e->der[1], e->len[1])) ||
-        (err = mbedtls_pk_parse_key(&key, e->der[3], e->len[3], NULL, 0)) ||
-        (err = mbedtls_pk_check_pair(&server.pk, &key)))
-        return err;
-    uint32_t flags = 0;
-    if (mbedtls_x509_crt_verify(&server, &issuer, NULL, PINK_NAME, &flags, NULL, NULL) || flags)
-        return BadChain;
-    pin_size = e->len[2];
-    memcpy(pin, e->der[2], pin_size);
-    return 0;
-}
 int load_identity(void) {
     cleared = false;
     mbedtls_pk_init(&key);
     mbedtls_x509_crt_init(&issuer);
     mbedtls_x509_crt_init(&server);
-    Enrollment e;
-    size_t n = read_envelope();
-    bool valid = open_enrollment(&e, envelope, n, unlock_code);
+    uint32_t local = 0;
+    Location loc = {0};
+    ReadLocation(&loc);
+    int32_t offset = (int32_t)(loc.gmt << 8) >> 8;
+    if (ReadDateTime(&local) || offset < -14 * 3600 || offset > 14 * 3600)
+        return BadClock;
+    int64_t now = (int64_t)local - 2082844800LL - offset;
+    if (now < 1700000000LL || now > 2115000000LL)
+        return BadClock;
+    epoch = now;
+    base_ticks = TickCount();
+    mbedtls_platform_set_time(utc_now);
+    int state = profile_exists();
+    if (state < 0)
+        return state;
+    if (existing) {
+        if (load_bytes(&file, &profile))
+            return NoState;
+    } else {
+        /* The installer must supply unique random bytes. Reject obvious
+           placeholders. A format check is not a test for entropy. */
+        unsigned distinct = 0;
+        for (unsigned i = 0; i < CodeBytes; i++) {
+            unsigned j = 0;
+            while (j < i && unlock_code[j] != unlock_code[i])
+                j++;
+            distinct += j == i;
+        }
+        if (distinct < 100)
+            return BadCode;
+    }
+    /* Exactly two 128-byte entropy polls. No expansion, clock-based data
+       or fallback. Persist the DRBG's independent successor before use. */
+    memcpy(seed, existing ? profile.next : unlock_code, sizeof seed);
     crypto_wipe(unlock_code, sizeof unlock_code);
-    int err = valid ? activate(&e) : n ? BadCode : NoFile;
-    crypto_wipe(envelope, sizeof envelope);
-    crypto_wipe(&e, sizeof e);
-    cleared = !err;
-    return err;
+    remaining = sizeof seed;
+    int e = psa_crypto_init();
+    if (!e)
+        e = psa_generate_random(profile.next, sizeof profile.next);
+    if (!e)
+        e = existing ? mbedtls_pk_parse_key(&key, profile.secret, profile.keyLen, NULL, 0) : issue();
+    if (!e)
+        e = mbedtls_x509_crt_parse_der(&issuer, profile.root, profile.rootLen);
+    if (!e)
+        e = mbedtls_x509_crt_parse_der(&server, profile.cert, profile.certLen);
+    if (!e)
+        e = mbedtls_pk_check_pair(&server.pk, &key);
+    if (e)
+        return e;
+    uint32_t flags = 0;
+    if (mbedtls_x509_crt_verify(&server, &issuer, NULL, PINK_NAME, &flags, NULL, NULL) || flags)
+        return BadChain;
+    uint8_t digest[32];
+    size_t bytes;
+    if (psa_hash_compute(PSA_ALG_SHA_256, profile.root, profile.rootLen, digest, sizeof digest,
+                         &bytes) ||
+        bytes != 32)
+        return BadChain;
+    encode(digest, 32, fingerprint);
+    if (mbedtls_x509_crt_parse_der(&server, profile.root, profile.rootLen))
+        return BadChain;
+    if (persist())
+        return NoState;
+    memcpy(options.token, profile.token, 32);
+    options.token[32] = 0;
+    cleared = true;
+    return 0;
 }
-int configure_identity(mbedtls_ssl_config *config) {
-    mbedtls_ssl_conf_ca_chain(config, &issuer, NULL);
-    return mbedtls_ssl_conf_own_cert(config, &server, &key);
+bool has_certificate(void) {
+    return cleared && profile.keyLen > 0;
+}
+bool keys_absent(void) {
+    return cleared;
+}
+int configure_identity(mbedtls_ssl_config *cfg) {
+    return mbedtls_ssl_conf_own_cert(cfg, &server, &key);
 }
 void free_identity(void) {
     mbedtls_pk_free(&key);
@@ -233,9 +384,9 @@ void free_identity(void) {
     mbedtls_x509_crt_free(&issuer);
     mbedtls_psa_crypto_free();
     cleared = false;
-    mbedtls_platform_zeroize(pin, sizeof pin);
-    mbedtls_platform_zeroize(seed, sizeof seed);
-    remaining = pin_size = 0;
-    epoch = 0;
-    base_ticks = 0;
+    remaining = 0;
+    crypto_wipe(&profile, sizeof profile);
+    crypto_wipe(&options, sizeof options);
+    crypto_wipe(seed, sizeof seed);
+    crypto_wipe(unlock_code, sizeof unlock_code);
 }

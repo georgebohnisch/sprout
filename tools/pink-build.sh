@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the key-free application. Enroll separately on the trusted host.
+# Build the key-free application. Provision a fresh local identity on first launch.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
@@ -26,6 +26,8 @@ cmake -DPINK_MAC=ON -G Ninja -S native/secure -B scratch/pink -DZLIB_SOURCE="$tr
  -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
 cmake --build scratch/pink --target PinkMCP_APPL -j6
 test -s scratch/pink/PinkMCP.APPL && test -s scratch/pink/PinkMCP.bin
-if LC_ALL=C grep -aEq 'lab_ticket|Bearer |Pairing code.txt|native-os9-lab|Offline tests only|Run Keys:Private' scratch/pink/PinkMCP.APPL; then
+# The PEM writer contains the literal BEGIN markers. Reject encoded key material.
+if LC_ALL=C perl -0777 -ne 'exit(/BEGIN (?:EC )?PRIVATE KEY-----\r?\n[A-Za-z0-9+\/]{48}/ ? 0 : 1)' scratch/pink/PinkMCP.APPL ||
+    LC_ALL=C grep -aEq 'lab_ticket|Bearer [a-zA-Z0-9_-]{32}|Pairing code.txt|native-os9-lab|Offline tests only|Run Keys:Private' scratch/pink/PinkMCP.APPL; then
     echo "Unexpected lab or pairing code" >&2; exit 1
 fi

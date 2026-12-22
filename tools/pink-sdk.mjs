@@ -1,0 +1,26 @@
+// Stock MCP SDK fetch, certificate verification and requestInit headers.
+// Only the test process's DNS resolver is replaced. Never reach the LAN.
+import assert from 'node:assert/strict';
+import {createRequire, syncBuiltinESMExports} from 'node:module';
+import dns from 'node:dns';
+import {endpoint,profile} from './pink-profile.mjs';
+import {bearer,route} from './pink-client.mjs';
+const dir=profile(true);
+assert.equal(process.env.NODE_EXTRA_CA_CERTS,dir+'/ca.crt');
+dns.lookup=route('127.0.0.1',true);
+syncBuiltinESMExports();
+const require=createRequire(new URL('../scratch/sdk/package.json',import.meta.url));
+const {Client,StreamableHTTPClientTransport}=require('@modelcontextprotocol/client');
+const client=new Client({name:'pink-stock-sdk',version:'1.0.0'},
+  {versionNegotiation:{mode:'auto',probe:{timeoutMs:10000}}});
+const transport=new StreamableHTTPClientTransport(endpoint,{
+  requestInit:{headers:{Authorization:bearer(dir,true)},redirect:'error'}
+});
+try{
+  await client.connect(transport);
+  const {tools}=await client.listTools();
+  assert.equal(tools.length,38);
+  const response=await client.callTool({name:'classic_mac_ping',arguments:{}});
+  assert.equal(response.content[0].text,'pong');
+  console.log('PASS stock SDK transport, process-scoped trust, no client certificate, 38 tools and pong');
+}finally{await client.close();}

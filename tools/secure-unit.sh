@@ -13,5 +13,14 @@ check_variant() {
      "$yy/yyjson.c" tests/secure_unit.c "$@" -o "scratch/secure/$name"
     UBSAN_OPTIONS=halt_on_error=1 "scratch/secure/$name"
 }
+case "${1:-}" in
+    ""|--pink) ;;
+    *) echo "Usage: tools/secure-unit.sh [--pink]" >&2; exit 2 ;;
+esac
 check_variant secure-unit
-check_variant pink-activity-unit -DPINK_MAC native/pink/activity.c
+# SecureMac alone has no Monocypher dependency. The PinkMCP test entry
+# point runs both variants after the PinkMCP build unpacks that library.
+test "${1:-}" = --pink || exit 0
+mono=scratch/pink/monocypher-4.0.3/src
+check_variant pink-activity-unit -DPINK_MAC -Inative/pink -I"$mono" native/pink/activity.c \
+    native/pink/auth.c "$mono/monocypher.c"

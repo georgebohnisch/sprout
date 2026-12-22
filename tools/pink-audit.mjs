@@ -1,3 +1,4 @@
+// Historical mutual TLS build only (9b98bb4). Current PinkMCP does not use this enrollment.
 // Offline preflight. Do not include key or enrollment contents in diagnostics.
 import {createDecipheriv,createHash,createPrivateKey,X509Certificate} from 'node:crypto';
 import {existsSync} from 'node:fs';

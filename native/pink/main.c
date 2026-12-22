@@ -7,10 +7,14 @@
 
 Panel panel;
 bool quitting;
-static bool loaded, networkChanged;
+static bool loaded, networkChanged, stopping;
+void pause_sharing(void) {
+    if (remote_consent())
+        stopping = true;
+}
 
 bool remote_consent(void) {
-    return panel.phase == Serving && !networkChanged && !quitting;
+    return panel.phase == Serving && !networkChanged && !stopping && !quitting;
 }
 uint32_t activity_clock(void) {
     uint32_t now;
@@ -48,7 +52,6 @@ void code_input(unsigned c) {
     }
     panel.digits = n;
     panel.problem = 0;
-    panel_changed();
 }
 void primary_action(void) {
     if (panel.phase == Serving || panel.phase == SetupFailure) {
@@ -121,6 +124,14 @@ int main(void) {
     InitCursor();
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(quit_event), 0,
                           false);
+    int profile = profile_exists();
+    if (profile) {
+        panel.problem = profile < 0 ? profile : secure_setup();
+        loaded = panel.problem == 0;
+        if (!loaded && profile > 0)
+            secure_teardown();
+        panel.phase = loaded ? AskControl : SetupFailure;
+    }
     if (!open_windows())
         return 1;
     uint32_t last = 0;
@@ -133,11 +144,11 @@ int main(void) {
             if (before != accepted + rejected)
                 last = TickCount();
         }
-        if (networkChanged && !quitting) {
+        if ((networkChanged || stopping) && !quitting) {
             stop_listener();
             discard_upload();
-            networkChanged = false;
-            panel.phase = Paused;
+            panel.phase = networkChanged ? Paused : AskControl;
+            networkChanged = stopping = false;
             panel.problem = 0;
             panel_changed();
         }

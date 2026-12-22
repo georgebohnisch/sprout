@@ -1,3 +1,4 @@
+// Historical mutual TLS build only (9b98bb4). Current PinkMCP generates its keys on OS 9.
 // Issue a new, independent trust domain. No network, Keychain or host DNS edits.
 import {execFileSync} from 'node:child_process';
 import {createCipheriv, createHash, createPrivateKey, randomBytes, X509Certificate} from 'node:crypto';

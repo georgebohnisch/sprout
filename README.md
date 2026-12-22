@@ -1,8 +1,10 @@
 # Classic MCP on Mac OS 9
 
-**Pink Mac HTTPS test** · [Local setup, certificate provisioning and DHCP changes](docs/pink-mac.md)
+**PinkMCP for Mac OS 9** · [Setup, screenshots, client trust and verification](docs/pink-mac.md)
 
-`PinkMCP` uses per-device mutual TLS and a local unlock code. Copy the application and `MCP Identity` to Pink Mac's local disk and choose **Allow Control** after unlocking. The [compact status window and Request Log](docs/pink-mac.md#server-status-and-request-log) show each client IP, tool and outcome. The latest 128 entries stay in memory. Use **Stop & Quit** to stop sharing. The certificate name stays the same when the address changes. Only the client route on Vega needs updating. All 38 tools passed on a [physical iMac running Mac OS 9.2.1](docs/pink-mac.md#physical-imac-december-22-2026) using a direct SDK client on Vega. Desktop client registration remains untested.
+This PowerPC app serves 38 tools directly through HTTPS with a bearer token. Choose **Allow Control** locally. Sharing lasts until you stop it, quit or the network changes. **Edit → Preferences…** manages optional launch at startup, token changes and public certificate export. The compact [Request Log](docs/pink-mac.md#server-status-and-request-log) keeps the last 128 requests in 1.5 KiB, including client IP, method or tool and outcome. The native build passed all 38 tools on Mac OS 9.2.1 in isolated QEMU. It has no Python bridge, host helper or client certificate requirement. First setup requires a private cryptographic random value and client CA trust. There is no anonymous or plaintext mode.
+
+The [previous mutual TLS build and earlier physical iMac results](docs/pink-mtls-history.md#physical-imac-december-22-2026) are preserved at `9b98bb4`. Its enrollment and unlock code don't apply to this version.
 
 **Native HTTPS in QEMU** · [Build, test and security boundaries](docs/native-https.md)
 

@@ -86,7 +86,7 @@ void activity_error(enum ActivityResult status) {
 void activity_finish(int http, size_t bytes) {
     if (!pending)
         begin(LogHTTP);
-    if (http == 403 || http == 401)
+    if (http == 403 || http == 401 || http == 429)
         outcome = LogDenied;
     else if (!http || http >= 500 || http == 408)
         outcome = LogFailed;

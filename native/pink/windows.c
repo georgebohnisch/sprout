@@ -3,6 +3,7 @@
 #include "windows.h"
 #include "secure.h"
 #include "startup.h"
+#include <monocypher.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -24,7 +25,7 @@ enum {
 static WindowPtr statusWindow, logWindow;
 static ControlHandle primary, secondary, clearButton, scrollBar;
 static ControlActionUPP scrollProc;
-static MenuHandle fileMenu, windowMenu;
+static MenuHandle fileMenu, windowMenu, edit;
 static bool showing, following = true, sharedBefore;
 static int first;
 static uint32_t displayed, lastDraw, priorTotal, priorCount;
@@ -105,33 +106,26 @@ static void heading(const char *s) {
     text(30, 20, s);
     font(geneva, 10, 0);
 }
+
 static void entry(void) {
-    heading("Unlock PinkMCP");
+    heading("Set Up HTTPS");
     char count[16];
-    snprintf(count, sizeof count, "%u of 32", panel.digits);
+    snprintf(count, sizeof count, "%u of 512", panel.digits);
     RGBForeColor(&darkGray);
     right_text(MainWidth - 12, 19, count);
-    Rect field = {27, 11, 47, MainWidth - 11};
-    paint_rect(field, &white);
-    RGBForeColor(&shade);
-    FrameRect(&field);
-    font(monaco, 9, 0);
-    for (unsigned group = 0; group < 8; group++) {
-        int x = 17 + 37 * group;
-        for (unsigned j = 0; j < 4; j++) {
-            unsigned digit = group * 4 + j;
-            RGBForeColor(digit < panel.digits ? &black : digit == panel.digits ? &blue : &shade);
-            text(x + 7 * j, 40, digit < panel.digits ? "\245" : "_");
-        }
-    }
-    RGBBackColor(&platinum);
-    RGBForeColor(panel.problem ? &red : &black);
-    font(geneva, 10, 0);
-    text(12, 59,
-         panel.problem        ? "Check the code and MCP Identity. Try again."
-         : panel.digits == 32 ? "Press Return to unlock. Sharing is still off."
-                              : "Type the 8 groups from Vega. Esc clears the code.");
     RGBForeColor(&black);
+    text(12, 37,
+         panel.problem ? "Use fresh random data. Try again."
+                       : "Paste 512 random hex digits. Clipboard clears.");
+    font(monaco, 9, 0);
+    for (int i = 0; i < 32; i++) {
+        int x = 16 + i * 9;
+        text(x, 54,
+             (unsigned)(16 * i + 16) <= panel.digits ? "\245"
+             : (unsigned)(16 * i) < panel.digits     ? "+"
+                                                     : "_");
+    }
+    font(0, 12, 0);
 }
 static void statistics(void) {
     char s[32];
@@ -160,17 +154,15 @@ static void draw_status(void) {
     case EnterCode:
         entry();
         break;
-    case AskControl: {
-        heading("Allow remote control?");
-        char s[44];
-        snprintf(s, sizeof s, "%u unlocks left", slots_left);
+
+    case AskControl:
+        heading("Sharing Off");
         RGBForeColor(&darkGray);
-        right_text(MainWidth - 12, 19, s);
+        right_text(MainWidth - 12, 19, "HTTPS   \245   Bearer token");
         RGBForeColor(&black);
-        text(12, 39, "Vega can use the screen, keyboard, clipboard,");
-        text(12, 54, "files and applications until you stop sharing.");
+        text(12, 38, "Authorized clients can control the screen,");
+        text(12, 53, "keyboard, clipboard, files and applications.");
         break;
-    }
     case Serving:
         heading("Sharing On");
         RGBForeColor(&darkGray);
@@ -190,23 +182,16 @@ static void draw_status(void) {
         break;
     case SetupFailure: {
         heading("Sharing Off");
-        char s[40];
+        char s[44];
         snprintf(s, sizeof s, "Error %d", panel.problem);
         RGBForeColor(&red);
         right_text(MainWidth - 12, 19, s);
         RGBForeColor(&black);
-        if (panel.problem == NoFile) {
-            text(12, 39, "Copy PinkMCP and MCP Identity to the same");
-            text(12, 54, "folder on this Mac's hard disk.");
-        } else if (panel.problem == NoState || panel.problem == Exhausted) {
-            text(12, 39,
-                 panel.problem == NoState ? "Check write access to Preferences."
-                                          : "All unlocks used. Request a new identity.");
-            text(12, 54, "Keep the MCP TLS files in Preferences.");
-        } else {
-            text(12, 39, "Check Date & Time and the time zone on this Mac.");
-            text(12, 54, "Verify the certificate on Vega, then try again.");
-        }
+        text(12, 39,
+             panel.problem == NoState    ? "Check MCP TLS Server in Preferences."
+             : panel.problem == BadClock ? "Check Date & Time and the time zone."
+                                         : "HTTPS setup failed. Sharing is off.");
+        text(12, 54, "Verify local disk access and the TLS identity.");
         break;
     }
     }
@@ -408,72 +393,227 @@ static void clear_log(void) {
 }
 
 static WindowPtr preferences;
-static ControlHandle launch, done;
-static bool preferencesOpen;
+static ControlHandle launch, done, cancel, reveal, change, generate, export, stop;
+static bool preferencesOpen, visibleToken, editing;
 static StartupSetting startup;
-
+static Options draft;
+static unsigned entered;
+static char notice[72];
+static void show_preferences(bool open);
+static void action_title(void) {
+    title(reveal, visibleToken ? "Hide" : "Show");
+    title(change, editing ? "Clear" : "Change");
+}
 static void draw_preferences(void) {
     SetPort(preferences);
     paint_rect(preferences->portRect, &platinum);
     RGBForeColor(&black);
+    bool live = panel.phase == Serving;
+    bool configured = has_certificate() && panel.phase != SetupFailure;
+    font(0, 12, 0);
+    text(16, 22, "General");
+    rule(88, 411, 17);
     font(geneva, 10, 0);
-    text(16, 46, "Opens PinkMCP when this Mac starts up.");
-    text(16, 62, "Unlock and Allow Control are still required.");
-    rule(12, 324, 74);
+    text(37, 65, "Opens the app at startup. Sharing requires local approval.");
+    font(0, 12, 0);
+    text(16, 94, "Connection");
+    rule(106, 411, 89);
+    font(monaco, 9, 0);
+    text(20, 114, "https://" LAB_AUTHORITY "/mcp");
+    font(geneva, 10, 0);
+    if (live) {
+        text(20, 136, "Stop sharing before you change settings or show the token.");
+    } else
+        text(20, 136, "Set the Authorization header to Bearer followed by the token.");
+    font(0, 12, 0);
+    text(16, 163, "Bearer Token");
+    rule(115, 411, 158);
+    Rect field = {174, 18, 194, 252};
+    paint_rect(field, &white);
+    RGBForeColor(editing ? &blue : &darkGray);
+    FrameRect(&field);
+    font(monaco, 9, 0);
+    char view[40];
+    if (!configured)
+        strcpy(view, "Set up HTTPS first");
+    else if (visibleToken && !live)
+        strcpy(view, draft.token);
+    else {
+        unsigned n = editing ? entered : TokenChars;
+        memset(view, '\245', n);
+        view[n] = 0;
+    }
+    text(25, 188, view);
+    crypto_wipe(view, sizeof view);
+    RGBBackColor(&platinum);
+    RGBForeColor(&black);
+    font(geneva, 10, 0);
+    if (editing)
+        text(20, 217, "32 hex digits. Paste clears the Clipboard.");
+    else
+        text(20, 216, "Store the token privately.");
+    font(0, 12, 0);
+    text(16, 249, "Certificate");
+    rule(105, 411, 244);
+    font(geneva, 10, 0);
+    text(20, 268, "Public CA fingerprint (SHA-256)");
+    font(monaco, 9, 0);
+    if (configured) {
+        char line[33];
+        memcpy(line, fingerprint, 32);
+        line[32] = 0;
+        text(20, 283, line);
+        text(20, 296, fingerprint + 32);
+    } else
+        text(20, 284, "No certificate yet");
+    rule(14, 412, 307);
+    font(geneva, 10, 0);
+    RGBForeColor(&darkGray);
     if (startup.problem) {
         RGBForeColor(&red);
-        switch (startup.problem) {
-        case StartupManual:
-            text(14, 94, "Managed in the Finder.");
-            text(14, 109, "Check Startup Items for extra copies.");
-            break;
-        case StartupConflict:
-        case dupFNErr:
-            text(14, 94, "Startup item already in use.");
-            text(14, 109, "Check the alias in the Finder.");
-            break;
-        case StartupUnsafe:
-            text(14, 94, "Check the location of PinkMCP.");
-            text(14, 109, "Use a local application on this Mac.");
-            break;
-        default: {
-            char message[48];
-            snprintf(message, sizeof message, "Check Startup Items (error %d).", startup.problem);
-            text(14, 94, message);
-            text(14, 109, "Reopen Preferences to try again.");
-            break;
-        }
-        }
-    } else {
-        RGBForeColor(&darkGray);
-        text(14, 94, startup.enabled ? "Startup alias is on." : "Startup alias is off.");
-        text(14, 109,
-             startup.enabled ? "In this Mac's Startup Items folder."
-                             : "Changes take effect immediately.");
-    }
-    font(0, 12, 0);
+        text(16, 330, "Check Startup Items in Finder.");
+    } else
+        text(16, 330, notice);
     RGBForeColor(&black);
+    font(0, 12, 0);
     DrawControls(preferences);
+    if (!live && (!editing || entered == TokenChars)) {
+        Rect edge = {313, 345, 345, 415};
+        PenSize(3, 3);
+        FrameRoundRect(&edge, 16, 16);
+        PenNormal();
+    }
 }
-static void read_setting(int operation) {
+static void pref_controls(void) {
     SetPort(preferences);
-    startup = startup_setting(operation);
-    SetControlValue(launch, startup.enabled);
-    HiliteControl(launch, startup.problem ? 255 : 0);
+    bool live = panel.phase == Serving;
+    bool can = !live && has_certificate() && panel.phase != SetupFailure;
+    HiliteControl(launch, !live && !startup.problem ? 0 : 255);
+    HiliteControl(change, can ? 0 : 255);
+    HiliteControl(generate, can ? 0 : 255);
+    HiliteControl(reveal, can ? 0 : 255);
+    HiliteControl(export, can ? 0 : 255);
+    if (live)
+        ShowControl(stop);
+    else
+        HideControl(stop);
+    HiliteControl(done, live || (editing && entered != TokenChars) ? 255 : 0);
+    action_title();
     draw_preferences();
 }
 static void show_preferences(bool open) {
+    if (open && preferencesOpen) {
+        SelectWindow(preferences);
+        return;
+    }
     preferencesOpen = open;
+    visibleToken = editing = false;
+    notice[0] = 0;
     if (open) {
         ShowWindow(preferences);
         SelectWindow(preferences);
-        read_setting(-1);
-    } else
+        SetPort(preferences);
+        startup = startup_setting(-1);
+        SetControlValue(launch, startup.enabled);
+        if (panel.phase != Serving)
+            draft = options;
+        pref_controls();
+    } else {
         HideWindow(preferences);
+        crypto_wipe(&draft, sizeof draft);
+    }
     if (open || showing)
         EnableItem(fileMenu, 1);
     else
         DisableItem(fileMenu, 1);
+}
+static void pref_click(ControlHandle button) {
+    if (button == cancel) {
+        show_preferences(false);
+        return;
+    }
+    if (panel.phase == Serving) {
+        if (button == stop) {
+            show_preferences(false);
+            pause_sharing();
+        }
+        return;
+    }
+    if (button == launch && !startup.problem)
+        SetControlValue(launch, !GetControlValue(launch));
+    else if (button == done) {
+        if (editing && entered != TokenChars)
+            return;
+        if (!startup.problem && GetControlValue(launch) != startup.enabled) {
+            startup = startup_setting(GetControlValue(launch));
+            SetControlValue(launch, startup.enabled);
+            if (startup.problem) {
+                pref_controls();
+                return;
+            }
+        }
+        if (has_certificate() && memcmp(&options, &draft, sizeof options)) {
+            int err = save_options(&draft);
+            if (err) {
+                panel.phase = SetupFailure;
+                panel.problem = err;
+            }
+        }
+        show_preferences(false);
+        panel_changed();
+        return;
+    } else if (!has_certificate())
+        return;
+    else if (button == change) {
+        editing = true;
+        visibleToken = false;
+        entered = 0;
+        crypto_wipe(&draft, sizeof draft);
+        notice[0] = 0;
+    } else if (button == reveal) {
+        visibleToken = !visibleToken;
+    } else if (button == generate) {
+        int err = generate_token(draft.token);
+        if (err)
+            strcpy(notice, "No random bytes available.");
+        else {
+            editing = visibleToken = false;
+            strcpy(notice, "Click OK to save the new token.");
+        }
+    } else if (button == export) {
+        int err = export_ca();
+        if (err == dupFNErr)
+            strcpy(notice, "PinkMCP.pem already exists.");
+        else if (err)
+            snprintf(notice, sizeof notice, "Export failed (%d).", err);
+        else
+            strcpy(notice, "PinkMCP.pem saved to Desktop.");
+    }
+    pref_controls();
+}
+static void pref_key(unsigned key) {
+    if (key == 9 && panel.phase != Serving && has_certificate() && !editing)
+        pref_click(change);
+    else if (key == 27)
+        pref_click(cancel);
+    else if (key == 13 || key == 3)
+        pref_click(done);
+    else if (editing) {
+        if (key == 8 || key == 127) {
+            if (entered)
+                draft.token[--entered] = 0;
+        } else if (entered < TokenChars && key > 0 && strchr("0123456789ABCDEFabcdef", key))
+            draft.token[entered++] = key;
+        else
+            return;
+        pref_controls();
+    } else if (key == 32 && panel.phase != Serving)
+        pref_click(launch);
+}
+static ControlHandle button_at(int x, int y, int width, const char *s) {
+    Str255 buffer;
+    return NewControl(preferences, &(Rect){y, x, y + 20, x + width}, pascal_text(s, buffer), true, 0, 0,
+                      0, pushButProc, 0);
 }
 
 static void show_log(bool open, bool focus) {
@@ -500,14 +640,18 @@ void panel_changed(void) {
     SetPort(statusWindow);
     if (priorPhase != (int)panel.phase) {
         priorPhase = panel.phase;
-        title(primary, panel.phase == EnterCode      ? "Unlock"
+        title(primary, panel.phase == EnterCode      ? "Create Keys"
                        : panel.phase == Serving      ? "Stop & Quit"
                        : panel.phase == SetupFailure ? "Quit"
                                                      : "Allow Control");
         if (panel.phase == SetupFailure)
             HideControl(secondary);
+        else if (panel.phase == AskControl)
+            title(secondary, "Preferences\311");
         else if (panel.phase == Paused || panel.phase == Serving)
             title(secondary, showing ? "Hide Log" : "Show Log");
+        if (preferencesOpen)
+            show_preferences(false);
         if (panel.phase == Serving && !sharedBefore) {
             sharedBefore = true;
             EnableItem(windowMenu, 2);
@@ -520,8 +664,16 @@ void panel_changed(void) {
             SetPort(statusWindow);
         }
     }
-    HiliteControl(primary, panel.phase == EnterCode && panel.digits < 32 ? 255 : 0);
+    HiliteControl(primary, panel.phase == EnterCode && panel.digits < 2 * CodeBytes ? 255 : 0);
     draw_status();
+}
+static void paste_random(void);
+static void update_paste(void) {
+    if ((FrontWindow() == statusWindow && panel.phase == EnterCode) ||
+        (FrontWindow() == preferences && editing && panel.phase != Serving))
+        EnableItem(edit, 1);
+    else
+        DisableItem(edit, 1);
 }
 static void menu_choice(int32_t choice) {
     int menu = (uint32_t)choice >> 16, number = choice & 65535;
@@ -536,6 +688,8 @@ static void menu_choice(int32_t choice) {
         if (number == 3)
             quitting = true;
     } else if (menu == EditID && number == 1)
+        paste_random();
+    else if (menu == EditID && number == 3)
         show_preferences(true);
     else if (menu == WindowID) {
         if (number == 1)
@@ -546,12 +700,67 @@ static void menu_choice(int32_t choice) {
             clear_log();
     }
 }
+
+static void paste_random(void) {
+    bool setup = FrontWindow() == statusWindow && panel.phase == EnterCode;
+    if (panel.phase == Serving || (!setup && !(FrontWindow() == preferences && editing)))
+        return;
+    int32_t offset = 0;
+    int32_t n = GetScrap(NULL, 'TEXT', &offset);
+    if (n <= 0 || n > 2 * CodeBytes + 64)
+        return;
+    Handle bytes = NewHandle(n);
+    if (!bytes)
+        return;
+    char input[2 * CodeBytes];
+    int len = 0;
+    if (GetScrap(bytes, 'TEXT', &offset) == n) {
+        for (int i = 0; i < n; i++) {
+            char ch = ((char *)*bytes)[i];
+            if (ch == ' ' || ch == '\r' || ch == '\n' || ch == '\t')
+                continue;
+            if (!ch || !strchr("0123456789ABCDEFabcdef", ch) || len >= 2 * CodeBytes) {
+                len = -1;
+                break;
+            }
+            input[len++] = ch;
+        }
+    }
+    crypto_wipe(*bytes, GetHandleSize(bytes));
+    DisposeHandle(bytes);
+    if (len != (setup ? 2 * CodeBytes : TokenChars) || ZeroScrap()) {
+        crypto_wipe(input, sizeof input);
+        SysBeep(2);
+        return;
+    }
+    if (setup) {
+        code_input(27);
+        for (int i = 0; i < len; i++)
+            code_input(input[i]);
+        panel_changed();
+    } else {
+        visibleToken = false;
+        memcpy(draft.token, input, 32);
+        draft.token[32] = 0;
+        entered = 32;
+        pref_controls();
+    }
+    crypto_wipe(input, sizeof input);
+}
+
 static void key_event(EventRecord *event) {
     unsigned key = event->message & 255;
     if (event->modifiers & cmdKey) {
         if (event->what == autoKey)
             return;
-        if (key == ',')
+        if (key == 'v')
+            paste_random();
+        else if (key == 'e' && FrontWindow() == preferences && panel.phase != Serving &&
+                 has_certificate())
+            pref_click(export);
+        else if (key == '.' && FrontWindow() == preferences)
+            pref_click(cancel);
+        else if (key == ',')
             show_preferences(true);
         else if (key == 'l' && (panel.phase == AskControl || panel.phase == Paused) &&
                  FrontWindow() == statusWindow)
@@ -561,10 +770,8 @@ static void key_event(EventRecord *event) {
         return;
     }
     if (FrontWindow() == preferences) {
-        if (event->what == keyDown && (key == 27 || key == 13 || key == 3))
-            show_preferences(false);
-        else if (event->what == keyDown && key == 32 && !startup.problem)
-            read_setting(!startup.enabled);
+        if (event->what == keyDown)
+            pref_key(key);
     } else if (FrontWindow() == logWindow) {
         SetPort(logWindow);
         switch (key) {
@@ -590,8 +797,10 @@ static void key_event(EventRecord *event) {
     } else if (panel.phase == EnterCode && event->what == keyDown) {
         if (key == 13 || key == 3)
             primary_action();
-        else
+        else {
             code_input(key);
+            panel_changed();
+        }
     }
 }
 static void mouse_event(Point where) {
@@ -599,6 +808,7 @@ static void mouse_event(Point where) {
     ControlHandle c;
     int area = FindWindow(where, &w);
     if (area == inMenuBar) {
+        update_paste();
         menu_choice(MenuSelect(where));
         return;
     }
@@ -632,6 +842,12 @@ static void mouse_event(Point where) {
             break;
         }
         GlobalToLocal(&where);
+        if (w == preferences && panel.phase != Serving && has_certificate() &&
+            PtInRect(where, &(Rect){174, 18, 194, 252})) {
+            if (!editing)
+                pref_click(change);
+            return;
+        }
         int part = FindControl(where, w, &c);
         if (!part)
             break;
@@ -642,14 +858,14 @@ static void mouse_event(Point where) {
             } else
                 TrackControl(c, where, scrollProc);
         } else if (TrackControl(c, where, NULL)) {
-            if (c == done)
-                show_preferences(false);
-            else if (c == launch && !startup.problem)
-                read_setting(!startup.enabled);
+            if (w == preferences)
+                pref_click(c);
             else if (c == primary)
                 primary_action();
             else if (c == secondary) {
-                if (sharedBefore)
+                if (panel.phase == AskControl)
+                    show_preferences(true);
+                else if (sharedBefore)
                     show_log(!showing, false);
                 else
                     quitting = true;
@@ -664,6 +880,14 @@ void window_event(EventRecord *event) {
     GrafPtr saved;
     GetPort(&saved);
     switch (event->what) {
+    case activateEvt:
+        if ((WindowPtr)event->message == preferences && !(event->modifiers & activeFlag) &&
+            visibleToken) {
+            visibleToken = false;
+            action_title();
+            draw_preferences();
+        }
+        break;
     case updateEvt: {
         WindowPtr w = (WindowPtr)event->message;
         BeginUpdate(w);
@@ -691,9 +915,11 @@ bool open_windows(void) {
     scrollProc = NewControlActionUPP(scroll_action);
     fileMenu = NewMenu(FileID, (Byte *)"\004File");
     windowMenu = NewMenu(WindowID, (Byte *)"\006Window");
-    MenuHandle edit = NewMenu(EditID, (Byte *)"\004Edit");
+    edit = NewMenu(EditID, (Byte *)"\004Edit");
     if (!edit || !savedClip || !scrollProc || !fileMenu || !windowMenu)
         return false;
+    item(edit, "Paste/V");
+    item(edit, "(-");
     item(edit, "Preferences\311/,");
     item(fileMenu, "Close Window/W");
     item(fileMenu, "(-");
@@ -715,7 +941,7 @@ bool open_windows(void) {
     Rect logBounds = {182, 28, 182 + LogHeight, 28 + LogWidth};
     logWindow = NewCWindow(NULL, &logBounds, (Byte *)"\013Request Log", false, documentProc,
                            statusWindow, true, 0);
-    Rect prefsBounds = {126, 112, 250, 448};
+    Rect prefsBounds = {66, 100, 420, 526};
     preferences =
         NewCWindow(NULL, &prefsBounds, (Byte *)"\013Preferences", false, noGrowDocProc, NULL, true, 0);
     if (!preferences || !statusWindow || !logWindow)
@@ -733,14 +959,22 @@ bool open_windows(void) {
         (Byte *)"\011Clear Log", true, 0, 0, 0, pushButProc, 0);
     scrollBar = NewControl(logWindow, &(Rect){-1, LogWidth - Bar, LogHeight - Bar, LogWidth + 1},
                            (Byte *)"\0", true, 0, 0, 0, scrollBarProc, 0);
+
     SetPort(preferences);
     RGBBackColor(&platinum);
-    launch = NewControl(preferences, &(Rect){10, 15, 34, 317}, (Byte *)"\021Launch at startup", true, 0,
+    launch = NewControl(preferences, &(Rect){31, 18, 49, 210}, (Byte *)"\021Launch at startup", true, 0,
                         0, 1, checkBoxProc, 0);
-    done = NewControl(preferences, &(Rect){88, 243, 110, 323}, (Byte *)"\004Done", true, 0, 0, 0,
-                      pushButProc, 0);
-    if (!launch || !done || !primary || !secondary || !clearButton || !scrollBar)
+    reveal = button_at(264, 174, 58, "Show");
+    change = button_at(334, 174, 76, "Change");
+    generate = button_at(299, 204, 111, "New Token");
+    export = button_at(243, 267, 167, "Export Certificate");
+    stop = button_at(277, 99, 133, "Stop Sharing");
+    cancel = button_at(281, 319, 58, "Cancel");
+    done = button_at(351, 319, 58, "OK");
+    if (!launch || !done || !cancel || !reveal || !change || !generate || !export || !stop ||
+        !primary || !secondary || !clearButton || !scrollBar)
         return false;
+
     panel_changed();
     return true;
 }

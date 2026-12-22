@@ -108,7 +108,13 @@ static int parse_headers(Exchange *x, const char *ticket) {
             fields[i] = trim(value);
         }
     }
+#ifdef PINK_MAC
+    char local[32];
+    snprintf(local, sizeof local, "%s:%d", bound_ip(), LabPort);
+    if (!fields[Host] || (!same(fields[Host], LAB_AUTHORITY) && strcmp(fields[Host], local)))
+#else
     if (!fields[Host] || strcmp(fields[Host], LAB_AUTHORITY))
+#endif
         return 403;
     if (strcmp(path, "/mcp"))
         return 404;
@@ -117,8 +123,14 @@ static int parse_headers(Exchange *x, const char *ticket) {
     /* The transport sets a per-connection budget. Never opt in a client
        implicitly or accept a comma-separated list of connection options. */
     x->reuse = x->reuse && fields[Connection] && same(fields[Connection], "keep-alive");
+#ifdef PINK_MAC
+    int denied = pink_authorize(fields[Auth]);
+    if (denied)
+        return denied;
+#else
     if (fields[Auth] || !secure_session() || !remote_consent())
         return 403;
+#endif
 #else
     if (!authorized(fields[Auth], ticket))
         return 401;
@@ -185,7 +197,16 @@ int response_headers(const Exchange *x, int status, char *buf, size_t size) {
     case 400:
         reason = "Bad Request";
         break;
-#ifndef KIT_HTTPS
+#ifdef PINK_MAC
+    case 401:
+        reason = "Unauthorized";
+        extra = "WWW-Authenticate: Bearer realm=\"PinkMCP\"\r\n";
+        break;
+    case 429:
+        reason = "Too Many Requests";
+        extra = "Retry-After: 3\r\n";
+        break;
+#elif !defined(KIT_HTTPS)
     case 401:
         reason = "Unauthorized";
         extra = "WWW-Authenticate: Bearer realm=\"QEMU lab\"\r\n";

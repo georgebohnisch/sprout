@@ -3,6 +3,10 @@
 #include "secure.h"
 #include "identity.h"
 #include "glue.h"
+#ifdef PINK_MAC
+#include "../pink/pink.h"
+static bool authorized;
+#endif
 #include <mbedtls/platform_util.h>
 
 _Static_assert((int)BodyLimit == (int)KitLimit, "MCP input limit");
@@ -33,13 +37,21 @@ int secure_setup(void) {
     int err = load_identity();
     if (err)
         return err;
+#ifdef PINK_MAC
+    if (!has_certificate())
+        return BadChain;
+#endif
     err = mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
                                       MBEDTLS_SSL_PRESET_DEFAULT);
     if (!err) {
         mbedtls_ssl_conf_min_tls_version(&config, MBEDTLS_SSL_VERSION_TLS1_3);
         mbedtls_ssl_conf_max_tls_version(&config, MBEDTLS_SSL_VERSION_TLS1_3);
         mbedtls_ssl_conf_ciphersuites(&config, suites);
+#ifdef PINK_MAC
+        mbedtls_ssl_conf_authmode(&config, MBEDTLS_SSL_VERIFY_NONE); /* no TLS client certificate */
+#else
         mbedtls_ssl_conf_authmode(&config, MBEDTLS_SSL_VERIFY_REQUIRED);
+#endif
         err = mbedtls_ssl_conf_alpn_protocols(&config, protocols);
     }
     if (!err)
@@ -75,12 +87,28 @@ static bool retry(int n) {
 static bool within(uint32_t mark, uint32_t ticks) {
     return (uint32_t)(TickCount() - mark) < ticks;
 }
-bool secure_session(void) {
+static bool transport_live(void) {
     return ready && verified && within(started, RequestTicks);
 }
 static bool allowed(void) {
-    return secure_session() && remote_consent();
+    return transport_live() && remote_consent();
 }
+bool secure_session(void) {
+#ifdef PINK_MAC
+    return transport_live() && authorized;
+#else
+    return transport_live();
+#endif
+}
+#ifdef PINK_MAC
+int pink_authorize(const char *auth) {
+    if (!allowed())
+        return 403;
+    int status = check_authorization(auth, TickCount());
+    authorized = status == 0;
+    return status;
+}
+#endif
 static bool send_all(const void *data, size_t n) {
     const uint8_t *p = data;
     uint32_t mark = TickCount();
@@ -162,7 +190,8 @@ static int receive(bool continuing) {
         size_t space = HeaderLimit + BodyLimit - request.used;
         if (!space)
             return 413;
-        int n = mbedtls_ssl_read(&ssl, (uint8_t *)request.input + request.used, space);
+        uint8_t *dest = (uint8_t *)request.input + request.used;
+        int n = mbedtls_ssl_read(&ssl, dest, space);
         if (n > 0) {
             if (!request.used)
                 mark = TickCount();
@@ -195,7 +224,7 @@ static int exchange(bool continuing) {
     return n && send_all(headers, n) && send_all(request.reply, strlen(request.reply)) ? status : 0;
 }
 /* Connection reuse is opt-in and short. One outstanding request, one
-   certificate, no pipelining or session credentials in HTTP. Discard the
+   connection and no pipelining. Recheck credentials for every message. Discard the
    parser and chunk buffers between messages, including after failure. */
 static int burst(void) {
     int result = 0;
@@ -207,10 +236,14 @@ static int burst(void) {
         expire_upload();
         request.reuse = i + 1 < MaxBurst;
         streaming = false;
+#ifdef PINK_MAC
+        authorized = false;
+#endif
         int status = exchange(i != 0);
 #ifdef PINK_MAC
         if (status != IdleEnd)
             activity_finish(status, request.length);
+        authorized = false;
 #endif
         bool again = request.reuse;
         mbedtls_platform_zeroize(&request, sizeof request);
@@ -230,6 +263,11 @@ int https_serve(void *peer) {
         return 0;
     started = TickCount();
     verified = streaming = false;
+#ifdef PINK_MAC
+    authorized = false;
+    if (!has_certificate())
+        return 0;
+#endif
     mbedtls_ssl_init(&ssl);
     int status = 0, err = mbedtls_ssl_setup(&ssl, &config);
     if (!err) {
@@ -238,8 +276,11 @@ int https_serve(void *peer) {
             err = mbedtls_ssl_handshake(&ssl);
         } while (retry(err) && remote_consent() && within(started, HandshakeTicks));
         if (!err && remote_consent() && within(started, HandshakeTicks) &&
-            mbedtls_ssl_get_version_number(&ssl) == MBEDTLS_SSL_VERSION_TLS1_3 &&
-            !mbedtls_ssl_get_verify_result(&ssl) && pinned_client(mbedtls_ssl_get_peer_cert(&ssl))) {
+            mbedtls_ssl_get_version_number(&ssl) == MBEDTLS_SSL_VERSION_TLS1_3
+#ifndef PINK_MAC
+            && !mbedtls_ssl_get_verify_result(&ssl) && pinned_client(mbedtls_ssl_get_peer_cert(&ssl))
+#endif
+        ) {
             can_notify = true;
             verified = true;
             status = burst();

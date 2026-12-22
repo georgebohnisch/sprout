@@ -82,6 +82,7 @@ try {
         assert.ok(pink);
         for (const c of 'pinkmcp') await key(c);
         break;
+      case 'export-certificate': assert.ok(pink);await key('meta_l','e');await pause(700);break;
       case 'preferences': case 'toggle-startup': case 'close-preferences':
         assert.ok(pink);
         if(action==='preferences')await key('meta_l','comma');
@@ -101,18 +102,45 @@ try {
         await key('meta_l','l');
         await pause(1000);
         break;
-      case 'unlock-first': case 'unlock-rest':
-      case 'unlock':
-      case 'bad-code': {
+      case 'choose-simpletext':
+        assert.ok(pink);for(const c of 'simple')await key(c);
+        await key('ret');await pause(1600);break;
+      case 'copy-setup':
+        assert.ok(pink);
+        await key('meta_l','n');await pause(800);
+        for(const digit of (await import('node:crypto')).randomBytes(256).toString('hex')){
+          await rpc('send-key',{keys:[{type:'qcode',data:digit}],'hold-time':45});
+          await pause(100);
+        }
+        await key('meta_l','a');await key('meta_l','c');await pause(350);
+        await key('meta_l','q');await pause(500);await key('meta_l','d');await pause(1000);
+        break;
+      case 'paste-setup':assert.ok(pink);await key('meta_l','v');await pause(500);break;
+      case 'sample-text':assert.ok(pink);for(const c of 'example')await key(c);break;
+      case 'cancel-preferences':assert.ok(pink);await key('esc');break;
+      case 'setup-keys': case 'set-token': {
         assert.ok(pink);
         const {profile,readPrivate}=await import('./pink-profile.mjs');
-        const code=readPrivate(profile(true),'Unlock Code.txt').toString().toLowerCase().replace(/\s/g,'');
-        if(!/^[a-f0-9]{32}$/.test(code)) throw new Error('Invalid lab enrollment');
-        const part=action==='unlock-first'?code.slice(0,8):action==='unlock-rest'?code.slice(8):code;
-        for (const [i,c] of [...part].entries())
-          await key(i===0 && action==='bad-code' ? (c==='0'?'1':'0') : c);
-        if(action!=='unlock-first')await key('ret');
-        await pause(900);
+        const {randomBytes}=await import('node:crypto');
+        const {writeFileSync}=await import('node:fs');
+        const {join}=await import('node:path');
+        const dir=profile(true);
+        let value;
+        if(action==='setup-keys')value=randomBytes(256).toString('hex');
+        else {
+          try{value=readPrivate(dir,'fixture.key').toString();}
+          catch(e){
+            if(e.code!=='ENOENT')throw e;
+            value=randomBytes(16).toString('hex');
+            writeFileSync(join(dir,'fixture.key'),value,{flag:'wx',mode:0o600});
+          }
+          await key('tab');
+        }
+        for(const digit of value) {
+          await rpc('send-key',{keys:[{type:'qcode',data:digit}],'hold-time':45});
+          await pause(100);
+        }
+        await key('ret');await pause(1400);
         break;
       }
       case 'select-secure':

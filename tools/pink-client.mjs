@@ -1,8 +1,7 @@
 // Client-side transport for the official SDK. TLS server name and HTTP authority
 // stay fixed. Only the actual socket destination depends on DHCP.
 import {isIPv4} from 'node:net';
-import {checkServerIdentity} from 'node:tls';
-import {X509Certificate} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {Agent,request} from 'node:https';
 import {createRequire} from 'node:module';
 import {endpoint,hostname,readPrivate} from './pink-profile.mjs';
@@ -18,17 +17,19 @@ export function route(ip,lab=false) {
 }
 
 export function identity(dir,ip,lab) {
-  const pinned = new X509Certificate(readPrivate(dir,'server.crt'));
+  const ca=lab ? readPrivate(dir,'ca.crt') : readFileSync(process.env.PINK_CA_FILE);
+  if(!ca.length) throw new Error('Missing PinkMCP public CA');
   return {
-    lookup:route(ip,lab), servername:hostname, family:4,
-    ca:readPrivate(dir,'ca.crt'), cert:readPrivate(dir,'client.crt'), key:readPrivate(dir,'client.key'),
+    lookup:route(ip,lab), servername:hostname, family:4, ca,
     minVersion:'TLSv1.3', rejectUnauthorized:true, ALPNProtocols:['http/1.1'],
-    checkServerIdentity(name,cert) {
-      if (name!==hostname) return new Error('Wrong server name');
-      return checkServerIdentity(hostname,cert) ||
-        (!cert.raw.equals(pinned.raw) ? new Error('Unrecognized PinkMCP certificate') : undefined);
-    },
   };
+}
+
+export function bearer(dir,lab) {
+  const token=lab ? readPrivate(dir,'fixture.key').toString() : process.env.PINK_TOKEN;
+  if(typeof token!=='string'||!/^[0-9a-fA-F]{32}$/.test(token))
+    throw new Error('Provide the 32-digit token from Preferences');
+  return 'Bearer '+token;
 }
 
 // On real OS 9, launching or opening a document can suspend the server for
@@ -40,7 +41,7 @@ const releaseAfter = new Set(['launch_app','open_document','activate_app','quit_
 export async function connect(dir,ip,lab=false) {
   const require=createRequire(new URL('../scratch/sdk/package.json',import.meta.url));
   const {Client,StreamableHTTPClientTransport}=require('@modelcontextprotocol/client');
-  const tls=identity(dir,ip,lab);
+  const tls=identity(dir,ip,lab), authorization=bearer(dir,lab);
   const agent=new Agent({keepAlive:true,maxSockets:1,maxCachedSessions:0});
   const transport=new StreamableHTTPClientTransport(endpoint,{
     fetch:async (url,options)=>{
@@ -49,7 +50,7 @@ export async function connect(dir,ip,lab=false) {
       const body=Buffer.from(await req.arrayBuffer());
       const message=JSON.parse(body.toString('utf8'));
       const release=message.method==='tools/call' && releaseAfter.has(message.params?.name);
-      const headers={...Object.fromEntries(req.headers),host:endpoint.host,connection:release?'close':'keep-alive',
+      const headers={...Object.fromEntries(req.headers),authorization,host:endpoint.host,connection:release?'close':'keep-alive',
         'content-length':String(body.length)};
       return new Promise((resolve,reject)=>{
         const q=request(endpoint,{...tls,method:'POST',headers,agent,

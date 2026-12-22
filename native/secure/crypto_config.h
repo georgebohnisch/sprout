@@ -37,4 +37,9 @@
 #define MBEDTLS_ASN1_PARSE_C
 #define MBEDTLS_ASN1_WRITE_C
 #define MBEDTLS_ECP_NIST_OPTIM
+#ifdef PINK_MAC
+#define MBEDTLS_PK_WRITE_C
+#define MBEDTLS_BASE64_C
+#define MBEDTLS_PEM_WRITE_C
+#endif
 #endif

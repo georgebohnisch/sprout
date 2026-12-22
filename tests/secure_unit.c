@@ -9,6 +9,22 @@ static int invoked;
 static char sink[24576];
 static size_t used;
 static Exchange x;
+#ifdef PINK_MAC
+#include "pink.h"
+#include "lan.h"
+#define SAMPLE_TOKEN "00112233445566778899aabbccddeeff"
+Options options = {.token = SAMPLE_TOKEN};
+static const char *credential = "Authorization: Bearer " SAMPLE_TOKEN "\r\n";
+static uint32_t tick = 100;
+const char *bound_ip(void) {
+    return "10.0.2.15";
+}
+int pink_authorize(const char *value) {
+    return verified && consent ? check_authorization(value, tick) : 403;
+}
+#else
+static const char *credential = "";
+#endif
 
 bool secure_session(void) {
     return verified;
@@ -40,8 +56,8 @@ static int post(const char *body, const char *headers) {
     int n = snprintf(wire, sizeof wire,
                      "POST /mcp HTTP/1.1\r\nHost: " LAB_AUTHORITY "\r\n"
                      "Accept: application/json, text/event-stream\r\nContent-Type: application/json\r\n"
-                     "Content-Length: %zu\r\n%s\r\n%s",
-                     strlen(body), headers, body);
+                     "Content-Length: %zu\r\n%s%s\r\n%s",
+                     strlen(body), credential, headers, body);
     assert(n > 0 && n < (int)sizeof wire);
     memset(&x, 0, sizeof x);
     used = 0;
@@ -149,7 +165,35 @@ int main(void) {
     assert(post(PING, LEGACY) == 500 && !invoked && !kit_live());
     revoke = false;
     consent = true;
+#ifdef PINK_MAC
+    assert(same_lan(0x0a00020f, 0xffffff00, 0x0a000202));
+    assert(same_lan(0xac1ffff1, 0xffffffc0, 0xac1fffee));
+    assert(!same_lan(0xc0a80106, 0xffffff80, 0xc0a80182));
+    assert(!same_lan(0x0a00020f, 0xffff0000, 0x0a000302));
+    assert(!same_lan(0x0a00020f, 0xffffff00, 0x0a0002ff));
+    assert(!same_lan(0x0a00020f, 0xffffff00, 0x0a00020f));
+    assert(!same_lan(0x08080808, 0xffffff00, 0x08080809));
+    assert(!private_interface(0xac200002, 0xffffff00));
+    assert(!private_interface(0xc0a80108, 0xff00ff00));
+    assert(!private_interface(0xc0a80108, 0));
+    puts("PASS private interfaces, valid subnet masks, same subnet and /24 limit");
+    const char *valid = credential;
+    assert(post(PING, LEGACY "aUthorization: Bearer bogus\r\n") == 400);
+    assert(post(PING, LEGACY "Origin: null\r\n") == 403);
+    credential = "";
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", LEGACY) == 401);
+    assert(post(PING, LEGACY "Authorization: Bearer bogus\r\n") == 401);
+    assert(post(PING, LEGACY "Authorization: Bearer  " SAMPLE_TOKEN "\r\n") == 401);
+    assert(post(PING, LEGACY "Authorization: Bearer " SAMPLE_TOKEN ",bad\r\n") == 401);
+    assert(post(PING, LEGACY "Authorization: Basic " SAMPLE_TOKEN "\r\n") == 401);
+    credential = valid;
+    assert(post(PING, LEGACY) == 429);
+    assert(!invoked && !used);
+    tick += 181;
+    puts("PASS bearer, discovery, duplicate, malformed headers, Origin and throttling");
+#else
     assert(post(PING, LEGACY "Authorization: Bearer bogus\r\n") == 403);
+#endif
     assert(post(PING, LEGACY "Connection: keep-alive\r\nConnection: close\r\n") == 400);
     assert(post(PING "{}", LEGACY) == 400);
     assert(post(START ",\"arguments\":{\"x\":1,\"x\":2}}}", LEGACY) == 200 && strstr(sink, "-32602"));
@@ -200,6 +244,13 @@ int main(void) {
                !strcmp(activity_name(r->kind), invalid[n][0]));
     }
     test_activity();
+    int before = invoked;
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{"
+                "\"name\":\"classic_mac_read_text\",\"arguments\":{\"path\":"
+                "\"Disk:System Folder:Preferences:mCp TlS Server\"}}}",
+                LEGACY) == 200);
+    assert(strstr(sink, "-32602") && before == invoked);
+    puts("PASS internal server preference paths refused before Toolbox dispatch");
 #endif
     puts("PASS 38 HTTPS schemas and 16 invalid extension argument cases");
     puts("PASS HTTPS guards, mid-call revocation, byte fragmentation, framing, metadata and routing");
