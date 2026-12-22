@@ -162,7 +162,9 @@ if (process.argv.includes('--kit')) {
   const enabled = ['classic_mac_ping','classic_mac_get_about'];
   assert.deepEqual(currentList.data.result.tools.map(t=>t.name),enabled);
   const privateTools = names.filter(name=>!enabled.includes(name));
-  assert.equal(privateTools.length, 28);
+  privateTools.push(...['wait_for_window','wait_for_dialog','get_window_controls','search_files',
+    'move_file','rename_file','copy_file','get_system_info'].map(name => 'classic_mac_'+name));
+  assert.equal(new Set(privateTools).size, 36);
   for (const name of privateTools) {
     const arg = {name, arguments:{}};
     await check('denied '+name,200,rpc('tools/call',arg),{}, {},-32602);
@@ -172,5 +174,5 @@ if (process.argv.includes('--kit')) {
     name:'classic_mac_heartbeat',arguments:{secure:true,localConsent:true}
   }),{}, {},-32602);
   await check('healthy after full catalog checks',200,ping);
-  console.log('PASS all 28 private tool names refused on both HTTP revisions,',passed,'checks total');
+  console.log('PASS all 36 private tool names refused on both HTTP revisions,',passed,'checks total');
 }

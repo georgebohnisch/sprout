@@ -3,6 +3,17 @@
 #include <stdio.h>
 #include <string.h>
 static WindowPtr w;
+#ifdef SECURE_FIXTURE
+static DialogPtr dialog;
+static void toggle_dialog(void) {
+    if (dialog) {
+        DisposeDialog(dialog);
+        dialog = NULL;
+        SelectWindow(w);
+    } else
+        dialog = GetNewDialog(129, NULL, (WindowPtr)-1);
+}
+#endif
 static int launched, opened, mark, clicked, dragged, enter, typed;
 static bool stopped, down_click, down_drag;
 static void update_title(void) {
@@ -61,6 +72,16 @@ int main(void) {
             AEProcessAppleEvent(&ev);
             break;
         case updateEvt:
+#ifdef SECURE_FIXTURE
+            if (dialog && (WindowPtr)ev.message == (WindowPtr)dialog) {
+                SetPort((WindowPtr)dialog);
+                BeginUpdate((WindowPtr)dialog);
+                DrawDialog(dialog);
+                EndUpdate((WindowPtr)dialog);
+                SetPort(w);
+                break;
+            }
+#endif
             BeginUpdate(w);
             EraseRect(&w->portRect);
             MoveTo(24, 36);
@@ -70,6 +91,10 @@ int main(void) {
         case keyDown: {
             int c = ev.message & 255;
             if (ev.modifiers & cmdKey) {
+#ifdef SECURE_FIXTURE
+                if (c == 'd')
+                    toggle_dialog();
+#endif
                 if (c == 'q')
                     stopped = true;
                 if (c == 'm' && MenuKey(c) == ((129L << 16) | 1)) {
@@ -98,6 +123,10 @@ int main(void) {
         }
         }
     }
+#ifdef SECURE_FIXTURE
+    if (dialog)
+        DisposeDialog(dialog);
+#endif
     DisposeWindow(w);
     return 0;
 }

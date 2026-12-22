@@ -2,7 +2,9 @@
 
 **Native HTTPS in QEMU** · [Build, test and security boundaries](docs/native-https.md)
 
-`SecureMac` runs the 30 MCP tools in one PowerPC app, including TLS 1.3, HTTP, JSON-RPC, PNG and MacBinary. It requires a pinned client certificate and **Allow Control** in the guest. The HTTPS build uses disposable credentials and a restricted QEMU network. It has no Python server or translation process. Keep using the paired prototype on physical hardware.
+`SecureMac` runs 38 MCP tools in one PowerPC app, including TLS 1.3, HTTP, JSON-RPC, PNG and MacBinary. It requires a pinned client certificate and **Allow Control** in the guest. The HTTPS build uses disposable credentials and a restricted QEMU network. It has no Python server or translation process. Keep using the paired prototype on physical hardware.
+
+The [eight additional tools](docs/native-extensions.md) wait for windows and dialogs, inspect standard controls, search a specified folder, copy, move or rename files, and report system information. They run only in the authenticated HTTPS build.
 
 **Offline tool port** · [Tool-by-tool results and transfer contract](docs/native-tools.md)
 

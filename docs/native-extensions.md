@@ -1,0 +1,50 @@
+# Additional HTTPS tools for Mac OS 9
+
+The [single PowerPC app](native-https.md) now exposes 38 tools after client certificate verification and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The plain HTTP demo still has two read-only tools. All eight additions use the existing `classic_mac_` prefix and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+
+## Windows, dialogs and controls
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `wait_for_window` | Optional `owner`, `title` and `timeout_ms`. Matches a visible window of the foreground application, including a standard dialog. |
+| `wait_for_dialog` | Same filters, restricted to windows with the Dialog Manager kind. A custom window that resembles a dialog may never match. |
+| `get_window_controls` | Optional `owner` and `title` guard the first visible foreground window. Returns global bounds, visible and enabled state, and labels and types where the standard records identify them. |
+
+Title and process name matching is exact, case-insensitive and accent-sensitive. Waits default to 3,000 ms with a 10,000 ms maximum. Zero performs one sample. The Mac yields between samples and rechecks local approval. One cooperative Toolbox call or a foreground task that holds the CPU can delay a response. A timed-out wait returns `matched: false`, `timedOut: true` and elapsed guest milliseconds. A successful match includes owner, title, dialog flag and global bounds. Only one request executes at a time. Do the action that triggers a dialog **before** waiting for it.
+
+[Inspection](../native/secure/inspect.c) copies a bounded snapshot before yielding to another task. It checks at most 128 windows, 128 dialog items and 32 controls. Standard button, checkbox and radio labels are supported. Unknown definitions in ordinary windows return null type and label. Dialog text, editable values, custom items, private control data and background application windows are excluded. Check `limitations`, `omitted` and `truncated`. There is no accessibility tree for arbitrary custom drawing.
+
+## File operations
+
+[File Manager implementation](../native/secure/file_tools.c) uses full HFS paths with colon separators and Mac Roman names. No tool accepts an overwrite option. No delete tool is provided.
+
+| Tool | Arguments and behavior |
+| --- | --- |
+| `search_files` | An explicit folder `path` and at least one of `name`, `pattern`, `extension`, `file_type` or `creator`. Choose one of name and pattern. Other filters are combined. |
+| `copy_file` | `source` and `destination` are full file paths. Creates an app-owned staging file in the destination directory and publishes it by a non-replacing rename. |
+| `rename_file` | `source` is a full file path. `new_name` is one leaf, up to 31 Mac Roman bytes. The parent remains unchanged. |
+| `move_file` | `source` and `destination` are full file paths with the same leaf in different folders on the **same volume**. Uses [catalog move](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf#page=196). A cross-volume move returns an error without copying or removing the source. |
+
+Search defaults to the immediate folder and 32 matches. `max_depth` ranges from 0 to 4 and `limit` from 1 to 64. Traversal stops at 512 catalog entries or about three seconds. Results include the path, type, creator, Finder flags and both fork lengths. Check `truncated` and narrow the search if needed. Only real subfolders are traversed. Aliases are not followed. Exact names, extensions and `*`/`?` globs fold ASCII case. Specify the extension without its dot. Four-byte type and creator codes are case-sensitive. A missing or unreadable scope returns an error.
+
+Copies use two 16 KiB buffers, with a 128 MiB combined fork limit. The app compares every byte of both staged forks against the source, rechecks file identity and size, and sets catalog dates, Finder information and extended metadata. Volume-local desktop comment and put-away IDs are cleared. The tool does not clone permission records or lock state. Keep the source stable while copying. Normal failures clean up the app-owned temporary file after checking its identity. An uncertain staging identity stops cleanup and reports an error. A crash can leave a temporary file. Same-volume move and rename keep the original file's catalog identity.
+
+## System information
+
+`get_system_info` takes no arguments beyond the optional target. [System reporting](../native/secure/system.c) uses [Gestalt](https://www.ioi-xd.net/os9docs/Gestalt_8h.html) and QuickDraw. It reports Mac OS version, recognized PowerPC model, reported processor code and clock in hertz, physical and logical memory, available temporary memory, mounted disk capacity and free bytes, and active display geometry and depth. Volume indices replace disk names. The limits are 32 volumes and 16 display records. Missing measurements are null. In particular, `TempFreeMem` measures temporary allocation space, so `freePhysicalBytes` is null.
+
+## Verified in the disposable Vega lab
+
+Follow [the HTTPS build and QEMU procedure](native-https.md#reproduce-on-vega) using the current checkout and the test-only `jsonschema` dependency. The `tools` run requires a fresh synthetic desktop, the expected untitled test disk and ToolTarget from the MCP TLS disc. It launches the fixture, toggles a real modeless dialog with Command-D, and checks actual results in both apps. For a wait-cancellation test, use `"$py" -IB tools/secure-test.py cancel` in place of `stop`. Both revoke approval and exit the guest application. Finish by shutting down the guest. The independent HTTP test is `node tools/native-wire.mjs --kit` against the [two-tool lab](native-lab.md#reproduce-the-test).
+
+| Check | Observed on December 22, 2026 |
+| --- | --- |
+| Build | `scratch/secure/SecureMac.bin`, 546,560 bytes. Data fork 545,900 bytes, resource fork 428 bytes. SHA-256 `b13cc400365304d3915804c541382782188ab69173acd265ddb0715d94436f6a`. |
+| Python MCP SDK | 38 unique tool schemas with JSON Schema checks. All 30 previous tools and eight additions passed on three consecutive runs with 92 calls each. |
+| Foreground | Checked the server's Stop & Quit button, owner mismatch, window poll, dialog timeout, matching title, checkbox, disabled and enabled buttons, bounds and dialog disappearance. Local Command-Q interrupted a ten-second wait without returning application data. |
+| Files | Found exact, wildcard, extension and type/creator matches. Exercised depth and result caps, missing scope, non-folder scope, read-only media, no-overwrite refusals for all three mutations and a refused cross-volume move. Compared MacBinary bytes with both forks before and after operations and verified unchanged sources. The separate 1,081,728-byte transfer measured 1,316 KiB/s up and 1,607 KiB/s down. |
+| System | OS 9.2.1, PowerPC G4 at 900,000,000 Hz **as reported by the emulator**, 96 MiB physical RAM, 1024 × 768 at 32 bits. Capacity and free byte values checked against the separate volume tool. |
+| TypeScript MCP SDK | Discovered 38 tools on revision 2026-07-28. Ran target, ping and about. Over 100 timed about calls, connection reuse gave 16.3 ms median and 71.7 ms p95. Fresh connections gave 83.5 ms median and 101.3 ms p95. Reported free heap was steady at 1,704 KiB during both samples. |
+| Access | No TLS handshake before approval, after quit or after relaunch with no key medium. Negative certificate, HTTP framing and transport checks passed. The two-tool HTTP guest refused all 36 other names under both revisions, 114 checks in total. Native sanitizer checks included 13 invalid extension arguments. The original 15 unit tests passed. |
+
+Measurements are specific to the isolated emulator. The lab restrictions and [deployment gaps](native-https.md#before-deployment) still apply. No physical device, desktop client registration, cloud connector or live user data was used.

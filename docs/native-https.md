@@ -1,5 +1,7 @@
 # Native HTTPS on Mac OS 9
 
+This page records the first HTTPS milestone at `52da78f`. The [expanded build](native-extensions.md) now has 38 tools, with updated measurements and file, window and system operations. The setup and security requirements below apply to both builds.
+
 **SecureMac served all 30 tools directly to an MCP client in a disposable Mac OS 9.2.1 guest.** One PowerPC application handles TCP, TLS 1.3, HTTP, JSON-RPC, the Toolbox operations, file forks and PNG compression. Python and Node are independent test clients on Vega. No Python interpreter, translation server or shared folder is involved in guest requests. ToolTarget is a test fixture, never a server dependency.
 
 This is a **QEMU-only build**. Keep it in private scratch. It requires a fresh key disc at each cold boot, the guest's lab IP and the QEMU forwarder. Do not deploy it to AFP, use it on a physical Mac, expose a guest port on the LAN or connect a public tunnel. The original [paired system](design.md) remains independent.
@@ -15,7 +17,7 @@ MCP client on Vega → https://127.0.0.1:19862/mcp → QEMU restricted TCP forwa
 * Each run creates a separate private directory, CA, one-day server and client certificates, negative-test clients and 16 KiB of host CSPRNG input. Only the server private key crosses into the VM. The application CD and executable contain no keys. A separate boot-specific HFS CD provides the server identity, CA certificate, expected public client certificate, UTC boot epoch and one-use input for the PSA random generator. Never save or resume a guest snapshot or reuse the key image. A copy would duplicate key and random generator state.
 * [Startup](../native/secure/identity.c) checks the certificate/key pair, ejects the disc and confirms the key file's volume is absent. The QMP test driver then detaches the image from QEMU and unlinks it before sending **Allow Control**. The app starts listening only after local foreground approval. Quit revokes approval and closes the endpoint. The session limit is 54,000 guest ticks (about 15 minutes). The launcher removes the private run directory on normal exit. A host crash can leave ignored scratch files. Never distribute them.
 * [Mbed TLS 4.1.2](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2) and its bundled TF-PSA-Crypto are built for PowerPC. The [TLS handler](../native/secure/https.c) requires TLS 1.3, ephemeral key exchange, ChaCha20-Poly1305 with SHA-256, required client verification and an exact match to the one pinned client leaf. Both endpoints use P-256 signing keys. The client checks the run CA and IP subject alternative name. There is no bearer fallback, session resumption, 0-RTT or reuse of the paired protocol's keys. The clock uses the host boot epoch plus guest ticks. No tick count, pointer movement or Toolbox PRNG supplies entropy.
-* The [router](../native/kit/schema.c) checks both live TLS state and local approval. A request cannot set either. The offline fixture entry point is excluded at compile time. All 30 tools share one authorization level. Approving the test client gives it broad control of the whole guest, including reading and writing files and launching executable code. This requires a trusted client and disposable machine. Path filters alone cannot contain an authorized desktop controller.
+* The [router](../native/kit/schema.c) checks both live TLS state and local approval. A request cannot set either. The offline fixture entry point is excluded at compile time. All enabled tools share one authorization level. Approving the test client gives it broad control of the whole guest, including reading and writing files and launching executable code. This requires a trusted client and disposable machine. Path filters alone cannot contain an authorized desktop controller.
 
 ## Protocol and resource budget
 
@@ -50,7 +52,7 @@ tools/kit-test.sh
 tools/secure-qemu.sh
 ```
 
-In a second terminal in the same checkout, use Node 22 with `@modelcontextprotocol/client@2.6.0` installed in `scratch/sdk` and a Python test environment with `mcp==1.30.0`, httpx and Pillow. The QMP screenshots are local checks of the disposable guest. Keep them private.
+In a second terminal in the same checkout, use Node 22 with `@modelcontextprotocol/client@2.6.0` installed in `scratch/sdk` and a Python test environment with `mcp==1.30.0`, httpx, jsonschema and Pillow. The QMP screenshots are local checks of the disposable guest. Keep them private.
 
 ```sh
 export NATIVE_SECURE=1
@@ -92,7 +94,7 @@ QEMU 11.1.3 ran mac99 with PMU, an emulated sungem adapter, 96 MiB RAM and a 102
 | Failures | No TLS before approval or after quit. Rejected plaintext, TLS 1.2, absent certificate, untrusted client, a second valid client from the same CA, Origin, wrong Host and bearer. The client rejected an untrusted server and wrong hostname. A partial request timed out with HTTP 408. Command-Q interrupted another without a tool reply. |
 | Isolation and regressions | QMP and lsof showed one loopback listener only. Key media were detached before approval. The network-free ToolBench passed all 30 tools and 16 checks. The HTTP guest passed 98 checks including denials of the other 28 tool names on both revisions. Both native host suites passed with ASan and UBSan. All 15 paired tests passed. |
 
-The tested `scratch/secure/SecureMac.bin` SHA-256 was `da1744092f06efad5c71a5966bbbf9f16964829cfdd6fac93fb514eebe78c49c`. Rebuilds may differ. Early runs found an occasional failed read of foreground windows after input and a slow close with the Node client. The final run includes bounded read-only retries and drains leftover encrypted close data before closing Open Transport.
+The milestone `scratch/secure/SecureMac.bin` SHA-256 was `da1744092f06efad5c71a5966bbbf9f16964829cfdd6fac93fb514eebe78c49c`. Rebuilds may differ. Early runs found an occasional failed read of foreground windows after input and a slow close with the Node client. The final run includes bounded read-only retries and drains leftover encrypted close data before closing Open Transport.
 
 ## Before deployment
 

@@ -315,6 +315,18 @@ static bool sample_front(void) {
     return !memcmp(&before, &after, sizeof before);
 }
 
+#ifdef KIT_HTTPS
+/* Reuse the foreground-only Time Manager sample. The caller must take
+   a bounded snapshot synchronously, before yielding to any other task. */
+bool foreground_windows(WindowPeek *windows, Str255 owner) {
+    if (!sample_front())
+        return false;
+    *windows = job.windows;
+    memcpy(owner, job.app, 1 + job.app[0]);
+    return true;
+}
+#endif
+
 static void mouse(Request *r) {
     int x = num(r, 0), y = num(r, 1), clicks = num(r, 2);
     bool drag = r->count == 5;

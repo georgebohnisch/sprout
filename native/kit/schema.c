@@ -85,12 +85,56 @@ const Tool tools[ToolCount] = {
                     "Read one byte range into structuredContent.data as base64. Continue at "
                     "nextOffset. Filename is a label.",
                     READ,
-                    {Path, Filename, -MacBinary, -Offset, -Length}}};
+                    {Path, Filename, -MacBinary, -Offset, -Length}},
+#ifdef KIT_HTTPS
+    [T_WaitWindow] = {"wait_for_window",
+                      "Wait up to timeout_ms for a visible foreground-app window. Optional exact title "
+                      "and owner. Zero polls once.",
+                      READ,
+                      {-Title, -Owner, -TimeoutMs}},
+    [T_WaitDialog] = {"wait_for_dialog",
+                      "Wait for a visible standard Dialog Manager dialog. Optional exact title and "
+                      "foreground owner.",
+                      READ,
+                      {-Title, -Owner, -TimeoutMs}},
+    [T_Controls] = {"get_window_controls",
+                    "Inspect standard controls on the first visible foreground window. Optional owner "
+                    "and title guards. Custom content is omitted.",
+                    READ,
+                    {-Owner, -Title}},
+    [T_Search] =
+        {"search_files",
+         "Search an explicit HFS folder for files by name or * and ? pattern, extension (no dot), "
+         "file_type or creator. Combine filters. max_depth defaults to 0. Up to 512 catalog entries.",
+         READ,
+         {Path, -Name, -NamePattern, -Extension, -FileType, -Creator, -Depth, -Limit}},
+    [T_MoveFile] = {"move_file",
+                    "Move a file into another folder on this volume. Supply full source and "
+                    "destination paths with the same leaf. Never replaces.",
+                    CHANGE,
+                    {SourcePath, DestPath}},
+    [T_RenameFile] = {"rename_file",
+                      "Rename a file within its current folder. Supply full source path and a single "
+                      "new_name. Never replaces.",
+                      CHANGE,
+                      {SourcePath, LeafName}},
+    [T_CopyFile] = {"copy_file",
+                    "Copy both forks and Finder information to an absent destination. Supply two full "
+                    "HFS file paths.",
+                    ACTION,
+                    {SourcePath, DestPath}},
+    [T_System] = {"get_system_info",
+                  "Read reported CPU, clock, Mac OS, memory, disk space and display configuration.",
+                  READ,
+                  {0}},
+#endif
+};
 static const char *names[FieldCount] = {
-    "",         "x",         "y",         "width", "height", "step",   "menu",      "item",
-    "clicks",   "x1",        "y1",        "x2",    "y2",     "key",    "modifiers", "text",
-    "path",     "creator",   "name",      "app",   "event",  "offset", "length",    "overwrite",
-    "filename", "macbinary", "file_type", "data",  "total",  "target"};
+    "",           "x",         "y",         "width",     "height", "step",   "menu",        "item",
+    "clicks",     "x1",        "y1",        "x2",        "y2",     "key",    "modifiers",   "text",
+    "path",       "creator",   "name",      "app",       "event",  "offset", "length",      "overwrite",
+    "filename",   "macbinary", "file_type", "data",      "total",  "target", "owner",       "title",
+    "timeout_ms", "pattern",   "extension", "max_depth", "limit",  "source", "destination", "new_name"};
 #define STR "\"type\":\"string\""
 #define INT "\"type\":\"integer\""
 #define BOOL "\"type\":\"boolean\""
@@ -98,6 +142,15 @@ static const char *schema(enum ToolID t, int f) {
     switch (f) {
     case Text:
         return t == T_TypeText ? STR ",\"maxLength\":2048" : STR ",\"maxLength\":32768";
+    case TimeoutMs:
+        return INT ",\"minimum\":0,\"maximum\":10000,\"default\":3000";
+    case Limit:
+        return INT ",\"minimum\":1,\"maximum\":64,\"default\":32";
+    case Depth:
+        return INT ",\"minimum\":0,\"maximum\":4,\"default\":0";
+    case LeafName:
+    case Extension:
+        return STR ",\"minLength\":1,\"maxLength\":31";
     case Step:
         return INT ",\"enum\":[1,2,4],\"default\":1";
     case Clicks:
@@ -162,6 +215,12 @@ static void catalog(Output *o) {
         puts_json(o, "]");
         if (t == T_Launch)
             puts_json(o, ",\"oneOf\":[{\"required\":[\"path\"]},{\"required\":[\"creator\"]}]");
+#ifdef KIT_HTTPS
+        if (t == T_Search)
+            puts_json(o, ",\"anyOf\":[{\"required\":[\"name\"]},{\"required\":[\"pattern\"]},{"
+                         "\"required\":[\"extension\"]},{\"required\":[\"file_type\"]},{\"required\":["
+                         "\"creator\"]}],\"not\":{\"required\":[\"name\",\"pattern\"]}");
+#endif
         puts_json(o, "}}");
     }
     puts_json(o, "]");
@@ -184,7 +243,11 @@ static bool path_ok(char *s, enum ToolID id) {
     if (s[size - 1] == ':') {
         if (id == T_CreateFolder)
             s[size - 1] = 0;
-        else if (id != T_Folder)
+        else if (id != T_Folder
+#ifdef KIT_HTTPS
+                 && id != T_Search
+#endif
+        )
             return false;
     }
     if (!strchr(s, ':'))
@@ -208,6 +271,14 @@ static bool path_ok(char *s, enum ToolID id) {
     return true;
 }
 static bool value(Call *c, int f, yyjson_val *v) {
+    if (f == TimeoutMs || f == Depth || f == Limit) {
+        if (!yyjson_is_uint(v) || yyjson_get_uint(v) > (f == TimeoutMs ? 10000u
+                                                        : f == Depth   ? 4u
+                                                                       : 64u))
+            return false;
+        c->n[f] = (uint32_t)yyjson_get_uint(v);
+        return f != Limit || c->n[f] > 0;
+    }
     if (f == Overwrite || f == MacBinary) {
         if (!yyjson_is_bool(v))
             return false;
@@ -252,8 +323,15 @@ static bool value(Call *c, int f, yyjson_val *v) {
         return n <= 63;
     if (!n || n > 255)
         return false;
-    if (f == Path)
+    if (f == Path || f == SourcePath || f == DestPath)
         return path_ok(s, c->id);
+    if (f == LeafName || f == Extension) {
+        if (n > 31 || strpbrk(s, ":/") || *s == '.')
+            return false;
+        char full[40];
+        snprintf(full, sizeof full, "Disk:%s", s);
+        return path_ok(full, c->id);
+    }
     if (f == FileType || f == Creator)
         return n == 4;
     if (f == Event)
@@ -282,6 +360,8 @@ static bool object(yyjson_val *o) {
 static bool arguments(Call *c, yyjson_val *args) {
     const Tool *tool = &tools[c->id];
     c->n[Step] = c->n[Clicks] = c->n[MacBinary] = 1;
+    c->n[TimeoutMs] = 3000;
+    c->n[Limit] = 32;
     c->n[Length] = 16384;
     c->s[Modifiers] = "";
     c->s[App] = "Finder";
@@ -308,6 +388,12 @@ static bool arguments(Call *c, yyjson_val *args) {
     for (int j = 0; tool->fields[j]; j++)
         if (tool->fields[j] > 0 && !c->present[tool->fields[j]])
             return false;
+#ifdef KIT_HTTPS
+    if (c->id == T_Search)
+        return !(c->present[Name] && c->present[NamePattern]) &&
+               (c->present[Name] || c->present[NamePattern] || c->present[Extension] ||
+                c->present[FileType] || c->present[Creator]);
+#endif
     return c->id != T_Launch || c->present[Path] != c->present[Creator];
 }
 

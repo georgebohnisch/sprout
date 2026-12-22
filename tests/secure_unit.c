@@ -89,5 +89,35 @@ int main(void) {
     assert(strstr(sink, "\"resultType\":\"complete\"") && !x.reuse && invoked == 1);
     assert(post(PING, LEGACY "Connection: keep-alive\r\n") == 200 && x.reuse && invoked == 2);
     assert(strstr(sink, "pong") && !kit_live());
+    const char *invalid[][2] = {
+        {"wait_for_window", "{\"timeout_ms\":10001}"},
+        {"wait_for_dialog", "{\"timeout_ms\":-1}"},
+        {"get_window_controls", "{\"owner\":\"\"}"},
+        {"get_system_info", "{\"username\":true}"},
+        {"search_files", "{\"name\":\"test\"}"},
+        {"search_files", "{\"path\":\"Disk:Folder\"}"},
+        {"search_files", "{\"path\":\"Disk:\",\"name\":\"x\",\"pattern\":\"*\"}"},
+        {"search_files", "{\"path\":\"Disk:\",\"pattern\":\"*\",\"limit\":65}"},
+        {"search_files", "{\"path\":\"Disk:\",\"pattern\":\"*\",\"max_depth\":5}"},
+        {"rename_file", "{\"source\":\"Disk:Before\",\"new_name\":\"Bad:Leaf\"}"},
+        {"rename_file", "{\"source\":\"Disk:Before\",\"new_name\":\"Classic Key\"}"},
+        {"copy_file", "{\"source\":\"Disk:Before\",\"destination\":\"Disk:After\",\"overwrite\":true}"},
+        {"move_file", "{\"source\":\"Run Keys:Private\",\"destination\":\"Disk:Private\"}"},
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+        char body[512];
+        snprintf(body, sizeof body,
+                 "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/"
+                 "call\",\"params\":{\"name\":\"classic_mac_%s\",\"arguments\":%s}}",
+                 invalid[i][0], invalid[i][1]);
+        assert(post(body, LEGACY) == 200 && strstr(sink, "-32602") && invoked == 2);
+    }
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", LEGACY) == 200);
+    yyjson_doc *catalog = yyjson_read(sink, used, 0);
+    assert(catalog);
+    yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(catalog), "result");
+    assert(yyjson_arr_size(yyjson_obj_get(result, "tools")) == 38);
+    yyjson_doc_free(catalog);
+    puts("PASS 38 HTTPS schemas and 13 invalid extension argument cases");
     puts("PASS HTTPS guards, mid-call revocation, byte fragmentation, framing, metadata and routing");
 }

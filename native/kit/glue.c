@@ -1,6 +1,9 @@
 /* Local replacement for the paired agent's binary network callbacks.
    Reuse the Toolbox operations unchanged, without opening a socket. */
 #include "glue.h"
+#ifdef KIT_HTTPS
+#include "extra.h"
+#endif
 #include <stdarg.h>
 #include <ctype.h>
 
@@ -283,6 +286,22 @@ void run_tool(Call *c, Output *o) {
     uint32_t *n = c->n;
     bool ack = false;
     switch (c->id) {
+#ifdef KIT_HTTPS
+    case T_WaitWindow:
+    case T_WaitDialog:
+    case T_Controls:
+        inspect_window(c, o);
+        return;
+    case T_Search:
+    case T_MoveFile:
+    case T_RenameFile:
+    case T_CopyFile:
+        file_tool(c, o);
+        return;
+    case T_System:
+        system_info(o);
+        return;
+#endif
     case T_Targets:
         r.op = "ping";
         dispatch(&r);

@@ -19,6 +19,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 import httpx
+import jsonschema
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from PIL import Image
@@ -171,9 +172,11 @@ async def exercise(session):
     await session.send_ping()
     catalog = (await session.list_tools()).tools
     names = {t.name for t in catalog}
-    assert len(names) == len(catalog) == 30
+    assert len(names) == len(catalog) == 38
     assert all(t.inputSchema["additionalProperties"] is False for t in catalog)
-    print("PASS Python MCP", version("mcp"), VERSION, "initialize, ping, 30 schemas", flush=True)
+    for tool in catalog:
+        jsonschema.Draft202012Validator.check_schema(tool.inputSchema)
+    print("PASS Python MCP", version("mcp"), VERSION, "initialize, ping, 38 schemas", flush=True)
     seen = set()
     times = []
 
@@ -183,7 +186,7 @@ async def exercise(session):
         start = time.monotonic()
         reply = await session.call_tool(tool, kwargs)
         times.append((time.monotonic() - start) * 1000)
-        assert bool(reply.isError) == fails, tool
+        assert bool(reply.isError) == fails, (tool, reply.content[0].text[:120] if reply.isError else "unexpected success")
         assert len(reply.content) == 1
         if not fails:
             seen.add(tool)
@@ -207,6 +210,30 @@ async def exercise(session):
     assert "MCP TLS:" in volumes and "untitled:" in volumes.lower() and "Run Keys" not in volumes
     assert "ToolTarget" not in await call("list_processes")
     await front("SecureMac")
+    stats = await call("get_system_info")
+    assert stats["os"] == "9.2.1" and stats["physicalBytes"] == 96 * 1024**2
+    assert stats["freeTemporaryBytes"] > 0 and stats["freePhysicalBytes"] is None
+    assert stats["clockHz"] is None or stats["clockHz"] > 0
+    assert stats["volumesComplete"] and len(stats["volumes"]) == 2
+    assert all(0 <= v["freeBytes"] <= v["capacityBytes"] and v["capacityBytes"] > 0
+               for v in stats["volumes"])
+    reported = re.findall(r"(\d+) KiB free of (\d+) KiB", volumes)
+    assert len(reported) == len(stats["volumes"])
+    for disk, (free, capacity) in zip(stats["volumes"], reported):
+        assert disk["capacityBytes"] // 1024 == int(capacity)
+        assert abs(disk["freeBytes"] // 1024 - int(free)) < 128
+    assert any(d["width"] == 1024 and d["height"] == 768 and d["main"] and d["depth"] == 32
+               for d in stats["displays"])
+    print("PASS system metrics, CPU", stats["cpuModel"], "clock Hz", stats["clockHz"], flush=True)
+    window = await call("wait_for_window", owner="SecureMac", title="Classic MCP HTTPS", timeout_ms=1200)
+    assert window["matched"] and not window["dialog"]
+    assert (await call("wait_for_window", owner="Absent", timeout_ms=0, fails=True))["timedOut"]
+    assert (await call("wait_for_dialog", owner="SecureMac", timeout_ms=220, fails=True))["timedOut"]
+    controls = await call("get_window_controls", owner="SecureMac")
+    assert controls["controls"] and controls["limitations"] and controls["controls"][0]["visible"]
+    assert controls["controls"][0]["label"] == "Stop & Quit"
+    await call("get_window_controls", owner="Absent", fails=True)
+    print("PASS window, standard control bounds and timeouts", flush=True)
     for step in [1, 2, 4]:
         img = await call("screenshot", x=60, y=164, width=128, height=32, step=step)
         assert img.type == "image" and img.mimeType == "image/png"
@@ -240,10 +267,15 @@ async def exercise(session):
             assert out["total"] == len(sample) and out["nextOffset"] == start + len(block)
             assert out["eof"] == (start + len(block) == len(sample))
 
-    async def download(expected):
+    async def download(expected, path=dest, name=b"Forks"):
+        if name != b"Forks":
+            header = bytearray(expected[:128])
+            header[2:7] = name
+            header[124:126] = struct.pack(">H", binascii.crc_hqx(header[:124], 0))
+            expected = header + expected[128:]
         output = bytearray()
         while True:
-            out = await call("download_file", path=dest, filename="test.bin",
+            out = await call("download_file", path=path, filename="test.bin",
                              offset=len(output), length=32768)
             assert out["macbinary"] and out["total"] == len(expected)
             block = base64.b64decode(out["data"], validate=True)
@@ -261,6 +293,44 @@ async def exercise(session):
     listing = await call("list_folder", path=directory + ":")
     assert "TEXT/Tst9" in listing and "33001 + 157 bytes" in listing and "Kit-" not in listing
     await download(sample)
+    nested = directory + ":Folder"
+    await call("create_folder", path=nested)
+    clone = nested + ":Forks"
+    moved = nested + ":Moved"
+    final = directory + ":Moved"
+    await call("copy_file", source=dest, destination=clone)
+    await call("copy_file", source=source, destination=clone, fails=True)
+    await call("copy_file", source=dest, destination="MCP TLS:ReadOnly", fails=True)
+    await call("copy_file", source=dest, destination=dest, fails=True)
+    await call("rename_file", source=dest, new_name="Source.c", fails=True)
+    await call("move_file", source=dest, destination=clone, fails=True)
+    await call("move_file", source=dest, destination="MCP TLS:Forks", fails=True)
+    await call("copy_file", source=nested, destination=directory + ":Bad", fails=True)
+    await download(sample, clone)
+    await download(sample)
+    await call("rename_file", source=clone, new_name="Moved")
+    await call("download_file", path=clone, filename="none", fails=True)
+    assert (await call("search_files", path=directory, name="Moved"))["files"] == []
+    found = await call("search_files", path=directory, pattern="m?v*", file_type="TEXT",
+                       creator="Tst9", max_depth=1)
+    assert len(found["files"]) == 1 and not found["truncated"]
+    row = found["files"][0]
+    assert row["path"] == moved and row["dataBytes"] == 33001 and row["resourceBytes"] == 157
+    assert row["file_type"] == "TEXT" and row["creator"] == "Tst9"
+    assert (await call("search_files", path=directory, extension="C"))["files"][0]["path"] == source
+    assert (await call("search_files", path=directory, name="Missing"))["files"] == []
+    assert (await call("search_files", path=directory, name="forks"))["files"][0]["path"] == dest
+    subset = await call("search_files", path=directory, pattern="*", limit=1)
+    assert subset["truncated"] and len(subset["files"]) == 1
+    await call("search_files", path=source, pattern="*", fails=True)
+    await call("search_files", path=nested + ":Missing", pattern="*", fails=True)
+    await call("move_file", source=moved, destination=final)
+    assert (await call("search_files", path=nested, pattern="*"))["files"] == []
+    await download(sample, final, b"Moved")
+    listing = await call("list_folder", path=directory + ":")
+    assert "CMCP-copy-" not in listing and "Source.c" in listing
+    assert await call("read_text", path=source) == "café\nline 2"
+    print("PASS scoped search, copy, rename, move, no replacement, cross-volume refusal and both forks", flush=True)
     await call("download_file", filename="raw", path=dest, macbinary=False, fails=True)
     await call("write_text", path=dest, text="New", overwrite=True)
     await download(macbinary(b"New", resources))
@@ -287,6 +357,19 @@ async def exercise(session):
     after = await call("get_front_window")
     events = 2 if "Fixture O1" in title else 1
     assert f"Fixture O{events} D1 M1 C1 G1 K1 T7" in after
+    await call("key_press", key="d", modifiers="cmd")
+    dialog = await call("wait_for_dialog", owner="ToolTarget", title="Test Dialog", timeout_ms=3500)
+    assert dialog["matched"] and dialog["dialog"]
+    controls = await call("get_window_controls", owner="ToolTarget", title="Test Dialog")
+    items = {i["label"]: i for i in controls["controls"]}
+    assert set(items) == {"Preview", "Unavailable", "Done"}
+    assert not items["Unavailable"]["enabled"] and items["Done"]["enabled"]
+    assert items["Done"]["type"] == "button" and items["Preview"]["type"] == "checkbox"
+    assert all(i["visible"] and i["bounds"]["right"] > i["bounds"]["left"] for i in items.values())
+    assert controls["omitted"] >= 1 and not controls["truncated"]
+    await call("key_press", key="d", modifiers="cmd")
+    assert (await call("wait_for_dialog", title="Test Dialog", timeout_ms=350, fails=True))["timedOut"]
+    print("PASS standard dialog, labels, checkbox, bounds, disabled button, disappearance", flush=True)
     await call("activate_app", name="SecureMac")
     await front("SecureMac")
     await call("activate_app", name="ToolTarget")
@@ -301,7 +384,7 @@ async def exercise(session):
     await front("SecureMac")
     assert seen == names
     print("PASS fixture received open, document, menu, click, drag, Return, text and quit")
-    print("PASS all 30 via HTTPS,", len(times), "calls, median", round(sorted(times)[len(times)//2]), "ms")
+    print("PASS all 38 via HTTPS,", len(times), "calls, median", round(sorted(times)[len(times)//2]), "ms")
 
 
 async def suite():
@@ -317,14 +400,21 @@ def tools():
     asyncio.run(asyncio.wait_for(suite(), 180))
 
 
-def stop():
+def stop(waiting=False):
     """Revoke consent during a verified but unfinished request."""
     ping()
     status, content = request(dict(PING, params={"name": "classic_mac_heartbeat"}))
     assert status == 200 and b"Front: SecureMac," in content
     with opened(context()) as s:
-        s.sendall(b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:19862\r\n")
-        time.sleep(.4)
+        packet = b"POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:19862\r\n"
+        if waiting:
+            params = {"name": "classic_mac_wait_for_dialog",
+                      "arguments": {"owner": "SecureMac", "title": "Absent", "timeout_ms": 10000}}
+            body = json.dumps(dict(PING, params=params)).encode()
+            packet += "".join(f"{k}: {v}\r\n" for k, v in HEADERS.items()).encode()
+            packet += f"Content-Length: {len(body)}\r\n\r\n".encode() + body
+        s.sendall(packet)
+        time.sleep(.5)
         started = time.monotonic()
         subprocess.run(["node", HERE.parents[1] / "tools/native-qmp.mjs", "quit-app"],
                        env=dict(os.environ, NATIVE_SECURE="1"), check=True, timeout=3)
@@ -334,8 +424,12 @@ def stop():
         except (ssl.SSLEOFError, ConnectionResetError):
             pass
         assert time.monotonic() - started < 3
-    print("PASS Command-Q closed the unfinished request without application data")
+    print("PASS Command-Q canceled", "10s dialog wait" if waiting else "partial request", "without application data")
     off()
+
+
+def cancel():
+    stop(waiting=True)
 
 
 async def large_file():
@@ -382,6 +476,6 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run with assertions")
     parser = argparse.ArgumentParser(description=__doc__)
-    tests = {"off": off, "ping": ping, "guards": guards, "tools": tools, "transfer": transfer, "stop": stop}
+    tests = {"off": off, "ping": ping, "guards": guards, "tools": tools, "transfer": transfer, "stop": stop, "cancel": cancel}
     parser.add_argument("test", choices=tests)
     tests[parser.parse_args().test]()

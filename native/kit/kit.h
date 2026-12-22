@@ -52,6 +52,16 @@ enum ToolID {
     T_WriteText,
     T_Upload,
     T_Download,
+#ifdef KIT_HTTPS
+    T_WaitWindow,
+    T_WaitDialog,
+    T_Controls,
+    T_Search,
+    T_MoveFile,
+    T_RenameFile,
+    T_CopyFile,
+    T_System,
+#endif
     ToolCount
 };
 enum Field {
@@ -85,6 +95,16 @@ enum Field {
     Data,
     Total,
     Target,
+    Owner,
+    Title,
+    TimeoutMs,
+    NamePattern,
+    Extension,
+    Depth,
+    Limit,
+    SourcePath,
+    DestPath,
+    LeafName,
     FieldCount
 };
 typedef struct {

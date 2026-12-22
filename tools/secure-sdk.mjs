@@ -65,8 +65,8 @@ try {
   assert.equal(client.getNegotiatedProtocolVersion(),'2026-07-28');
   assert.equal(client.getServerVersion()?.name,'classic-mac-https');
   const {tools} = await client.listTools();
-  assert.equal(new Set(tools.map(t=>t.name)).size,30);
-  assert.equal(tools.length,30);
+  assert.equal(new Set(tools.map(t=>t.name)).size,38);
+  assert.equal(tools.length,38);
   const call = async (name, args={})=>{
     const reply = await client.callTool({name:'classic_mac_'+name,arguments:args});
     assert.ok(!reply.isError);
@@ -76,7 +76,7 @@ try {
   assert.equal(await call('list_targets'),'local: pong');
   assert.match(await call('get_about'),/Mac OS 9\.2\.1.*98304 KiB/);
   assert.deepEqual(seen,['server/discover','tools/list','tools/call','tools/call','tools/call']);
-  console.log('PASS TypeScript SDK 2026-07-28 discovery, 30 tools, ping, targets, OS 9.2.1');
+  console.log('PASS TypeScript SDK 2026-07-28 discovery, 38 tools, ping, targets, OS 9.2.1');
   if(process.argv.includes('--soak')){
     const times=[],free=[];
     for(let i=0;i<100;i++){
