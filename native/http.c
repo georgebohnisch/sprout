@@ -95,7 +95,7 @@ static int parse_headers(Exchange *x, const char *ticket) {
                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-.^_`|~") !=
             strlen(p))
             return 400;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
         if (same(p, "forwarded") || same(p, "via") || same(p, "x-forwarded-for") ||
             same(p, "x-forwarded-host") || same(p, "x-forwarded-proto") || same(p, "x-real-ip"))
             return 403;
@@ -113,7 +113,7 @@ static int parse_headers(Exchange *x, const char *ticket) {
             fields[i] = trim(value);
         }
     }
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     char local[32];
     snprintf(local, sizeof local, "%s:%d", bound_ip(), LabPort);
     if (!fields[Host] || (!same(fields[Host], LAB_AUTHORITY) && strcmp(fields[Host], local)))
@@ -128,8 +128,8 @@ static int parse_headers(Exchange *x, const char *ticket) {
     /* The transport sets a per-connection budget. Never opt in a client
        implicitly or accept a comma-separated list of connection options. */
     x->reuse = x->reuse && fields[Connection] && same(fields[Connection], "keep-alive");
-#ifdef PINK_MAC
-    int denied = pink_authorize(fields[Auth]);
+#ifdef CLASSIC_MCP
+    int denied = classic_authorize(fields[Auth]);
     if (denied)
         return denied;
 #else
@@ -202,10 +202,10 @@ int response_headers(const Exchange *x, int status, char *buf, size_t size) {
     case 400:
         reason = "Bad Request";
         break;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     case 401:
         reason = "Unauthorized";
-        extra = "WWW-Authenticate: Bearer realm=\"PinkMCP\"\r\n";
+        extra = "WWW-Authenticate: Bearer realm=\"Classic MCP\"\r\n";
         break;
     case 429:
         reason = "Too Many Requests";

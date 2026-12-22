@@ -1,0 +1,15 @@
+Classic MCP 0.4.2 - version change
+
+Quit the previous version first. Disable Launch at startup in that copy before changing applications. The new app recognizes existing settings, tokens, certificates and logs on the same Mac. Its creator and URL are unchanged. Enable startup on the new copy only if desired.
+
+Double-click a failed request for the reason. Copy Error copies the diagnostic. Choose Request to inspect the accepted JSON. Rejected input is discarded. Older rows can lack diagnostic text.
+
+Start Server starts immediately. The app opens stopped. Use Edit > Preferences or Command-comma for settings. The URL is plain text. Use Command-C in Server Status to copy it.
+
+Refresh your MCP client and change saved tool calls to short names such as ping and get_system_info. Old classic_mac_ names are no longer accepted by Classic MCP. Client namespaces are unchanged.
+
+The log automatically records accepted requests in plain text on local disk, even if capture was off in the previous version. Requests may include private files and text. Monitor disk space. Clear Log removes saved entries after confirmation. Quit retains them.
+
+Fresh settings are HTTP, no authentication and server stopped. Anyone on the permitted private LAN can control the Mac after Start Server. For private work enable HTTPS and a bearer token in Edit > Preferences. Existing HTTPS and bearer settings remain protected.
+
+Earlier MCP Identity files and unlock codes belong to a different build. Keep that application and all its files separate. Follow Read Me and docs/classic-mcp.md for setup.

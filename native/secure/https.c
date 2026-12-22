@@ -1,10 +1,10 @@
-/* One serial MCP endpoint. Only the PinkMCP build can select plain HTTP.
+/* One serial MCP endpoint. Only the Classic MCP build can select plain HTTP.
    The chosen connection type is fixed for the full local approval. */
 #include "secure.h"
 #include "identity.h"
 #include "glue.h"
-#ifdef PINK_MAC
-#include "../pink/pink.h"
+#ifdef CLASSIC_MCP
+#include "../classic/classic.h"
 static bool authorized;
 static void *http_peer;
 #endif
@@ -38,7 +38,7 @@ int secure_setup(void) {
     int err = load_identity();
     if (err)
         return err;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     if (!has_certificate())
         return BadChain;
 #endif
@@ -48,7 +48,7 @@ int secure_setup(void) {
         mbedtls_ssl_conf_min_tls_version(&config, MBEDTLS_SSL_VERSION_TLS1_3);
         mbedtls_ssl_conf_max_tls_version(&config, MBEDTLS_SSL_VERSION_TLS1_3);
         mbedtls_ssl_conf_ciphersuites(&config, suites);
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
         mbedtls_ssl_conf_authmode(&config, MBEDTLS_SSL_VERIFY_NONE); /* no TLS client certificate */
 #else
         mbedtls_ssl_conf_authmode(&config, MBEDTLS_SSL_VERIFY_REQUIRED);
@@ -89,7 +89,7 @@ static bool within(uint32_t mark, uint32_t ticks) {
     return (uint32_t)(TickCount() - mark) < ticks;
 }
 static bool transport_live(void) {
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     if (!options.https)
         return http_peer != NULL && within(started, RequestTicks);
 #endif
@@ -99,14 +99,14 @@ static bool allowed(void) {
     return transport_live() && remote_consent();
 }
 bool secure_session(void) {
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     return transport_live() && authorized;
 #else
     return transport_live();
 #endif
 }
-#ifdef PINK_MAC
-int pink_authorize(const char *auth) {
+#ifdef CLASSIC_MCP
+int classic_authorize(const char *auth) {
     authorized = false;
     if (!allowed() || !address_current())
         return 403;
@@ -120,7 +120,7 @@ static bool send_all(const void *data, size_t n) {
     uint32_t mark = TickCount();
     while (n && allowed() && within(mark, WriteTicks)) {
         int written;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
         if (http_peer)
             written = send_transport(http_peer, p, n);
         else
@@ -204,7 +204,7 @@ static int receive(bool continuing) {
             return 413;
         uint8_t *dest = (uint8_t *)request.input + request.used;
         int n;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
         if (http_peer)
             n = recv_transport(http_peer, dest, space);
         else
@@ -214,11 +214,13 @@ static int receive(bool continuing) {
             if (!request.used)
                 mark = TickCount();
             request.used += n;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
             /* Refuse a TLS record or any binary preface on the HTTP listener.
                Never probe a different protocol when parsing fails. */
-            if (http_peer && (request.input[0] < 'A' || request.input[0] > 'Z'))
+            if (http_peer && (request.input[0] < 'A' || request.input[0] > 'Z')) {
+                activity_interrupted("Expected an HTTP request on this port.");
                 return 0;
+            }
 #endif
             int status = handle_http(&request, NULL);
             if (status)
@@ -231,6 +233,12 @@ static int receive(bool continuing) {
             return continuing && !request.used ? IdleEnd : 0;
         }
     }
+#ifdef CLASSIC_MCP
+    if (!allowed())
+        activity_interrupted("Server stopped while reading the request.");
+    else
+        activity_interrupted("Request Timeout. The read deadline expired.");
+#endif
     return 408;
 }
 static int exchange(bool continuing) {
@@ -253,7 +261,7 @@ static int exchange(bool continuing) {
 static int burst(void) {
     int result = 0;
     for (int i = 0; i < MaxBurst && allowed(); i++) {
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
         if (options.https && !has_certificate())
             return 0;
 #else
@@ -265,11 +273,11 @@ static int burst(void) {
         expire_upload();
         request.reuse = i + 1 < MaxBurst;
         streaming = false;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
         authorized = false;
 #endif
         int status = exchange(i != 0);
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
         if (status != IdleEnd)
             activity_finish(status, request.length);
         authorized = false;
@@ -292,7 +300,7 @@ int https_serve(void *peer) {
         return 0;
     started = TickCount();
     verified = streaming = false;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     authorized = false;
     if (!address_current())
         return 0;
@@ -319,7 +327,7 @@ int https_serve(void *peer) {
         } while (retry(err) && remote_consent() && within(started, HandshakeTicks));
         if (!err && remote_consent() && within(started, HandshakeTicks) &&
             mbedtls_ssl_get_version_number(&ssl) == MBEDTLS_SSL_VERSION_TLS1_3
-#ifndef PINK_MAC
+#ifndef CLASSIC_MCP
             && !mbedtls_ssl_get_verify_result(&ssl) && pinned_client(mbedtls_ssl_get_peer_cert(&ssl))
 #endif
         ) {
@@ -337,7 +345,7 @@ int https_serve(void *peer) {
         } else if (!err)
             err = -107;
     }
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     if (err && remote_consent())
         activity_denied(LogTLS);
 #endif

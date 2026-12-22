@@ -3,8 +3,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#ifdef PINK_MAC
-#include "../pink/activity.h"
+#ifdef CLASSIC_MCP
+#include "../classic/activity.h"
 #endif
 
 /* One synchronous request at a time. The sink owns framing and must discard an

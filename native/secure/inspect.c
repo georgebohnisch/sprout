@@ -1,4 +1,5 @@
 #include "extra.h"
+#include <string.h>
 
 /* Copy only the standard, visible Window Manager state while the sampled
    process is suspended. Never retain a foreign pointer across a yield or a
@@ -170,10 +171,10 @@ void inspect_window(Call *c, Output *out) {
     }
     uint32_t ms = (uint32_t)(TickCount() - start) * 1000 / 60;
     if (!found) {
-#ifdef PINK_MAC
-        activity_error(LogError);
-#endif
         const char *message = inspect ? "No matching front window" : "Window wait timed out";
+#ifdef CLASSIC_MCP
+        activity_tool_error(message, strlen(message));
+#endif
         print_json(out,
                    "\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"%s\"}],"
                    "\"structuredContent\":{\"matched\":false,\"timedOut\":%s,\"elapsedMs\":%lu}",

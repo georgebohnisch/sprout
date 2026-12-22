@@ -1,20 +1,26 @@
 # Classic MCP on Mac OS 9
 
-**PinkMCP for Mac OS 9** · [Setup, screenshots, client trust and verification](docs/pink-mac.md)
+**Classic MCP for Mac OS 9** · [Setup, screenshots, client trust and verification](docs/classic-mcp.md)
 
 This single PowerPC app serves 38 native MCP tools. A new installation opens with **Server Stopped**, HTTP and **no authentication**. **Start Server** takes effect immediately. Use it only on a trusted, isolated private LAN. **Anyone on the permitted network can control the Mac while it is running.** HTTP exposes traffic and any token. **Stop Server** disconnects clients and leaves the app open.
 
-Use **Edit → Preferences…** (Command-comma) to select HTTPS, require a bearer token, export the public CA or opt into launching the app at startup. For private work, use both HTTPS and a token. There is no Python bridge, host helper or client certificate requirement. The [Request Log](docs/pink-mac.md#server-status-and-request-log) automatically saves accepted JSON requests, client IP addresses, method or tool names and results on local disk until you clear it. **Request bodies are stored unencrypted** and may include private files and text.
+Use **Edit → Preferences…** (Command-comma) to select HTTPS, require a bearer token, export the public CA or opt into launching the app at startup. For private work, use both HTTPS and a token. There is no Python bridge, host helper or client certificate requirement. The [Request Log](docs/classic-mcp.md#server-status-and-request-log) automatically saves accepted JSON requests, client IP addresses, method or tool names and results on local disk until you clear it. **Request bodies are stored unencrypted** and may include private files and text.
 
-**PinkMCP 0.4.1** advertises 38 short tool names. Refresh the client's tool list and use `ping`, `screenshot` or `get_system_info` directly. The old `classic_mac_` names are no longer accepted by native builds. Client-specific namespaces still apply.
+**Classic MCP 0.4.2** adds [copyable error details](docs/classic-mcp.md#inspect-a-failure). For an upgrade, turn off **Launch at startup** in the previous app first and follow the [upgrade steps](docs/classic-mcp.md#upgrading-to-042). Existing client URLs, tokens, trust and log records carry over.
 
-The [previous mutual TLS build and earlier physical iMac results](docs/pink-mtls-history.md#physical-imac-december-22-2026) are preserved at `9b98bb4`. Its enrollment and unlock code don't apply to this version.
+The server advertises 38 short tool names. Refresh the client's tool list and use `ping`, `screenshot` or `get_system_info` directly. The old `classic_mac_` names are no longer accepted by native builds. Client-specific namespaces still apply.
+
+The [previous mutual TLS build and earlier physical iMac results](docs/legacy-mtls-history.md#physical-imac-december-22-2026) are preserved at `9b98bb4`. Its enrollment and unlock code don't apply to this version.
+
+### Working on the native app
+
+Look for avoidable errors while testing the real workflow. Reproduce a reported failure in an isolated guest and record what the client received and what the Mac actually did. Prefer a small fix with an observable result. Cover consecutive calls, already-completed actions and failure recovery without masking a race with client delays. Document a workaround when the OS imposes a limit. Keep the Mac’s memory and cooperative event loop in mind.
 
 **Native HTTPS in QEMU** · [Build, test and security boundaries](docs/native-https.md)
 
 `SecureMac` runs 38 MCP tools in one PowerPC app, including TLS 1.3, HTTP, JSON-RPC, PNG and MacBinary. It requires a pinned client certificate and **Allow Control** in the guest. The HTTPS build uses disposable credentials and a restricted QEMU network. It has no Python server or translation process. Keep this disposable build in QEMU.
 
-The [eight additional tools](docs/native-extensions.md) wait for windows and dialogs, inspect standard controls, search a specified folder, copy, move or rename files, and report system information. They are available in PinkMCP and the separate SecureMac HTTPS build.
+The [eight additional tools](docs/native-extensions.md) wait for windows and dialogs, inspect standard controls, search a specified folder, copy, move or rename files, and report system information. They are available in Classic MCP and the separate SecureMac HTTPS build.
 
 **Offline tool port** · [Tool-by-tool results and transfer contract](docs/native-tools.md)
 

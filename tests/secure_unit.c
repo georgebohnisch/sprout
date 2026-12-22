@@ -9,8 +9,8 @@ static int invoked;
 static char sink[24576];
 static size_t used;
 static Exchange x;
-#ifdef PINK_MAC
-#include "pink.h"
+#ifdef CLASSIC_MCP
+#include "classic.h"
 #include "lan.h"
 #define SAMPLE_TOKEN "00112233445566778899aabbccddeeff"
 Options options = {.https = true, .bearer = true, .token = SAMPLE_TOKEN};
@@ -19,7 +19,7 @@ static uint32_t tick = 100;
 const char *bound_ip(void) {
     return "10.0.2.15";
 }
-int pink_authorize(const char *value) {
+int classic_authorize(const char *value) {
     return verified && consent ? check_authorization(value, tick) : 403;
 }
 #else
@@ -68,7 +68,7 @@ static int post(const char *body, const char *headers) {
         x.input[x.used++] = wire[i];
         status = handle_http(&x, NULL);
     }
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     activity_finish(status, x.length);
 #endif
     return status;
@@ -83,7 +83,7 @@ static int post(const char *body, const char *headers) {
     START ",\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"" STATELESS_VERSION               \
           "\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
 
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
 static uint32_t seconds;
 uint32_t activity_clock(void) {
     return ++seconds;
@@ -128,27 +128,96 @@ static void test_activity(void) {
     activity_finish(200, 2);
     assert(latest()->result == LogError && latest()->stored == 2);
     activity_denied(LogTLS);
-    assert(log_stats.count == 1 && latest()->peer == ip);
+    assert(log_stats.count == 2 && latest()->peer == ip && !latest()->stored);
     activity_finish(408, 0);
-    assert(log_stats.count == 1 && latest()->result == LogError);
+    assert(log_stats.count == 3 && latest()->result == LogFailed && !latest()->stored);
     assert(log_stats.errors == errors + 3);
     activity_clear();
     assert(log_stats.requests == requests + 10003 && !log_stats.count && !activity_row(0));
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"private-method\"}", LEGACY) == 200);
-    assert(!log_stats.count);
+    assert(latest()->result == LogInvalid && !latest()->stored);
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\\u0000trailer\"}", LEGACY) == 200);
-    assert(!log_stats.count);
+    assert(latest()->result == LogInvalid && !latest()->stored);
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}", LEGACY) == 200);
     assert(latest()->kind == LogPing && latest()->result == LogOK);
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/"
                 "call\",\"params\":{\"name\":\"private-name\"}}",
                 LEGACY) == 200);
-    assert(log_stats.count == 1 && latest()->kind == LogPing);
+    assert(log_stats.count == 4 && latest()->result == LogInvalid && !latest()->stored);
     assert(post(PING, LEGACY) == 200);
     assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
            latest()->bytes == strlen(PING));
     puts("PASS 10,000 exchanges, 64-row index cache, all 38 names, source IP, clock, errors, "
          "private names and mid-call clear");
+}
+
+static void test_diagnostics(void) {
+    extern int simulate_full;
+    extern void assert_no_text(const char *);
+    const char *valid = credential;
+    char text[ErrorBytes], body[64];
+    const char *reason = "Cannot open source (Mac OS error -43)";
+    assert(activity_clear());
+    activity_method("tools/call", 10);
+    activity_tool(T_SetClip);
+    activity_stage("{\"sample\":1}", 12);
+    activity_tool_error(reason, strlen(reason));
+    activity_finish(200, 12);
+    assert(latest()->result == LogError && latest()->diagnostic == strlen(reason));
+    assert(activity_diagnostic(0, text) && !strcmp(text, reason));
+    assert(activity_read(0, 0, body, 12) && !memcmp(body, "{\"sample\":1}", 12));
+    credential = "Authorization: Bearer bad-test-secret\r\n";
+    assert(post("private-denied-data", LEGACY) == 401);
+    credential = valid;
+    assert(post("private-parse-data", LEGACY) == 400);
+    assert(post(START ",\"arguments\":{\"private-invalid-data\":42}}}", LEGACY) == 200);
+    assert(post(PING, LEGACY "Origin: private-origin\r\n") == 403);
+    activity_denied(LogPeer);
+    activity_denied(LogTLS);
+    activity_finish(408, 0);
+    activity_interrupted("Request Timeout. The read deadline expired.");
+    activity_finish(0, 0);
+    activity_tool_error(SAMPLE_TOKEN, TokenChars);
+    activity_finish(0, 0);
+    activity_close();
+    activity_open();
+    assert(!log_problem && log_stats.count == 10);
+    const char *expect[] = {reason,
+                            "HTTP 401  Unauthorized",
+                            "JSON-RPC -32700  Parse error",
+                            "JSON-RPC -32602  Invalid tool request",
+                            "HTTP 403  Forbidden",
+                            "Connection refused",
+                            "TLS handshake failed",
+                            "HTTP 408",
+                            "No complete reply",
+                            "********"};
+    for (unsigned i = 0; i < 10; ++i) {
+        assert(activity_diagnostic(i, text) && strstr(text, expect[i]));
+        if (i)
+            assert(!activity_row(i)->stored && !activity_read(i, 0, body, 1));
+    }
+    assert(activity_diagnostic(9, text) && strstr(text, "No complete reply"));
+    assert_no_text("private-");
+    assert_no_text("bad-test-secret");
+    assert_no_text("Authorization");
+    assert_no_text(SAMPLE_TOKEN);
+    for (int step = 1; step <= 3; step++) {
+        simulate_full = step;
+        activity_stage("{}", 2);
+        activity_tool_error(reason, strlen(reason));
+        activity_finish(200, 2);
+        simulate_full = 0;
+        assert(log_problem == -34 && log_stats.count == 10);
+        activity_close();
+        activity_open();
+        assert(!log_problem && log_stats.count == 10 && activity_diagnostic(0, text) &&
+               !strcmp(text, reason));
+    }
+    assert(activity_clear() && !activity_diagnostic(0, text));
+    assert_no_text(reason);
+    puts("PASS exact tool errors, RPC code and message, transport status, no rejected data, partial "
+         "error/body/index writes, restart and clear");
 }
 
 static void test_bodies(void) {
@@ -164,23 +233,24 @@ static void test_bodies(void) {
     assert_body_file(1, plain, strlen(plain));
     assert(activity_read(0, 0, output, strlen(plain)) && !memcmp(output, plain, strlen(plain)));
     credential = "";
-    assert(post(PING, LEGACY) == 401 && log_stats.count == 1);
+    assert(post(PING, LEGACY) == 401 && !latest()->stored);
     credential = valid;
-    assert(post(PING, LEGACY "Origin: null\r\n") == 403 && log_stats.count == 1);
-    assert(post("{", LEGACY) == 400 && log_stats.count == 1);
-    assert(post(START ",\"arguments\":{\"x\":42}}}", LEGACY) == 200 && log_stats.count == 1);
+    assert(post(PING, LEGACY "Origin: null\r\n") == 403 && !latest()->stored);
+    assert(post("{", LEGACY) == 400 && !latest()->stored);
+    assert(post(START ",\"arguments\":{\"x\":42}}}", LEGACY) == 200 && !latest()->stored);
     assert(!activity_read(2, 0, output, 1));
     assert(post("{\"jsonrpc\":\"2.0\",\"method\":\"tools/"
                 "call\",\"id\":5,\"params\":{\"name\":\"read_text\",\"arguments\":{\"path\":\"Untitled:"
                 "System Folder:Preferences:MCP TLS Bodies 1\"}}}",
                 LEGACY) == 200);
-    assert(log_stats.count == 1 && strstr(sink, "-32602"));
+    assert(latest()->result == LogInvalid && !latest()->stored && strstr(sink, "-32602"));
     assert(post("{\"jsonrpc\":\"2.0\",\"method\":\"tools/"
                 "call\",\"id\":5,\"params\":{\"name\":\"read_text\",\"arguments\":{\"path\":\"Untitled:"
                 "System Folder:Preferences:MCP TLS Log Index\"}}}",
                 LEGACY) == 200);
-    assert(log_stats.count == 1 && strstr(sink, "-32602"));
-    assert_body_file(1, plain, strlen(plain));
+    assert(latest()->result == LogInvalid && !latest()->stored && strstr(sink, "-32602"));
+    assert(activity_clear());
+    assert(post(plain, LEGACY) == 200);
     const char *echo =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\",\"params\":{\"code\":\"" SAMPLE_TOKEN "\"}}";
     assert(post(echo, LEGACY) == 200 && activity_read(1, 0, output, strlen(echo)));
@@ -236,7 +306,7 @@ static void test_bodies(void) {
 #endif
 
 int main(void) {
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     activity_open();
     assert(!log_problem);
 #endif
@@ -255,7 +325,7 @@ int main(void) {
     assert(post(PING, LEGACY) == 500 && !invoked && !kit_live());
     revoke = false;
     consent = true;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     assert(same_lan(0x0a00020f, 0xffffff00, 0x0a000202));
     assert(same_lan(0xac1ffff1, 0xffffffc0, 0xac1fffee));
     assert(!same_lan(0xc0a80106, 0xffffff80, 0xc0a80182));
@@ -333,7 +403,7 @@ int main(void) {
     assert(strstr(sink, "\"resultType\":\"complete\"") && !x.reuse && invoked == 1);
     assert(post(PING, LEGACY "Connection: keep-alive\r\n") == 200 && x.reuse && invoked == 2);
     assert(strstr(sink, "pong") && !kit_live());
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     unsigned valid_count = log_stats.count;
 #endif
     const char *invalid[][2] = {
@@ -376,11 +446,12 @@ int main(void) {
     }
     puts("PASS all 38 short names match dispatch, protocol ping separate, stale names rejected");
     yyjson_doc_free(catalog);
-#ifdef PINK_MAC
-    assert(log_stats.count == valid_count + 1 && latest()->kind == LogList &&
-           latest()->result == LogOK);
+#ifdef CLASSIC_MCP
+    assert(log_stats.count == valid_count + sizeof invalid / sizeof invalid[0] + 1 &&
+           latest()->kind == LogList && latest()->result == LogOK);
     test_activity();
     test_bodies();
+    test_diagnostics();
     int before = invoked;
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{"
                 "\"name\":\"read_text\",\"arguments\":{\"path\":"

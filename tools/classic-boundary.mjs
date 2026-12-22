@@ -1,0 +1,98 @@
+// Uses only the loopback forward and throwaway credentials of a running QEMU lab.
+import assert from 'node:assert/strict';
+import https from 'node:https';
+import http from 'node:http';
+import {X509Certificate} from 'node:crypto';
+import {setTimeout as pause} from 'node:timers/promises';
+import {profile,readPrivate,hostname} from './classic-profile.mjs';
+import {identity,route,bearer,connect,modeOptions} from './classic-client.mjs';
+
+const dir=profile(true);
+const {endpoint,encrypted,token,mode}=modeOptions(true);
+const {Agent}=encrypted?https:http;
+const probe=(options={},headers={},body='{}',agent=false,secure=encrypted)=>new Promise((resolve,reject)=>{
+  const target=new URL(endpoint);
+  target.protocol=secure?'https:':'http:';
+  const q=(secure?https:http).request(target,{lookup:route('127.0.0.1',true),family:4,servername:hostname,
+    minVersion:'TLSv1.3',rejectUnauthorized:true,...options,method:'POST',agent,
+    headers:{host:endpoint.host,connection:agent?'keep-alive':'close',accept:'application/json, text/event-stream',
+      'content-type':'application/json','mcp-protocol-version':'2025-11-25','content-length':Buffer.byteLength(body),...headers},
+    signal:AbortSignal.timeout(8000)},res=>{
+    res.resume();
+    res.once('end',()=>resolve([res.statusCode,q.reusedSocket,res.headers]));
+    res.on('error',reject);
+  });
+  q.on('error',reject);
+  q.end(body);
+});
+const blocked=err=>/ECONNRESET|ECONNREFUSED|EPROTO|ERR_SSL_/.test(err.code);
+if(process.argv[2]==='closed'){
+  for(const secure of [false,true])await assert.rejects(probe({},{},'{}',false,secure),blocked);
+  console.log('PASS no HTTP or TLS response before start or after stop');
+}else{
+  assert.equal(process.argv[2],'live');
+  const ip=process.argv[3]||'10.0.2.15';
+  assert.ok(['10.0.2.15','10.0.3.15'].includes(ip));
+  const tls=encrypted?identity(dir,'127.0.0.1',true):{};
+  const authorization=token?bearer(dir,true):'Bearer '+'0'.repeat(32);
+  const credential=token?{authorization}:{};
+  const ping='{"jsonrpc":"2.0","id":4,"method":"ping"}';
+  const list='{"jsonrpc":"2.0","id":3,"method":"tools/list"}';
+  const sensitive='{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"screenshot"}}';
+  await assert.rejects(probe({},{},list,false,!encrypted),err=>blocked(err)||err.code==='HPE_INVALID_CONSTANT');
+  console.log('PASS',mode,'other transport refused');
+  if(encrypted){
+    await assert.rejects(probe({ca:[]}),err=>/SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(err.code));
+    await assert.rejects(probe({...tls,servername:'different.home.arpa'}),{code:'ERR_TLS_CERT_ALTNAME_INVALID'});
+    console.log('PASS untrusted CA and wrong server name rejected');
+  }
+  const status=async (expected,headers={},body=list)=>assert.equal((await probe(tls,headers,body))[0],expected);
+  await status(200,{host:ip+':19862',...credential},ping);
+  await status(403,{host:'outside.invalid:19862',...credential});
+  await status(403,{host:'10.0.4.15:19862',...credential});
+  for(const header of ['origin','x-forwarded-for','forwarded','via'])await status(403,{[header]:'null',...credential});
+  await status(400,{authorization:[authorization,authorization]});
+  console.log('PASS direct guest IP, Host, Origin, forwarding and duplicate header checks');
+  if(token){
+    await status(401,{},sensitive);
+    await status(401,{authorization:'Bearer '+'0'.repeat(32)});
+    await status(401,{authorization:'Bearer  '+authorization.slice(7)});
+    await status(401,{authorization:'Basic invalid'});
+    const [code,,headers]=await probe(tls,{},list);
+    assert.equal(code,401);
+    assert.equal(headers['www-authenticate'],'Bearer realm="Classic MCP"');
+    await status(429,{authorization});
+    await pause(3300);
+    const agent=new Agent({keepAlive:true,maxSockets:1,maxCachedSessions:0});
+    try{
+      assert.equal((await probe(tls,{authorization},ping,agent))[0],200);
+      const [denied,reused]=await probe(tls,{},list,agent);
+      assert.equal(reused,true);assert.equal(denied,401);
+    }finally{agent.destroy();}
+    console.log('PASS Host, Origin, duplicate, missing and wrong token, sensitive call, throttling and same-socket reauthorization');
+  }else{
+    await status(400,{authorization});
+    await status(200);
+    console.log('PASS anonymous discovery, unsolicited credential rejected');
+  }
+  for(const ip of ['192.168.1.225','10.0.3.15','172.31.255.2']){
+    route(ip)(hostname,{all:true},(err,list)=>{assert.ifError(err);assert.equal(list[0].address,ip);});
+    assert.throws(()=>route(ip,true));
+  }
+  for(const ip of ['127.0.0.1','172.32.0.1','169.254.1.1','8.8.8.8','::1','host','10.0.1.1:80'])
+    assert.throws(()=>route(ip));
+  const {client,close}=await connect(dir,'127.0.0.1',true);
+  try{
+    const call=async(name,args={})=>client.callTool({name,arguments:args});
+    const resp=await call('get_about');
+    assert.ok(!resp.isError && /Mac OS 9\.2\.1/.test(resp.content[0].text));
+    if(encrypted){
+      const pem=await call('read_text',{path:'Untitled:Desktop Folder:ClassicMCP.pem'});
+      assert.ok(!pem.isError);
+      const text=pem.content[0].text.replace(/\r\n?/g,'\n');
+      assert.ok(!text.includes('PRIVATE'));
+      assert.deepEqual(new X509Certificate(text).raw,new X509Certificate(readPrivate(dir,'ca.crt')).raw);
+    }
+  }finally{await close();}
+  console.log('PASS routes and about'+(encrypted?', exported public CA matches verified TLS root':''));
+}

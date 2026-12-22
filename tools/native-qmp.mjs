@@ -10,8 +10,8 @@ import {fileURLToPath} from 'node:url';
 
 const bench = process.env.NATIVE_BENCH === '1';
 const secure = process.env.NATIVE_SECURE === '1';
-const pink = process.env.NATIVE_PINK === '1';
-const dir = pink ? 'pink' : secure ? 'secure' : bench ? 'bench' : 'native';
+const classic = process.env.NATIVE_CLASSIC === '1';
+const dir = classic ? 'classic' : secure ? 'secure' : bench ? 'bench' : 'native';
 // Keep the Unix socket path short even in a deeply nested scratch checkout.
 const path = fileURLToPath(new URL('../scratch/' + dir + '/lab.sock', import.meta.url));
 const socket = net.createConnection(relative(process.cwd(), path));
@@ -61,7 +61,7 @@ try {
   await rpc('qmp_capabilities');
   for (const action of process.argv.slice(2)) {
     // Local mouse movement before the listener starts or while MenuSelect tracks.
-    if(pink && /^menu-[xy]--?\d{1,3}$/.test(action)){
+    if(classic && /^menu-[xy]--?\d{1,3}$/.test(action)){
       const axis=action[5], delta=Number(action.slice(7));
       assert.ok(Math.abs(delta)<=240);
       for(let j=0;j<Math.abs(delta);j+=4){
@@ -71,9 +71,9 @@ try {
       continue;
     }
     switch (action) {
-      case 'stop-during-read':assert.ok(pink);await quitWhileReading(true);break;
+      case 'stop-during-read':assert.ok(classic);await quitWhileReading(true);break;
       case 'click': case 'double-click':
-        assert.ok(pink);
+        assert.ok(classic);
         for(let i=0;i<(action==='click'?1:2);i++){
           for(const down of [true,false]){
             await rpc('input-send-event',{events:[{type:'btn',data:{button:'left',down}}]});
@@ -82,15 +82,15 @@ try {
         }
         await pause(580);
         break;
-      case 'next-page': assert.ok(pink);await key('right');await pause(200);break;
-      case 'previous-page': assert.ok(pink);await key('left');await pause(200);break;
+      case 'next-page': assert.ok(classic);await key('right');await pause(200);break;
+      case 'previous-page': assert.ok(classic);await key('left');await pause(200);break;
       case 'hold-mouse': case 'release-mouse':
-        assert.ok(pink);
+        assert.ok(classic);
         await rpc('input-send-event',{events:[{type:'btn',data:{button:'left',down:action==='hold-mouse'}}]});
         await pause(380);
         break;
-      case 'copy-url-shortcut': assert.ok(pink);await key('meta_l','c');break;
-      case 'copy-detail': assert.ok(pink);await key('meta_l','a');await key('meta_l','c');break;
+      case 'copy-url-shortcut': assert.ok(classic);await key('meta_l','c');break;
+      case 'copy-detail': assert.ok(classic);await key('meta_l','a');await key('meta_l','c');break;
       case 'status':
         console.log(await rpc('query-status'));
         console.log(await rpc('human-monitor-command',{'command-line':'info usernet'}));
@@ -108,39 +108,43 @@ try {
       case 'select-app':
         for (const c of 'nativelab') await key(c);
         break;
-      case 'select-pink': case 'select-earlier':
-        assert.ok(pink);
-        for (const c of action==='select-pink'?'pinkmcp':'earlier') await key(c);
+      case 'select-upgrade-folder':
+        assert.ok(classic);
+        for(const c of 'mcplab42')await key(c);
         break;
-      case 'export-certificate': assert.ok(pink);await key('meta_l','e');await pause(700);break;
+      case 'select-classic': case 'select-earlier':
+        assert.ok(classic);
+        for (const c of action==='select-classic'?'classic':'earlier') await key(c);
+        break;
+      case 'export-certificate': assert.ok(classic);await key('meta_l','e');await pause(700);break;
       case 'preferences': case 'toggle-startup': case 'close-preferences':
-        assert.ok(pink);
+        assert.ok(classic);
         if(action==='preferences')await key('meta_l','comma');
         if(action==='toggle-startup')await key('spc');
         if(action==='close-preferences')await key('ret');
         break;
       case 'status-window': case 'show-log': case 'close-log': case 'clear-log':
-        assert.ok(pink);
+        assert.ok(classic);
         await key('meta_l',{'status-window':'1','show-log':'2','close-log':'w','clear-log':'k'}[action]);
         break;
       case 'oldest': case 'newest':
-        assert.ok(pink);
+        assert.ok(classic);
         await key(action==='oldest'?'home':'end');
         break;
       case 'toggle-https':case 'toggle-bearer':case 'stop-server':case 'new-token':
-        assert.ok(pink);
+        assert.ok(classic);
         await key('meta_l',{'toggle-https':'t','toggle-bearer':'b','stop-server':'s','new-token':'g'}[action]);
         await pause(650);break;
-      case 'toggle-server':case 'allow-pink':
-        assert.ok(pink);
+      case 'toggle-server':
+        assert.ok(classic);
         await key('meta_l','l');
         await pause(1000);
         break;
       case 'choose-simpletext':
-        assert.ok(pink);for(const c of 'simple')await key(c);
+        assert.ok(classic);for(const c of 'simple')await key(c);
         await key('ret');await pause(1600);break;
       case 'copy-setup':
-        assert.ok(pink);
+        assert.ok(classic);
         await key('meta_l','n');await pause(800);
         for(const digit of (await import('node:crypto')).randomBytes(256).toString('hex')){
           await rpc('send-key',{keys:[{type:'qcode',data:digit}],'hold-time':45});
@@ -149,12 +153,12 @@ try {
         await key('meta_l','a');await key('meta_l','c');await pause(350);
         await key('meta_l','q');await pause(500);await key('meta_l','d');await pause(1000);
         break;
-      case 'paste-setup':assert.ok(pink);await key('meta_l','v');await pause(500);break;
-      case 'sample-text':assert.ok(pink);for(const c of 'example')await key(c);break;
-      case 'cancel-preferences':assert.ok(pink);await key('esc');break;
+      case 'paste-setup':assert.ok(classic);await key('meta_l','v');await pause(500);break;
+      case 'sample-text':assert.ok(classic);for(const c of 'example')await key(c);break;
+      case 'cancel-preferences':assert.ok(classic);await key('esc');break;
       case 'setup-keys': case 'set-token': {
-        assert.ok(pink);
-        const {profile,readPrivate}=await import('./pink-profile.mjs');
+        assert.ok(classic);
+        const {profile,readPrivate}=await import('./classic-profile.mjs');
         const {randomBytes}=await import('node:crypto');
         const {writeFileSync}=await import('node:fs');
         const {join}=await import('node:path');

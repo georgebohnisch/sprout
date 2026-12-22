@@ -7,6 +7,12 @@
 #include <stdarg.h>
 #include <ctype.h>
 
+#ifdef CLASSIC_MCP
+/* Use the PowerPC InterfaceLib routine instead of a low-memory load. */
+#undef GetMBarHeight
+extern pascal int16_t GetMBarHeight(void);
+#endif
+
 _Static_assert((int)kChunk == (int)KitBlock, "fork block size mismatch");
 static struct {
     Output *out;
@@ -158,6 +164,14 @@ static void gesture(Call *c, Output *o) {
         return;
     }
     Rect bounds = (*GetMainDevice())->gdRect;
+#ifdef CLASSIC_MCP
+    /* A click-and-release on a menu title can enter sticky MenuSelect
+       tracking. The foreground app then stops yielding to this server. */
+    if (c->id == T_Click && (int)y < bounds.top + GetMBarHeight()) {
+        fail("Menu bar clicks can block Mac OS. Use menu_select or key_press.", 0);
+        return;
+    }
+#endif
     if (drag && (c->n[X2] >= (unsigned)bounds.right || c->n[Y2] >= (unsigned)bounds.bottom)) {
         fail("Invalid drag destination", 0);
         return;

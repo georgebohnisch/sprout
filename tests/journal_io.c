@@ -31,6 +31,8 @@ int log_write_at(LogFile fd, uint32_t at, const void *data, uint32_t n) {
         fwrite(data, 1, n / 2, files[fd]);
         return -34;
     }
+    if (simulate_full == 3 && fd > 0)
+        simulate_full = 1; /* allow diagnostic prefix, fail while writing body */
     return fwrite(data, 1, n, files[fd]) == n ? 0 : -34;
 }
 int log_trim(LogFile fd, uint32_t length) {
@@ -41,11 +43,26 @@ int log_close_file(LogFile fd) {
 }
 
 /* Verify all bytes on the simulated disk, including the absence of any HTTP
-   metadata, bearer token, or trailing rejected request after the first RPC. */
+   metadata, bearer token, or trailing bytes after the first RPC. */
 void assert_body_file(unsigned file, const void *body, unsigned length) {
     FILE *f = files[file];
     unsigned char bytes[512];
     assert(f && length <= sizeof bytes && !fseek(f, 0, SEEK_END));
     assert(ftell(f) == 8 + (long)length && !fseek(f, 8, SEEK_SET));
     assert(fread(bytes, 1, length, f) == length && !memcmp(bytes, body, length));
+}
+
+void assert_no_text(const char *needle) {
+    unsigned char bytes[60000];
+    for (unsigned i = 0; i < 8; i++) {
+        FILE *f = files[i];
+        if (!f)
+            continue;
+        assert(!fseek(f, 0, SEEK_END) && ftell(f) <= (long)sizeof bytes);
+        rewind(f);
+        size_t n = fread(bytes, 1, sizeof bytes, f);
+        size_t k = strlen(needle);
+        for (size_t j = 0; j + k <= n; j++)
+            assert(memcmp(bytes + j, needle, k));
+    }
 }

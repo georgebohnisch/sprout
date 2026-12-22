@@ -64,9 +64,9 @@ typedef struct {
 } Interface;
 extern int32_t OTInetGetInterfaceInfo(Interface *, int32_t);
 
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
 #ifndef KIT_HTTPS
-#error Pink Mac requires the full MCP transport build
+#error Classic MCP requires the full MCP transport build
 #endif
 static uint32_t bound_address, bound_mask;
 static char ip[32];
@@ -79,8 +79,8 @@ bool address_current(void) {
     return bound_address && !OTInetGetInterfaceInfo(&now, -1) && now.address == bound_address &&
            now.mask == bound_mask;
 }
-#include "pink/lan.h"
-#include "pink/pink.h"
+#include "classic/lan.h"
+#include "classic/classic.h"
 static bool permitted_peer(uint32_t peer) {
     return same_lan(bound_address, bound_mask, peer);
 }
@@ -146,7 +146,7 @@ static int start_transport(void) {
     initialized = true;
     return 0;
 }
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
 /* Query the private interface for Preferences without opening any port. */
 bool lan_address(char *out) {
     *out = 0;
@@ -174,7 +174,7 @@ int start_listener(void) {
     Interface iface = {0};
     if (OTInetGetInterfaceInfo(&iface, -1))
         return -2;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     if (!private_interface(iface.address, iface.mask))
         return -2;
     bound_mask = iface.mask;
@@ -280,11 +280,11 @@ void serve_once(void) {
     OTCall call = {{sizeof remote, 0, &remote}, {0}, {0}, 0};
     if (OTListen(listener, &call))
         return;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     activity_client(call.addr.len >= 8 && remote.family == 2 ? remote.host : 0);
 #endif
     if (call.addr.len < 8 || remote.family != 2 || !permitted_peer(remote.host)) {
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
         activity_denied(LogPeer);
 #endif
         OTSndDisconnect(listener, &call);

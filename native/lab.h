@@ -6,12 +6,13 @@
 
 /* Deliberately a different program, port and vocabulary from the paired agent. */
 #ifdef KIT_HTTPS
-#ifdef PINK_MAC
-#include "pink/activity.h"
-#define PINK_NAME "pink-mac.home.arpa"
-#define LAB_AUTHORITY PINK_NAME ":19862"
+#ifdef CLASSIC_MCP
+#include "classic/activity.h"
+/* Installed certificates and DNS mappings depend on this machine name. */
+#define CLASSIC_HOST "pink-mac.home.arpa"
+#define LAB_AUTHORITY CLASSIC_HOST ":19862"
 const char *bound_ip(void);
-int pink_authorize(const char *auth);
+int classic_authorize(const char *auth);
 bool address_current(void);
 #else
 #define LAB_AUTHORITY "127.0.0.1:19862"

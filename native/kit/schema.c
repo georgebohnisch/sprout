@@ -35,7 +35,12 @@ const Tool tools[ToolCount] = {
                       CHANGE,
                       {Menu, Item}},
     [T_Move] = {"mouse_move", "Move to full resolution screen coordinates.", ACTION, {X, Y}},
+#ifdef CLASSIC_MCP
+    [T_Click] = {"click", "Click below the menu bar. For menu commands use menu_select or key_press.",
+                 CHANGE, {X, Y, -Clicks}},
+#else
     [T_Click] = {"click", "Click at full resolution coordinates.", CHANGE, {X, Y, -Clicks}},
+#endif
     [T_Drag] = {"mouse_drag",
                 "Drag between two full resolution screen points.",
                 CHANGE,
@@ -439,7 +444,7 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
             code = -32601;
         else {
             call.id = tool_id(yyjson_obj_get(params, "name"));
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
             activity_tool(call.id);
 #endif
             if (call.id == ToolCount || !arguments(&call, yyjson_obj_get(params, "arguments")))
@@ -448,9 +453,9 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
     }
     puts_json(out, "{\"jsonrpc\":\"2.0\",\"id\":");
     puts_json(out, encoded ? encoded : "null");
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     if (code)
-        activity_error(LogInvalid);
+        activity_rpc_error(code, "Invalid tool request");
 #endif
     if (code)
         print_json(out, ",\"error\":{\"code\":%d,\"message\":\"Invalid tool request\"}}", code);

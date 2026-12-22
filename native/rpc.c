@@ -17,8 +17,8 @@ static uint64_t arena[6400];
 #define VERSIONS "[\"" STATELESS_VERSION "\",\"" LAB_VERSION "\"]"
 #ifdef KIT_HTTPS
 #include "secure/secure.h"
-#ifdef PINK_MAC
-#define SERVER_INFO "{\"name\":\"pink-mcp\",\"version\":\"0.4.1\"}"
+#ifdef CLASSIC_MCP
+#define SERVER_INFO "{\"name\":\"ClassicMCP\",\"title\":\"Classic MCP\",\"version\":\"0.4.2\"}"
 #else
 #define SERVER_INFO "{\"name\":\"classic-mac-https\",\"version\":\"0.2.0\"}"
 #endif
@@ -44,10 +44,6 @@ static const char catalog[] =
 
 #endif
 static int message(Exchange *x, const char *id, const char *field, const char *json, int status) {
-#ifdef PINK_MAC
-    if (!strcmp(field, "error"))
-        activity_error(LogInvalid);
-#endif
     int n = snprintf(x->reply, sizeof x->reply, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"%s\":%s}", id, field,
                      json);
     if (n < 0 || (size_t)n >= sizeof x->reply) {
@@ -79,12 +75,33 @@ static int result(Exchange *x, const char *id, const char *json) {
     return 200;
 }
 
+/* The only values logged are the static description and numeric code
+   used in this reply. The request ID and optional data remain private. */
+static int rpc_failure(Exchange *x, const char *id, int code, const char *description, int status,
+                       const char *requested) {
+    char error[220];
+    int n;
+    if (requested)
+        n = snprintf(error, sizeof error,
+                     "{\"code\":%d,\"message\":\"%s\","
+                     "\"data\":{\"supported\":" VERSIONS ",\"requested\":%s}}",
+                     code, description, requested);
+    else
+        n = snprintf(error, sizeof error, "{\"code\":%d,\"message\":\"%s\"}", code, description);
+    if (n < 0 || (size_t)n >= sizeof error)
+        return 500;
+#ifdef CLASSIC_MCP
+    activity_rpc_error(code, description);
+#endif
+    return message(x, id, "error", error, status);
+}
+
 static int invalid(Exchange *x) {
-    return message(x, "null", "error", "{\"code\":-32600,\"message\":\"Invalid Request\"}", 400);
+    return rpc_failure(x, "null", -32600, "Invalid Request", 400, NULL);
 }
 
 static int parameters(Exchange *x, const char *id) {
-    return message(x, id, "error", "{\"code\":-32602,\"message\":\"Invalid params\"}", 200);
+    return rpc_failure(x, id, -32602, "Invalid params", 200, NULL);
 }
 
 /* Reject ambiguous dispatch objects and escaped duplicate keys. */
@@ -129,7 +146,7 @@ static int call(Exchange *x, const char *id, yyjson_val *params) {
 
 #endif
 static int mismatch(Exchange *x, const char *id) {
-    return message(x, id, "error", "{\"code\":-32020,\"message\":\"Header mismatch\"}", 400);
+    return rpc_failure(x, id, -32020, "Header mismatch", 400, NULL);
 }
 
 /* Compare canonical ASCII names or the MCP Base64 header envelope. */
@@ -180,20 +197,14 @@ static int check_version(Exchange *x, const char *id, yyjson_val *method, yyjson
         const char *requested = yyjson_val_write_opts(version, 0, pool, NULL, NULL);
         if (!requested)
             return invalid(x);
-        char error[220];
-        snprintf(error, sizeof error,
-                 "{\"code\":-32022,\"message\":\"Unsupported protocol version\","
-                 "\"data\":{\"supported\":" VERSIONS ",\"requested\":%s}}",
-                 requested);
-        return message(x, id, "error", error, 400);
+        return rpc_failure(x, id, -32022, "Unsupported protocol version", 400, requested);
     }
     x->modern = true;
     yyjson_val *client = yyjson_obj_get(meta, META_PREFIX "clientInfo");
     if (!object(meta) || !yyjson_is_str(version) ||
         !object(yyjson_obj_get(meta, META_PREFIX "clientCapabilities")) ||
         (client && !client_info(client)))
-        return message(x, id, "error", "{\"code\":-32602,\"message\":\"Invalid request metadata\"}",
-                       400);
+        return rpc_failure(x, id, -32602, "Invalid request metadata", 400, NULL);
     if (!x->method || !yyjson_equals_str(method, x->method) || !yyjson_equals_str(version, x->version))
         return mismatch(x, id);
     bool named = yyjson_equals_str(method, "tools/call") || yyjson_equals_str(method, "prompts/get") ||
@@ -212,7 +223,7 @@ int handle_rpc(Exchange *x) {
     if (!yyjson_alc_pool_init(&pool, arena, sizeof arena))
         return 500;
     char *body = x->input + x->head;
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     activity_stage(body, x->length);
 #endif
     memset(body + x->length, 0, YYJSON_PADDING_SIZE);
@@ -229,7 +240,7 @@ int handle_rpc(Exchange *x) {
             doc = NULL;
     }
     if (!doc)
-        return message(x, "null", "error", "{\"code\":-32700,\"message\":\"Parse error\"}", 400);
+        return rpc_failure(x, "null", -32700, "Parse error", 400, NULL);
     /* All allocations live in arena and are reclaimed together on the next request. */
     yyjson_val *root = yyjson_doc_get_root(doc);
     if (!object(root) || !yyjson_equals_str(yyjson_obj_get(root, "jsonrpc"), "2.0") ||
@@ -240,7 +251,7 @@ int handle_rpc(Exchange *x) {
     yyjson_val *request_id = yyjson_obj_get(root, "id");
     if (!yyjson_is_str(method) || (params && !object(params)))
         return invalid(x);
-#ifdef PINK_MAC
+#ifdef CLASSIC_MCP
     activity_method(yyjson_get_str(method), yyjson_get_len(method));
 #endif
     if (!request_id) {
@@ -282,5 +293,5 @@ int handle_rpc(Exchange *x) {
     if (yyjson_equals_str(method, "tools/call"))
         return call(x, id, params);
 #endif
-    return message(x, id, "error", "{\"code\":-32601,\"message\":\"Method not found\"}", 200);
+    return rpc_failure(x, id, -32601, "Method not found", 200, NULL);
 }

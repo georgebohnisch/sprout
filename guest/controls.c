@@ -1,4 +1,8 @@
 #include "bridge.h"
+#ifdef CLASSIC_MCP
+#include "kit.h"
+static bool switch_to(ProcessSerialNumber *p);
+#endif
 
 extern OSErr CrsrDevNextDevice(void **device);
 extern OSErr CrsrDevMoveTo(void *device, int32_t x, int32_t y);
@@ -33,7 +37,11 @@ static void about(void) {
            (int)(system >> 8), (int)((system >> 4) & 15), (int)(system & 15), (long)machine,
            (unsigned long)(uint32_t)memory / 1024, (unsigned long)(uint32_t)logical / 1024,
            (long)TempFreeMem() / 1024);
+#ifdef CLASSIC_MCP
+    append("Front: %.*s, uptime %lu s, Classic MCP free heap %ld KiB\r", name[0], name + 1,
+#else
     append("Front: %.*s, uptime %lu s, ClassicMCP free heap %ld KiB\r", name[0], name + 1,
+#endif
            (unsigned long)TickCount() / 60, (long)FreeMem() / 1024);
     append("Screen %dx%d at %d bits, pointer %d,%d", b.right - b.left, b.bottom - b.top,
            (*pm)->pixelSize, pt.h, pt.v);
@@ -149,9 +157,24 @@ static void application(Request *r) {
         }
     } else {
         err = find_process(a, &psn);
+#ifdef CLASSIC_MCP
+        /* SetFrontProcess queues a switch. Wait for the same foreground
+           observation already used by clipboard operations before replying. */
+        if (!strcmp(r->op, "activate")) {
+            if (err)
+                fail("Application is not running", err);
+            else if (!switch_to(&psn))
+                fail("Could not bring the application to the front", 0);
+            else
+                done();
+            return;
+        }
+#else
         if (!err && !strcmp(r->op, "activate"))
             err = SetFrontProcess(&psn);
-        else if (!err && !strcmp(r->op, "open")) {
+        else
+#endif
+        if (!err && !strcmp(r->op, "open")) {
             err = string_arg(r, 1, b) ? FSMakeFSSpec(0, 0, b, &spec) : paramErr;
             if (!err)
                 err = send_event(&psn, kAEOpenDocuments, &spec);
@@ -362,14 +385,27 @@ static void mouse(Request *r) {
 }
 
 static bool switch_to(ProcessSerialNumber *p) {
+#ifdef CLASSIC_MCP
+    ProcessSerialNumber front;
+    if (!GetFrontProcess(&front) && !memcmp(&front, p, sizeof front))
+        return true;
+#endif
     if (SetFrontProcess(p))
         return false;
     for (int i = 0; i < 60; i++) {
         ProcessSerialNumber now;
         pump(1);
+#ifdef CLASSIC_MCP
+        if (!kit_live())
+            return false;
+#endif
         if (!GetFrontProcess(&now) && !memcmp(&now, p, sizeof now)) {
             pump(1);
+#ifdef CLASSIC_MCP
+            return kit_live() && !GetFrontProcess(&now) && !memcmp(&now, p, sizeof now);
+#else
             return true;
+#endif
         }
     }
     return false;

@@ -1,0 +1,98 @@
+// Client-side transport for the official SDK. TLS server name and HTTP authority
+// stay fixed. Only the actual socket destination depends on DHCP.
+import {isIPv4} from 'node:net';
+import {readFileSync} from 'node:fs';
+import https from 'node:https';
+import http from 'node:http';
+import {createRequire} from 'node:module';
+import {endpoint as secureEndpoint,hostname,readPrivate} from './classic-profile.mjs';
+
+export function route(ip,lab=false) {
+  if (!isIPv4(ip) || (lab ? ip!=='127.0.0.1' : !/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(ip)))
+    throw new Error(lab ? 'Lab is loopback only' : 'Use the private IPv4 address displayed by Classic MCP.');
+  return (name,options,callback) => {
+    if (name!==hostname || options.family===6) return callback(new Error('Unexpected destination'));
+    if(options.all) callback(null,[{address:ip,family:4}]);
+    else callback(null,ip,4);
+  };
+}
+
+export function identity(dir,ip,lab) {
+  const ca=lab ? readPrivate(dir,'ca.crt') : readFileSync(process.env.CLASSIC_MCP_CA_FILE ?? process.env.PINK_CA_FILE);
+  if(!ca.length) throw new Error('Missing Classic MCP public CA');
+  return {
+    lookup:route(ip,lab), servername:hostname, family:4, ca,
+    minVersion:'TLSv1.3', rejectUnauthorized:true, ALPNProtocols:['http/1.1'],
+  };
+}
+
+export function bearer(dir,lab) {
+  const token=lab ? readPrivate(dir,'fixture.key').toString() : process.env.CLASSIC_MCP_TOKEN ?? process.env.PINK_TOKEN;
+  if(typeof token!=='string'||!/^[0-9a-fA-F]{32}$/.test(token))
+    throw new Error('Provide the 32-digit token from Preferences');
+  return 'Bearer '+token;
+}
+
+// On real OS 9, launching or opening a document can suspend the server for
+// longer than its short keep-alive window. End that response cleanly so the
+// next call uses a fresh socket. Never replay the operation.
+const releaseAfter = new Set(['launch_app','open_document','quit_app','send_appleevent']);
+
+export function modeOptions(lab, choice) {
+  const mode=choice??(lab ? process.env.CLASSIC_MCP_LAB_MODE||'http' : 'https-bearer');
+  if(!['http','http-bearer','https','https-bearer'].includes(mode)) throw new Error('Invalid server mode');
+  const encrypted=mode.startsWith('https');
+  const endpoint=new URL(secureEndpoint);
+  if(!encrypted)endpoint.protocol='http:';
+  return {mode,endpoint,encrypted,token:mode.endsWith('-bearer')};
+}
+
+export async function connect(dir,ip,lab=false,choice) {
+  const require=createRequire(new URL('../scratch/sdk/package.json',import.meta.url));
+  const {Client,StreamableHTTPClientTransport}=require('@modelcontextprotocol/client');
+  const {endpoint,encrypted,token}=modeOptions(lab,choice);
+  const tls=encrypted?identity(dir,ip,lab):{lookup:route(ip,lab),family:4};
+  const credentials=token?{authorization:bearer(dir,lab)}:{};
+  const {Agent,request}=encrypted?https:http;
+  const agent=new Agent({keepAlive:true,maxSockets:1,maxCachedSessions:0});
+  const transport=new StreamableHTTPClientTransport(endpoint,{
+    fetch:async (url,options)=>{
+      const req=new Request(url,options);
+      if (req.url!==endpoint.href || req.method!=='POST') throw new Error('Unexpected MCP request');
+      const body=Buffer.from(await req.arrayBuffer());
+      const message=JSON.parse(body.toString('utf8'));
+      const release=message.method==='tools/call' && releaseAfter.has(message.params?.name);
+      const headers={...Object.fromEntries(req.headers),...credentials,host:encrypted||lab?endpoint.host:ip+':19862',connection:release?'close':'keep-alive',
+        'content-length':String(body.length)};
+      return new Promise((resolve,reject)=>{
+        const q=request(endpoint,{...tls,method:'POST',headers,agent,
+          signal:AbortSignal.any([req.signal,AbortSignal.timeout(15000)])},res=>{
+          const chunks=[];
+          let size=0;
+          res.on('error',reject);
+          res.on('data',chunk=>{
+            size+=chunk.length;
+            if(size>10*1024*1024)res.destroy(new Error('Oversize response'));
+            else chunks.push(chunk);
+          });
+          res.on('end',()=>{
+            if(!res.complete || res.statusCode!==200) return reject(new Error('HTTP '+res.statusCode));
+            resolve(new Response(Buffer.concat(chunks),{status:200,headers:res.headers}));
+          });
+        });
+        q.on('error',reject);
+        q.end(body);
+      });
+    },
+  });
+  const client=new Client({name:'classic-mcp-check',version:'1.0.0'},
+    {versionNegotiation:{mode:'auto',probe:{timeoutMs:10000}}});
+  const close=async()=>{try{await client.close();}finally{agent.destroy();}};
+  try {
+    await client.connect(transport);
+    return {client,close};
+  } catch (err) {
+    await close();
+    throw err;
+  }
+}

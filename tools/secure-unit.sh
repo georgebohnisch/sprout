@@ -14,13 +14,13 @@ check_variant() {
     UBSAN_OPTIONS=halt_on_error=1 "scratch/secure/$name"
 }
 case "${1:-}" in
-    ""|--pink) ;;
-    *) echo "Usage: tools/secure-unit.sh [--pink]" >&2; exit 2 ;;
+    ""|--classic) ;;
+    *) echo "Usage: tools/secure-unit.sh [--classic]" >&2; exit 2 ;;
 esac
 check_variant secure-unit
-# SecureMac alone has no Monocypher dependency. The PinkMCP test entry
-# point runs both variants after the PinkMCP build unpacks that library.
-test "${1:-}" = --pink || exit 0
-mono=scratch/pink/monocypher-4.0.3/src
-check_variant pink-activity-unit -DPINK_MAC -Inative/pink -I"$mono" native/pink/activity.c \
-    -DLOG_FILE_MAX=60000 native/pink/journal.c tests/journal_io.c native/pink/auth.c "$mono/monocypher.c"
+# SecureMac alone has no Monocypher dependency. The Classic MCP test entry
+# point runs both variants after the Classic MCP build unpacks that library.
+test "${1:-}" = --classic || exit 0
+mono=scratch/classic/monocypher-4.0.3/src
+check_variant classic-activity-unit -DCLASSIC_MCP -Inative/classic -I"$mono" native/classic/activity.c \
+    -DLOG_FILE_MAX=60000 native/classic/journal.c tests/journal_io.c native/classic/auth.c "$mono/monocypher.c"

@@ -42,7 +42,7 @@ SOFTWARE.
 
 ## Monocypher
 
-PinkMCP and the paired guest link [Monocypher 4.0.3](https://monocypher.org/download/). The following notice accompanies the application.
+Classic MCP and the paired guest link [Monocypher 4.0.3](https://monocypher.org/download/). The following notice accompanies the application.
 
 ```text
 Copyright (c) 2017-2023, Loup Vaillant
