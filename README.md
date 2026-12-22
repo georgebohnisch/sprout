@@ -1,0 +1,107 @@
+# Classic MCP
+
+Control a PowerPC Mac running Mac OS 9 from Claude or ChatGPT on a modern computer. The desktop client starts a local Python MCP server over stdio. A small, visible Mac application listens over Open Transport after you allow control.
+
+The two machines communicate directly over TCP. You can eject the installation disk or disconnect AFP once the application is on the Mac. QEMU is only used for development.
+
+**Preview 0.1.0.** All 30 tools passed on Mac OS 9.2.1 in QEMU, including a run with 96 MiB of RAM and virtual memory off. A physical Mac running 9.2.1 also passed file, screen and input tests with SimpleText and Aura. The hardware checks used real MCP sessions started from the generated client settings. Interactive desktop client sessions remain unverified.
+
+![REALbasic running a test written over Classic MCP](docs/realbasic.png)
+
+In this run the controller opened REALbasic, typed code in `Window1.Open`, chose Run and captured the resulting dialog through the Mac application. See [test results and resource measurements](docs/testing.md).
+
+## Install on a Mac
+
+If you already have the private host folder and a copy of ClassicMCP, start at step 1. For a new installation, follow [Build and pair](#build-and-pair) first.
+
+1. **Copy the application** into a new writable folder on the Mac’s local hard disk. On an AFP share, drag `ClassicMCP` in Finder. If you only have `ClassicMCP.bin`, decode it as MacBinary on the Mac with StuffIt Expander. Both file forks matter.
+2. **Pair locally.** Open the app. Read `Pairing Code.txt` on the modern computer and type its six groups into the Mac window. Spaces are optional. Click **Pair**. The app checks for typos and creates `Classic Key` beside itself. The code is visible as you type.
+3. **Choose Allow Control.** The window shows the Mac’s IP address and TCP port 19849. Set `host` in your private `targets.json` to this IP. If the IP is missing, check the TCP/IP control panel. Leave the app running.
+4. **Test the connection** from the modern computer. This checks the connection, system, disks and a reduced image. Supply `--png scratch/first-screen.png` to save a full screenshot to a new file.
+
+```sh
+.venv/bin/python tools/probe.py scratch/hardware/targets.json
+```
+
+5. **Connect one desktop client** using [the instructions below](#connect-a-client). To end the session, bring ClassicMCP forward and click **Stop & Quit**. Pairing persists. Subsequent launches still require **Allow Control**.
+
+![Classic MCP control window showing the test machine’s address](docs/agent.png)
+
+The screenshot shows an emulator address. Use the address of your own machine.
+
+### Keep the pairing private
+
+Use a trusted, isolated LAN. Keep TCP 19849 off the internet. Anyone with the pairing code or key can control the Mac while sharing is enabled. A paired operator can see the screen and clipboard, change files and run programs. Screenshots, files and tool results can enter the model conversation. Close private documents before allowing control.
+
+Keep `Pairing Code.txt`, `host.key`, `Classic Key`, the paired MacBinary folder and `setup.iso` private. Never copy the paired application folder back to a share. Use a fresh pairing per Mac and after restoring an old disk or VM snapshot. To revoke a pairing, quit the application and remove the old `Classic Key` locally before pairing with a fresh host configuration. [Technical details](docs/design.md) cover the protocol and its limits.
+
+## Connect a client
+
+Generated entries use absolute paths to the installed Python interpreter and configuration. Keep those paths stable. Regenerate entries in a new folder if you move the project. No credentials are embedded in the entries.
+
+### Claude Desktop
+
+Merge the `classic-mac` entry from `scratch/hardware/clients/claude.json` into the existing `mcpServers` object in `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS. Keep other servers intact. Restart Claude Desktop and check the tool list. See [Connect local MCP servers](https://modelcontextprotocol.io/docs/develop/connect-local-servers).
+
+For [Claude Code](https://code.claude.com/docs/en/mcp), run this from the project root.
+
+```sh
+claude mcp add --transport stdio classic-mac -- "$PWD/.venv/bin/python" -I -m classic_mcp --config "$PWD/scratch/hardware/targets.json"
+```
+
+### ChatGPT desktop and Codex
+
+Use [OpenAI’s local plugin workflow](https://developers.openai.com/plugins/build/plugins#install-a-local-plugin-manually) on the computer that can reach your Mac.
+
+```sh
+codex plugin marketplace add "$PWD/scratch/hardware/clients/chatgpt"
+```
+
+Restart ChatGPT desktop. Open the Plugins Directory, select `classic-local` and install `classic-mac`. Use it in a [locally running thread](https://developers.openai.com/plugins/deploy/desktop-only). For a CLI install, use `codex plugin add classic-mac@classic-local`.
+
+For a workspace using [ChatGPT on the web](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt), check whether your workspace supports an [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels). Its local stdio command can use the same interpreter and arguments as `claude.json`. The Mac’s TCP port speaks a private protocol. Keep it behind your firewall. Cloud setup is separate and untested.
+
+### First task
+
+> Check the Mac’s memory and front application, list volumes and show a half-resolution screenshot. Wait for me before changing anything.
+
+For a development task, try the following on a test volume.
+
+> Make a new folder named MCP Demo on the startup disk. Create Hello.c containing a hello-world example. Read the file back, open it in SimpleText and show me just the document window.
+
+Use [the tool guide](docs/design.md) for REALbasic, application installs and retrieving files. Use one controller at a time.
+
+## Build and pair
+
+Run from the project root on a modern Mac with Python 3.11 or newer. A checkout with `scratch/build/ClassicMCP.bin` already present can skip building the guest.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+brew install hfsutils
+```
+
+For a source build, install the command line developer tools and the [Retro68 prerequisites](https://github.com/autc04/Retro68). The toolchain build takes several gigabytes of disk space under `scratch/`. Skip `tools/toolchain.sh` if you have a working Retro68 installation and set `RETRO68` to its absolute prefix.
+
+```sh
+brew install boost cmake ninja gmp mpfr libmpc bison texinfo
+tools/toolchain.sh
+tools/build.sh
+```
+
+Create one **new private folder** per target. The example uses a placeholder until you know the IP. If already paired, keep the existing files and edit only `host`.
+
+```sh
+.venv/bin/python tools/pair.py scratch/hardware replace-with-ip.invalid --name power-mac
+.venv/bin/classic-mcp --config scratch/hardware/targets.json --clients scratch/hardware/clients
+```
+
+The utility also makes private alternatives for one-time installation. The HFS volume in `setup.iso` contains a pre-paired `Classic MCP` folder to copy to a writable hard disk. Alternatively, decode both files from `MacBinary/` into a private local folder. Both methods skip typing the code. Use one method on one machine.
+
+To distribute a **key-free** application on an AFP volume from macOS, give this utility a new destination folder. It writes a native application and MacBinary fallback and verifies Finder metadata and both forks.
+
+```sh
+.venv/bin/python tools/stage_mac.py /Volumes/Shared/classic-mcp
+```
+
+For development, see the [isolated QEMU walkthrough](docs/testing.md). See [credits and notices](docs/credits.md) for dependencies and references.

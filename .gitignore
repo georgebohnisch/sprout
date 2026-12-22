@@ -1,0 +1,17 @@
+scratch/
+.venv/
+__pycache__/
+*.egg-info/
+.DS_Store
+.pytest_cache/
+dist/
+build/
+*.key
+Classic Key
+Pairing Code.txt
+targets.json
+*.qcow2
+*.iso
+*.dsk
+*.bin
+.ruff_cache/

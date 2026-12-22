@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "classic-mcp"
+version = "0.1.0"
+description = "Control a paired PowerPC Mac running Mac OS 9 over TCP from an MCP client"
+requires-python = ">=3.11"
+dependencies = ["mcp>=1.23,<2", "Pillow>=11,<14", "PyNaCl>=1.6,<2"]
+
+[project.scripts]
+classic-mcp = "classic_mcp.__main__:main"
+
+[tool.setuptools]
+packages = ["classic_mcp"]
+
+[tool.ruff]
+line-length = 104
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "SIM"]
