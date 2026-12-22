@@ -196,7 +196,8 @@ static bool path_ok(char *s, enum ToolID id) {
         for (size_t i = 0; i < n; i++)
             if ((uint8_t)p[i] < 32)
                 return false;
-        if ((n == 11 && !compare_ascii(p, "classic key", n)) ||
+        if ((n == 8 && !compare_ascii(p, "run keys", n)) ||
+            (n == 11 && !compare_ascii(p, "classic key", n)) ||
             (n == 8 && !compare_ascii(p, "host.key", n)) ||
             (n == 16 && !compare_ascii(p, "pairing code.txt", n)))
             return false;
@@ -312,6 +313,9 @@ static bool arguments(Call *c, yyjson_val *args) {
 
 /* This module is intentionally absent from the HTTP binary. No caller-supplied
    flags, bearer, headers, or JSON fields can assert a secure connection. */
+#ifdef KIT_HTTPS
+#include "secure.h"
+#else
 static bool secure_session(void) {
     return false;
 }
@@ -319,7 +323,11 @@ static bool remote_consent(void) {
     /* Local consent to a fixed test run never authorizes remote calls. */
     return false;
 }
-static bool busy, fixture;
+#endif
+static bool busy;
+#ifdef KIT_OFFLINE
+static bool fixture;
+#endif
 bool kit_live(void) {
 #ifdef KIT_OFFLINE
     if (fixture)
@@ -327,41 +335,8 @@ bool kit_live(void) {
 #endif
     return busy && secure_session() && remote_consent();
 }
-static uint64_t pool[4096];
-static bool request(char *input, size_t length, Output *out, bool local) {
-    if (busy || !input || !out || !out->write || length > KitLimit)
-        return false;
-    fixture = local;
-    busy = true;
-    if (!kit_live()) {
-        busy = fixture = false;
-        return false;
-    }
-    yyjson_alc alc;
-    yyjson_alc_pool_init(&alc, pool, sizeof pool);
-    memset(input + length, 0, YYJSON_PADDING_SIZE);
-    /* A large upload is mostly one base64 string. Avoid yyjson's initial
-       value count estimate based on the total byte count. Enforce the
-       single-message boundary ourselves, including embedded NULs. */
-    yyjson_doc *doc =
-        yyjson_read_opts(input, length, YYJSON_READ_INSITU | YYJSON_READ_STOP_WHEN_DONE, &alc, NULL);
-    if (doc) {
-        size_t i = yyjson_doc_get_read_size(doc);
-        while (i < length &&
-               (input[i] == ' ' || input[i] == '\t' || input[i] == '\r' || input[i] == '\n'))
-            ++i;
-        if (i != length)
-            doc = NULL;
-    }
-    yyjson_val *root = yyjson_doc_get_root(doc), *method = yyjson_obj_get(root, "method"),
-               *id = yyjson_obj_get(root, "id"), *params = yyjson_obj_get(root, "params");
-    bool valid = object(root) && yyjson_equals_str(yyjson_obj_get(root, "jsonrpc"), "2.0") &&
-                 yyjson_is_str(method) && !yyjson_obj_get(root, "result") &&
-                 !yyjson_obj_get(root, "error") &&
-                 (yyjson_is_int(id) || (yyjson_is_str(id) && yyjson_get_len(id) <= 128)) &&
-                 (!params || object(params));
-    char *encoded = valid ? yyjson_val_write_opts(id, 0, &alc, NULL, NULL) : NULL;
-    int code = !doc ? -32700 : !encoded ? -32600 : 0;
+static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded, int code, bool modern,
+                    Output *out) {
     Call call = {0};
     bool list = yyjson_equals_str(method, "tools/list");
     if (!code && list && yyjson_obj_get(params, "cursor"))
@@ -389,15 +364,81 @@ static bool request(char *input, size_t length, Output *out, bool local) {
         print_json(out, ",\"error\":{\"code\":%d,\"message\":\"Invalid tool request\"}}", code);
     else {
         puts_json(out, ",\"result\":{");
+        if (modern) {
+            puts_json(out, "\"resultType\":\"complete\",");
+            if (list)
+                puts_json(out, "\"ttlMs\":0,\"cacheScope\":\"private\",");
+        }
         if (list)
             catalog(out);
         else if (!out->failed && kit_live())
             run_tool(&call, out);
         puts_json(out, "}}");
     }
-    bool ok = !out->failed && kit_live();
+
+    return !out->failed && kit_live();
+}
+#ifdef KIT_HTTPS
+/* The TLS handler already validated the envelope, ID and protocol headers.
+   Never compile a raw request or local fixture entry point into this app. */
+bool kit_secure_parsed(yyjson_val *root, const char *id, bool modern, Output *out) {
+    if (busy || !root || !id || !out || !out->write || !secure_session() || !remote_consent())
+        return false;
+    busy = true;
+    bool ok =
+        respond(yyjson_obj_get(root, "method"), yyjson_obj_get(root, "params"), id, 0, modern, out);
+    busy = false;
+    return ok;
+}
+#else
+static uint64_t pool[4096];
+static bool request(char *input, size_t length, Output *out, bool local) {
+    if (busy || !input || !out || !out->write || length > KitLimit)
+        return false;
+#ifdef KIT_OFFLINE
+    fixture = local;
+#else
+    (void)local;
+#endif
+    busy = true;
+    if (!kit_live()) {
+        busy = false;
+#ifdef KIT_OFFLINE
+        fixture = false;
+#endif
+        return false;
+    }
+    yyjson_alc alc;
+    yyjson_alc_pool_init(&alc, pool, sizeof pool);
+    memset(input + length, 0, YYJSON_PADDING_SIZE);
+    /* A large upload is mostly one base64 string. Avoid yyjson's initial
+       value count estimate based on the total byte count. Enforce the
+       single-message boundary ourselves, including embedded NULs. */
+    yyjson_doc *doc =
+        yyjson_read_opts(input, length, YYJSON_READ_INSITU | YYJSON_READ_STOP_WHEN_DONE, &alc, NULL);
+    if (doc) {
+        size_t i = yyjson_doc_get_read_size(doc);
+        while (i < length &&
+               (input[i] == ' ' || input[i] == '\t' || input[i] == '\r' || input[i] == '\n'))
+            ++i;
+        if (i != length)
+            doc = NULL;
+    }
+    yyjson_val *root = yyjson_doc_get_root(doc), *method = yyjson_obj_get(root, "method"),
+               *id = yyjson_obj_get(root, "id"), *params = yyjson_obj_get(root, "params");
+    bool valid = object(root) && yyjson_equals_str(yyjson_obj_get(root, "jsonrpc"), "2.0") &&
+                 yyjson_is_str(method) && !yyjson_obj_get(root, "result") &&
+                 !yyjson_obj_get(root, "error") &&
+                 (yyjson_is_int(id) || (yyjson_is_str(id) && yyjson_get_len(id) <= 128)) &&
+                 (!params || object(params));
+    char *encoded = valid ? yyjson_val_write_opts(id, 0, &alc, NULL, NULL) : NULL;
+    int code = !doc ? -32700 : !encoded ? -32600 : 0;
+    bool ok = respond(method, params, encoded, code, false, out);
     memset(pool, 0, sizeof pool);
-    busy = fixture = false;
+    busy = false;
+#ifdef KIT_OFFLINE
+    fixture = false;
+#endif
     return ok;
 }
 bool kit_remote(char *input, size_t length, Output *out) {
@@ -407,4 +448,5 @@ bool kit_remote(char *input, size_t length, Output *out) {
 bool kit_fixture(char *input, size_t length, Output *out) {
     return request(input, length, out, true);
 }
+#endif
 #endif

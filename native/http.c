@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-/* One request per TCP connection. Parse only bounded, ASCII, length-framed
+/* Parse one message at a time. Accept only bounded, ASCII, length-framed
    HTTP/1.1. In particular, never forward a body into the old command parser. */
 static bool same(const char *s, const char *lowercase) {
     while (*s && *lowercase) {
@@ -24,6 +24,9 @@ static char *trim(char *s) {
     return s;
 }
 
+#ifdef KIT_HTTPS
+#include "secure/secure.h"
+#else
 static bool authorized(const char *s, const char *ticket) {
     if (!ticket || strlen(ticket) != TicketBytes || !s || strncmp(s, "Bearer ", 7) ||
         strlen(s + 7) != TicketBytes)
@@ -34,6 +37,7 @@ static bool authorized(const char *s, const char *ticket) {
     return mismatch == 0;
 }
 
+#endif
 static bool accepts_both(char *s) {
     bool json = false, sse = false;
     while (s && *s) {
@@ -73,10 +77,10 @@ static int parse_headers(Exchange *x, const char *ticket) {
     *version++ = 0;
     if (strcmp(version, "HTTP/1.1"))
         return 400;
-    enum { Host, Auth, Type, Length, Accept, Protocol, Method, Name, Count };
+    enum { Host, Auth, Type, Length, Accept, Protocol, Method, Name, Connection, Count };
     static const char *const names[Count] = {"host",           "authorization", "content-type",
                                              "content-length", "accept",        "mcp-protocol-version",
-                                             "mcp-method",     "mcp-name"};
+                                             "mcp-method",     "mcp-name",      "connection"};
     char *fields[Count] = {0};
     for (char *p = end + 2; *p != '\r'; p = end + 2) {
         end = strstr(p, "\r\n");
@@ -108,8 +112,17 @@ static int parse_headers(Exchange *x, const char *ticket) {
         return 403;
     if (strcmp(path, "/mcp"))
         return 404;
+#ifdef KIT_HTTPS
+    (void)ticket;
+    /* The transport sets a per-connection budget. Never opt in a client
+       implicitly or accept a comma-separated list of connection options. */
+    x->reuse = x->reuse && fields[Connection] && same(fields[Connection], "keep-alive");
+    if (fields[Auth] || !secure_session() || !remote_consent())
+        return 403;
+#else
     if (!authorized(fields[Auth], ticket))
         return 401;
+#endif
     if (strcmp(line, "POST"))
         return 405;
     x->version = fields[Protocol];
@@ -172,10 +185,12 @@ int response_headers(const Exchange *x, int status, char *buf, size_t size) {
     case 400:
         reason = "Bad Request";
         break;
+#ifndef KIT_HTTPS
     case 401:
         reason = "Unauthorized";
         extra = "WWW-Authenticate: Bearer realm=\"QEMU lab\"\r\n";
         break;
+#endif
     case 403:
         reason = "Forbidden";
         break;
@@ -209,10 +224,15 @@ int response_headers(const Exchange *x, int status, char *buf, size_t size) {
         reason = "Internal Server Error";
         break;
     }
+    const char *connection = "close";
+#ifdef KIT_HTTPS
+    if (x->reuse && (status == 200 || status == 202))
+        connection = "keep-alive";
+#endif
     int n = snprintf(buf, size,
                      "HTTP/1.1 %d %s\r\n%s%sContent-Length: %lu\r\n"
-                     "Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+                     "Cache-Control: no-store\r\nConnection: %s\r\n\r\n",
                      status, reason, extra, x->reply[0] ? "Content-Type: application/json\r\n" : "",
-                     (unsigned long)strlen(x->reply));
+                     (unsigned long)strlen(x->reply), connection);
     return n > 0 && (size_t)n < size ? n : 0;
 }

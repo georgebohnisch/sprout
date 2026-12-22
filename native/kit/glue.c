@@ -192,6 +192,27 @@ static void gesture(Call *c, Output *o) {
     dispatch(&r);
 }
 
+/* A foreground task can briefly miss the Time Manager sample while
+   processing input. Retry only these read-only queries, never the shortcut
+   or input that came before them. Stop if the foreground process changes. */
+static void sample(Request *r, Output *o) {
+    ProcessSerialNumber front, now;
+    if (GetFrontProcess(&front)) {
+        fail("No foreground process", 0);
+        return;
+    }
+    for (int i = 0; i < 3; i++) {
+        if (i) {
+            pump(2);
+            if (!kit_live() || GetFrontProcess(&now) || memcmp(&front, &now, sizeof now))
+                return;
+            reset(o);
+        }
+        dispatch(r);
+        if (!response.error || strncmp((char *)response.data, "Could not sample front app ", 27))
+            return;
+    }
+}
 static void menu_select(Call *c, Output *o) {
     ProcessSerialNumber front, after;
     if (GetFrontProcess(&front)) {
@@ -200,7 +221,7 @@ static void menu_select(Call *c, Output *o) {
     }
     Request r = {.op = "menus"};
     arg(&r, c->s[Menu]);
-    dispatch(&r);
+    sample(&r, o);
     if (response.error || !response.complete)
         return;
     Str255 wanted;
@@ -378,8 +399,12 @@ void run_tool(Call *c, Output *o) {
         error_result(o, "Unsupported native tool");
         return;
     }
-    if (!response.complete && !o->failed && r.op)
-        dispatch(&r);
+    if (!response.complete && !o->failed && r.op) {
+        if (c->id == T_Windows || c->id == T_FrontWindow || c->id == T_Menus || c->id == T_MenuItems)
+            sample(&r, o);
+        else
+            dispatch(&r);
+    }
     if (c->id == T_Folder && !response.error && !response.size)
         reply_text("(empty)");
     finish(o, ack);

@@ -4,5 +4,6 @@
 #include "kit.h"
 void transfer(Call *, Output *);
 void discard_upload(void);
+void expire_upload(void);
 bool save_stream(Call *, Output *, const ForkInfo *);
 #endif

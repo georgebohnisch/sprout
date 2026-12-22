@@ -1,14 +1,19 @@
 // Minimal QMP test driver for the one private VM. Never used to serve MCP.
 import net from 'node:net';
+import {readFileSync, unlinkSync} from 'node:fs';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
 import {setTimeout as pause} from 'node:timers/promises';
+import {relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const bench = process.env.NATIVE_BENCH === '1';
-const dir = bench ? 'bench' : 'native';
-const socket = net.createConnection(fileURLToPath(new URL('../scratch/' + dir + '/lab.sock', import.meta.url)));
+const secure = process.env.NATIVE_SECURE === '1';
+const dir = secure ? 'secure' : bench ? 'bench' : 'native';
+// Keep the Unix socket path short even in a deeply nested scratch checkout.
+const path = fileURLToPath(new URL('../scratch/' + dir + '/lab.sock', import.meta.url));
+const socket = net.createConnection(relative(process.cwd(), path));
 socket.setTimeout(12000, () => socket.destroy(new Error('QMP timeout')));
 const replies = createInterface({input:socket})[Symbol.asyncIterator]();
 async function read() {
@@ -72,12 +77,40 @@ try {
       case 'select-app':
         for (const c of 'nativelab') await key(c);
         break;
+      case 'select-secure':
+        assert.ok(secure);
+        for (const c of 'securemac') await key(c);
+        break;
+      case 'allow':
+        assert.ok(secure);
+        assert.ok((await rpc('query-block')).some(b => b.device === 'keys' && !b.inserted),
+          'Detach the temporary key disc before approval');
+        await key('a');
+        await pause(900);
+        break;
+      case 'detach-keys': {
+        assert.ok(secure);
+        const keys = async () => (await rpc('query-block')).find(b => b.device === 'keys');
+        const b = await keys();
+        assert.ok(b?.tray_open && !b.locked && b.inserted, 'Wait for guest ejection');
+        await rpc('blockdev-remove-medium', {id:b.qdev});
+        assert.ok(!(await keys()).inserted);
+        const live = new URL('../scratch/secure/live', import.meta.url);
+        const run = readFileSync(live,'utf8').trim();
+        assert.match(run, /^run-[a-zA-Z0-9]{8}$/);
+        unlinkSync(new URL(run+'/private.iso', live));
+        console.log('PASS key medium removed from QEMU and unlinked');
+        break;
+      }
+      case 'media':
+        for (const b of await rpc('query-block')) console.log(b.device, b.inserted?'present':'empty');
+        break;
       case 'select-bench':
         assert.ok(bench);
         for (const c of 'toolbench') await key(c);
         break;
       case 'run-offline': assert.ok(bench); await key('r'); break;
-      case 'quit-during-read': assert.ok(!bench); await quitWhileReading(); break;
+      case 'quit-during-read': assert.ok(!bench && !secure); await quitWhileReading(); break;
       case 'quit-app': await key('meta_l','q'); await pause(900); break;
       case 'power-key': await key('power'); break;
       case 'quit-vm': await rpc('quit'); break;

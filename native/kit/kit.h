@@ -13,7 +13,9 @@ typedef struct {
     void *context;
     bool failed;
 } Output;
+#ifndef KIT_HTTPS
 bool kit_remote(char *input, size_t length, Output *out);
+#endif
 #ifdef KIT_OFFLINE
 /* Only the isolated, network-free executable links this interface. */
 bool bench_consent(void);

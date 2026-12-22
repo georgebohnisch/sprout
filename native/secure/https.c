@@ -1,0 +1,256 @@
+/* Serial TLS state machine for the cooperative Mac event loop. Open
+   Transport is nonblocking. Allow short bursts on the same verified connection. */
+#include "secure.h"
+#include "identity.h"
+#include "glue.h"
+#include <mbedtls/platform_util.h>
+
+_Static_assert((int)BodyLimit == (int)KitLimit, "MCP input limit");
+extern int32_t OTSnd(void *, void *, uint32_t, uint32_t);
+extern int32_t OTRcv(void *, void *, uint32_t, uint32_t *);
+enum {
+    Flow = -3161,
+    NoData = -3162,
+    HandshakeTicks = 600,
+    ReadTicks = 300,
+    WriteTicks = 300,
+    RequestTicks = 7200,
+    IdleTicks = 60,
+    MaxBurst = 16,
+    Block = 4096
+};
+static mbedtls_ssl_config config;
+static mbedtls_ssl_context ssl;
+static bool verified, streaming, ready, can_notify;
+static uint32_t started;
+static Exchange request;
+int last_tls_error;
+
+int secure_setup(void) {
+    static const int suites[] = {MBEDTLS_TLS1_3_CHACHA20_POLY1305_SHA256, 0};
+    static const char *protocols[] = {"http/1.1", NULL};
+    mbedtls_ssl_config_init(&config);
+    int err = load_identity();
+    if (err)
+        return err;
+    err = mbedtls_ssl_config_defaults(&config, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM,
+                                      MBEDTLS_SSL_PRESET_DEFAULT);
+    if (!err) {
+        mbedtls_ssl_conf_min_tls_version(&config, MBEDTLS_SSL_VERSION_TLS1_3);
+        mbedtls_ssl_conf_max_tls_version(&config, MBEDTLS_SSL_VERSION_TLS1_3);
+        mbedtls_ssl_conf_ciphersuites(&config, suites);
+        mbedtls_ssl_conf_authmode(&config, MBEDTLS_SSL_VERIFY_REQUIRED);
+        err = mbedtls_ssl_conf_alpn_protocols(&config, protocols);
+    }
+    if (!err)
+        err = configure_identity(&config);
+    ready = !err;
+    return err;
+}
+void secure_teardown(void) {
+    verified = ready = false;
+    discard_upload();
+    mbedtls_ssl_config_free(&config);
+    free_identity();
+}
+static int send_tls(void *peer, const unsigned char *p, size_t len) {
+    int32_t n = OTSnd(peer, (void *)p, len, 0);
+    if (!n || n == Flow || n == NoData)
+        return MBEDTLS_ERR_SSL_WANT_WRITE;
+    return n > 0 ? n : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+}
+static int recv_tls(void *peer, unsigned char *p, size_t len) {
+    uint32_t flags = 0;
+    int32_t n = OTRcv(peer, p, len, &flags);
+    if (!n || n == Flow || n == NoData)
+        return MBEDTLS_ERR_SSL_WANT_READ;
+    return n > 0 ? n : MBEDTLS_ERR_SSL_CONN_EOF;
+}
+static bool retry(int n) {
+    if (n != MBEDTLS_ERR_SSL_WANT_WRITE && n != MBEDTLS_ERR_SSL_WANT_READ)
+        return false;
+    pump(1);
+    return true;
+}
+static bool within(uint32_t mark, uint32_t ticks) {
+    return (uint32_t)(TickCount() - mark) < ticks;
+}
+bool secure_session(void) {
+    return ready && verified && within(started, RequestTicks);
+}
+static bool allowed(void) {
+    return secure_session() && remote_consent();
+}
+static bool send_all(const void *data, size_t n) {
+    const uint8_t *p = data;
+    uint32_t mark = TickCount();
+    while (n && allowed() && within(mark, WriteTicks)) {
+        int written = mbedtls_ssl_write(&ssl, p, n);
+        if (written > 0) {
+            n -= written;
+            p += written;
+        } else if (!retry(written))
+            return false;
+    }
+    return n == 0;
+}
+
+/* Pack JSON and base64 fragments into one TLS record per HTTP chunk.
+   Reserve space for the chunk size and CRLFs in the same buffer. */
+static struct {
+    uint8_t bytes[Block];
+    size_t start, used;
+} chunk;
+enum { Prefix = 5, Tail = 2 + 5 };
+static bool flush(bool last) {
+    size_t length = chunk.start;
+    if (chunk.used) {
+        char header[Prefix + 1];
+        if (snprintf(header, sizeof header, "%03x\r\n", (unsigned)chunk.used) != Prefix)
+            return false;
+        memcpy(chunk.bytes + length, header, Prefix);
+        length += Prefix + chunk.used;
+        memcpy(chunk.bytes + length, "\r\n", 2);
+        length += 2;
+    }
+    if (last) {
+        memcpy(chunk.bytes + length, "0\r\n\r\n", 5);
+        length += 5;
+    }
+    pump(0);
+    bool ok = send_all(chunk.bytes, length);
+    chunk.used = chunk.start = 0;
+    return ok;
+}
+static bool append_chunk(void *ctx, const void *bytes, size_t n) {
+    (void)ctx;
+    const uint8_t *p = bytes;
+    while (n) {
+        size_t capacity = Block - chunk.start - Prefix - Tail;
+        size_t len = capacity - chunk.used;
+        if (len > n)
+            len = n;
+        memcpy(chunk.bytes + chunk.start + Prefix + chunk.used, p, len);
+        chunk.used += len;
+        p += len;
+        n -= len;
+        if (chunk.used == capacity && !flush(false))
+            return false;
+    }
+    return true;
+}
+int secure_dispatch(yyjson_val *root, const char *id, bool modern) {
+    if (!allowed() || streaming)
+        return 403;
+    streaming = true;
+    int n = snprintf((char *)chunk.bytes, Block,
+                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                     "Cache-Control: no-store\r\nConnection: %s\r\nTransfer-Encoding: chunked\r\n\r\n",
+                     request.reuse ? "keep-alive" : "close");
+    if (n <= 0 || n >= Block - Prefix - Tail)
+        return 500;
+    chunk.start = (size_t)n;
+    Output out = {.write = append_chunk};
+    return kit_secure_parsed(root, id, modern, &out) && flush(true) ? 200 : 500;
+}
+enum { IdleEnd = -1 };
+static int receive(bool continuing) {
+    uint32_t mark = TickCount();
+    while (allowed() && within(mark, ReadTicks)) {
+        if (continuing && !request.used && !within(mark, IdleTicks))
+            return IdleEnd;
+        size_t space = HeaderLimit + BodyLimit - request.used;
+        if (!space)
+            return 413;
+        int n = mbedtls_ssl_read(&ssl, (uint8_t *)request.input + request.used, space);
+        if (n > 0) {
+            if (!request.used)
+                mark = TickCount();
+            request.used += n;
+            int status = handle_http(&request, NULL);
+            if (status)
+                return status;
+            pump(0);
+        } else if (!retry(n)) {
+            /* Stop using the context after a fatal read. A peer that
+               closed an idle connection has no pending operation. */
+            can_notify = n == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY;
+            return continuing && !request.used ? IdleEnd : 0;
+        }
+    }
+    return 408;
+}
+static int exchange(bool continuing) {
+    if (!allowed())
+        return 0;
+    int status = receive(continuing);
+    if (status == IdleEnd)
+        return IdleEnd;
+    if (streaming)
+        return status == 200 ? 200 : 0; /* no second response on truncation */
+    if (!status || !allowed())
+        return 0;
+    char headers[320];
+    int n = response_headers(&request, status, headers, sizeof headers);
+    return n && send_all(headers, n) && send_all(request.reply, strlen(request.reply)) ? status : 0;
+}
+/* Connection reuse is opt-in and short. One outstanding request, one
+   certificate, no pipelining or session credentials in HTTP. Discard the
+   parser and chunk buffers between messages, including after failure. */
+static int burst(void) {
+    int result = 0;
+    for (int i = 0; i < MaxBurst && allowed(); i++) {
+        if (!keys_absent()) {
+            quitting = true;
+            return 0;
+        }
+        expire_upload();
+        request.reuse = i + 1 < MaxBurst;
+        streaming = false;
+        int status = exchange(i != 0);
+        bool again = request.reuse;
+        mbedtls_platform_zeroize(&request, sizeof request);
+        mbedtls_platform_zeroize(&chunk, sizeof chunk);
+        if (status == IdleEnd)
+            break;
+        if (result)
+            ++accepted; /* transport counts the final result */
+        result = status;
+        if (!again || (status != 200 && status != 202))
+            break;
+    }
+    return result;
+}
+int https_serve(void *peer) {
+    if (!ready || !remote_consent())
+        return 0;
+    started = TickCount();
+    verified = streaming = false;
+    mbedtls_ssl_init(&ssl);
+    int status = 0, err = mbedtls_ssl_setup(&ssl, &config);
+    if (!err) {
+        mbedtls_ssl_set_bio(&ssl, peer, send_tls, recv_tls, NULL);
+        do {
+            err = mbedtls_ssl_handshake(&ssl);
+        } while (retry(err) && remote_consent() && within(started, HandshakeTicks));
+        if (!err && remote_consent() && within(started, HandshakeTicks) &&
+            mbedtls_ssl_get_version_number(&ssl) == MBEDTLS_SSL_VERSION_TLS1_3 &&
+            !mbedtls_ssl_get_verify_result(&ssl) && pinned_client(mbedtls_ssl_get_peer_cert(&ssl))) {
+            can_notify = true;
+            verified = true;
+            status = burst();
+            verified = false;
+            if (!status)
+                discard_upload();
+            if (status && can_notify) {
+                uint32_t mark = TickCount();
+                while (remote_consent() && within(mark, 20) && retry(mbedtls_ssl_close_notify(&ssl))) {
+                }
+            }
+        } else if (!err)
+            err = -107;
+    }
+    last_tls_error = err;
+    mbedtls_ssl_free(&ssl);
+    return status;
+}

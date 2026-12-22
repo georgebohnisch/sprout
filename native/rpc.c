@@ -15,7 +15,12 @@ static uint64_t arena[6400];
 #define ABOUT "classic_mac_get_about"
 
 #define VERSIONS "[\"" STATELESS_VERSION "\",\"" LAB_VERSION "\"]"
+#ifdef KIT_HTTPS
+#include "secure/secure.h"
+#define SERVER_INFO "{\"name\":\"classic-mac-https\",\"version\":\"0.2.0\"}"
+#else
 #define SERVER_INFO "{\"name\":\"native-os9-lab\",\"version\":\"0.1.0\"}"
+#endif
 #define META_PREFIX "io.modelcontextprotocol/"
 
 static const char discover[] = "{\"supportedVersions\":" VERSIONS ",\"capabilities\":{\"tools\":{}},"
@@ -23,6 +28,7 @@ static const char discover[] = "{\"supportedVersions\":" VERSIONS ",\"capabiliti
 static const char hello[] = "{\"protocolVersion\":\"" LAB_VERSION "\","
                             "\"serverInfo\":" SERVER_INFO ","
                             "\"capabilities\":{\"tools\":{\"listChanged\":false}}}";
+#ifndef KIT_HTTPS
 static const char catalog[] =
     "{\"tools\":["
     "{\"name\":\"" PING "\",\"description\":\"Check the native PowerPC server.\"," TOOL_FIELDS "},"
@@ -32,6 +38,7 @@ static const char catalog[] =
     "\"properties\":{\"os\":{\"type\":\"string\"},\"ramKiB\":{\"type\":\"integer\"},"
     "\"ticks\":{\"type\":\"integer\"}},\"required\":[\"os\",\"ramKiB\",\"ticks\"]}}]}";
 
+#endif
 static int message(Exchange *x, const char *id, const char *field, const char *json, int status) {
     int n = snprintf(x->reply, sizeof x->reply, "{\"jsonrpc\":\"2.0\",\"id\":%s,\"%s\":%s}", id, field,
                      json);
@@ -48,7 +55,12 @@ static int result(Exchange *x, const char *id, const char *json) {
     /* The 2026 catalog and discovery schemas require cache policy. Nothing
        here should be reused for a different bearer or across lab runs. */
     const char *cache =
-        json == catalog || json == discover ? ",\"ttlMs\":0,\"cacheScope\":\"private\"" : "";
+#ifndef KIT_HTTPS
+        json == catalog ||
+#endif
+                json == discover
+            ? ",\"ttlMs\":0,\"cacheScope\":\"private\""
+            : "";
     int n = snprintf(x->reply, sizeof x->reply,
                      "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"resultType\":\"complete\"%s%s%s}",
                      id, cache, json[1] == '}' ? "" : ",", json + 1);
@@ -81,6 +93,7 @@ static bool object(yyjson_val *v) {
     return true;
 }
 
+#ifndef KIT_HTTPS
 static int call(Exchange *x, const char *id, yyjson_val *params) {
     yyjson_val *name = yyjson_obj_get(params, "name");
     yyjson_val *args = yyjson_obj_get(params, "arguments");
@@ -106,20 +119,31 @@ static int call(Exchange *x, const char *id, yyjson_val *params) {
     return n > 0 && (size_t)n < sizeof info ? result(x, id, info) : 500;
 }
 
+#endif
 static int mismatch(Exchange *x, const char *id) {
     return message(x, id, "error", "{\"code\":-32020,\"message\":\"Header mismatch\"}", 400);
 }
 
-/* The two allowlisted names are ASCII. Compare the optional Base64 envelope
-   to their canonical encodings as well, without decoding into a new buffer. */
+/* Compare canonical ASCII names or the MCP Base64 header envelope. */
 static bool matches_name(const char *header, yyjson_val *name) {
     if (!header || !yyjson_is_str(name))
         return false;
     if (yyjson_equals_str(name, header))
         return true;
+#ifdef KIT_HTTPS
+    size_t n = strlen(header);
+    if (n < 11 || n > 98 || strncmp(header, "=?base64?", 9) || strcmp(header + n - 2, "?="))
+        return false;
+    char buf[89];
+    n -= 11;
+    memcpy(buf, header + 9, n);
+    buf[n] = 0;
+    return decode64(buf, &n) && yyjson_equals_strn(name, buf, n);
+#else
     return (yyjson_equals_str(name, PING) && !strcmp(header, "=?base64?Y2xhc3NpY19tYWNfcGluZw==?=")) ||
            (yyjson_equals_str(name, ABOUT) &&
             !strcmp(header, "=?base64?Y2xhc3NpY19tYWNfZ2V0X2Fib3V0?="));
+#endif
 }
 
 static bool client_info(yyjson_val *v) {
@@ -182,7 +206,18 @@ int handle_rpc(Exchange *x) {
         return 500;
     char *body = x->input + x->head;
     memset(body + x->length, 0, YYJSON_PADDING_SIZE);
-    yyjson_doc *doc = yyjson_read_opts(body, x->length, YYJSON_READ_INSITU, &pool, NULL);
+    /* A full upload is mainly one string. Keep the parser arena independent
+       of the string's length and still require a single complete JSON value. */
+    yyjson_doc *doc =
+        yyjson_read_opts(body, x->length, YYJSON_READ_INSITU | YYJSON_READ_STOP_WHEN_DONE, &pool, NULL);
+    if (doc) {
+        size_t n = yyjson_doc_get_read_size(doc);
+        while (n < x->length &&
+               (body[n] == ' ' || body[n] == '\n' || body[n] == '\t' || body[n] == '\r'))
+            n++;
+        if (n != x->length)
+            doc = NULL;
+    }
     if (!doc)
         return message(x, "null", "error", "{\"code\":-32700,\"message\":\"Parse error\"}", 400);
     /* All allocations live in arena and are reclaimed together on the next request. */
@@ -221,6 +256,10 @@ int handle_rpc(Exchange *x) {
     }
     if (yyjson_equals_str(method, "ping"))
         return result(x, id, "{}");
+#ifdef KIT_HTTPS
+    if (yyjson_equals_str(method, "tools/list") || yyjson_equals_str(method, "tools/call"))
+        return secure_dispatch(root, id, x->modern);
+#else
     if (yyjson_equals_str(method, "tools/list")) {
         if (yyjson_obj_get(params, "cursor"))
             return parameters(x, id);
@@ -228,5 +267,6 @@ int handle_rpc(Exchange *x) {
     }
     if (yyjson_equals_str(method, "tools/call"))
         return call(x, id, params);
+#endif
     return message(x, id, "error", "{\"code\":-32601,\"message\":\"Method not found\"}", 200);
 }

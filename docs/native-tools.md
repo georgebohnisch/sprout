@@ -1,12 +1,12 @@
 # Native implementations of all 30 Classic MCP tools
 
-On December 22, 2026, the native test app passed **30 tools and 16 extra checks on three consecutive launches** in a disposable QEMU guest on Vega. Each run required fresh local approval. The full tool set is available only to a fixed offline self-test. Real remote control still uses the [paired prototype](design.md).
+On December 22, 2026, the native test app passed **30 tools and 16 extra checks on three consecutive launches** in a disposable QEMU guest on Vega. Each run required fresh local approval. This page records the offline baseline `native-tools-baseline` at `a39aafe`. The [new HTTPS experiment](native-https.md) now exercises those same 30 tools through authenticated MCP clients in QEMU. Physical hardware still uses the [paired prototype](design.md).
 
 | Component | Entry point | What it can do |
 | --- | --- | --- |
 | Original paired implementation | Original checkout or source baseline `ee8f4a2` | Existing 30 tools, host-side Python MCP server, paired encrypted guest protocol. |
 | [NativeLab](native-lab.md) | Local tag `native-lab-baseline` at `b0a3b63` | Direct MCP over restricted loopback HTTP. Ping and a limited about response only. |
-| [Native tool code](../native/kit/) | `4da7b63` on `codex/native-os9-mcp` | Parses `tools/list` and `tools/call`, validates arguments and streams JSON-RPC results using C. All remote calls deny access. |
+| [Native tool code](../native/kit/) | `4da7b63` on `codex/native-os9-mcp` | Parses `tools/list` and `tools/call`, validates arguments and streams JSON-RPC results using C. At this baseline all remote calls deny access. |
 | [Offline harness](../native/bench/) | `11c4b9c` on the same branch | ToolBench supplies fixed JSON-RPC requests to the native code. ToolTarget is a separate synthetic UI test fixture. Neither executable links Open Transport. No Python interpreter or translation process runs in the guest. |
 
 ## What was exercised
@@ -33,7 +33,7 @@ Earlier runs exposed an incorrect harness precondition, case-sensitive assumptio
 
 ## How the boundaries work
 
-The [router](../native/kit/schema.c) admits a request only during a valid run. The remote path requires both verified session security and independent local consent. Each currently returns false. No JSON property, bearer or app preference grants those privileges. The fixture entry point exists only in builds compiled with `KIT_OFFLINE`. It checks foreground approval at startup, rejects reentry and stops on quit. There is no listener, file inbox or Apple event accepting external tool requests. [The lab HTTP build](../native/CMakeLists.txt) excludes the private router entirely.
+The [router](../native/kit/schema.c) admits a request only during a valid run. The remote path requires both verified session security and independent local consent. Both return false in the offline app. Only the separate `KIT_HTTPS` build connects them to verified TLS state and local approval. No JSON property, bearer or app preference grants those privileges. The fixture entry point exists only in builds compiled with `KIT_OFFLINE`. It checks foreground approval at startup, rejects reentry and stops on quit. There is no listener, file inbox or Apple event accepting external tool requests. [The lab HTTP build](../native/CMakeLists.txt) excludes the private router entirely.
 
 The [adapter](../native/kit/glue.c) reuses the paired guest's Toolbox operations in `guest/controls.c`, `guest/screen.c` and `guest/files.c`. Callbacks deliver data to in-process buffers and result writers. It never invokes the paired networking or key code. Mac Roman strings and US keyboard shortcuts are converted in C. Unsupported characters, unknown arguments, duplicates, invalid paths, unexpected targets and out-of-range numbers fail before dispatch. A tool operation may also return an MCP `isError` result.
 
@@ -97,4 +97,4 @@ The report reader checks the fixed 1024 × 768 status marks and prints only the 
 
 ## Remaining work
 
-The next milestone is authenticated HTTPS plus per-session local consent and revocation. Before connecting this router, handle larger request and response framing, bounded streaming and cancellation, session ownership and expiry of transfer state, and cleanup after disconnect. Test unauthorized calls, resource limits, UI focus changes and failures with both SDKs. Then validate actual client support for the new transfer contract. No signed-in desktop client, physical Mac, LAN deployment or cloud connector was exercised in this port.
+See [the HTTPS test results](native-https.md) for the subsequent transport, authorization and streaming work. Physical provisioning and signed-in desktop client integration remain open.

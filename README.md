@@ -1,8 +1,12 @@
 # Classic MCP on Mac OS 9
 
-**Native tool port** · [30-tool status and offline test instructions](docs/native-tools.md)
+**Native HTTPS in QEMU** · [Build, test and security boundaries](docs/native-https.md)
 
-The PowerPC tool code passed all 30 operations in a network-free Mac OS 9.2.1 test app. `ToolBench` runs a fixed suite after local consent and `ToolTarget` receives the synthetic input. For real remote control, keep using the paired application. The full native router refuses remote requests until secure transport and separate local approval are implemented.
+`SecureMac` runs the 30 MCP tools in one PowerPC app, including TLS 1.3, HTTP, JSON-RPC, PNG and MacBinary. It requires a pinned client certificate and **Allow Control** in the guest. The HTTPS build uses disposable credentials and a restricted QEMU network. It has no Python server or translation process. Keep using the paired prototype on physical hardware.
+
+**Offline tool port** · [Tool-by-tool results and transfer contract](docs/native-tools.md)
+
+`ToolBench` runs a fixed network-free suite after local consent. `ToolTarget` receives synthetic input.
 
 **Two-tool HTTP experiment on `codex/native-os9-mcp`** · [Build, test results and next steps](docs/native-lab.md)
 

@@ -1,7 +1,11 @@
 #include "lab.h"
 #include <Multiverse.h>
 #include <string.h>
+#ifdef KIT_HTTPS
+#include "secure/secure.h"
+#else
 #include "lab_ticket.h"
+#endif
 
 /* Open Transport's classic application ABI (not in Multiversal).
    The client record layout follows Aura's ot.h. See docs/credits.md. */
@@ -67,9 +71,11 @@ static Client client;
 static uint32_t words[3];
 static bool initialized;
 static Endpoint listener;
-static Exchange request;
 unsigned long accepted, rejected;
+#ifndef KIT_HTTPS
+static Exchange request;
 _Static_assert(sizeof LAB_TICKET == TicketBytes + 1, "Missing throwaway lab ticket");
+#endif
 
 static Endpoint endpoint(int32_t *err) {
     void *config = OTCreateConfiguration("tcp");
@@ -133,6 +139,7 @@ int start_listener(void) {
     return OTSetNonBlocking(listener);
 }
 
+#ifndef KIT_HTTPS
 static bool retry(int32_t n) {
     return !n || n == kNoData || n == kFlow;
 }
@@ -176,11 +183,22 @@ static bool send_all(Endpoint peer, const char *p, size_t left) {
     return left == 0;
 }
 
+#endif
 static void finish(Endpoint peer) {
     OTSndOrderlyDisconnect(peer);
     uint32_t start = TickCount();
     while (!quitting && (uint32_t)(TickCount() - start) < 20) {
         int32_t event = OTLook(peer);
+#ifdef KIT_HTTPS
+        /* Node may already have sent its encrypted close_notify. After our
+           TLS shutdown, unread bytes can hide the orderly close in OTLook.
+           Drain at most a small record per tick, never return it to HTTP. */
+        if (event == 4) {
+            uint8_t discard[256];
+            uint32_t flags = 0;
+            OTRcv(peer, discard, sizeof discard, &flags);
+        }
+#endif
         if (event == kOrderly) {
             OTRcvOrderlyDisconnect(peer);
             return;
@@ -217,17 +235,25 @@ void serve_once(void) {
         ++rejected;
         return;
     }
+#ifdef KIT_HTTPS
+    int status = OTSetNonBlocking(peer) ? 0 : https_serve(peer);
+    if (status && !quitting)
+        finish(peer);
+#else
     int status = OTSetNonBlocking(peer) ? 0 : receive(peer);
+#endif
     if (status == 200 || status == 202)
         ++accepted;
     else
         ++rejected;
+#ifndef KIT_HTTPS
     if (status && !quitting) {
         char headers[320];
         int n = response_headers(&request, status, headers, sizeof headers);
         if (n && send_all(peer, headers, n) && send_all(peer, request.reply, strlen(request.reply)))
             finish(peer);
     }
-    OTCloseProviderPriv(peer, &client);
     memset(&request, 0, sizeof request);
+#endif
+    OTCloseProviderPriv(peer, &client);
 }

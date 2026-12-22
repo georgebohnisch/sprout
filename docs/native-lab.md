@@ -1,6 +1,6 @@
 # Native MCP on Mac OS 9
 
-This page records the two-tool HTTP baseline at `b0a3b63`. The [native 30-tool port](native-tools.md) has since passed offline tests in a separate PowerPC app. The HTTP build and its permissions are unchanged.
+This page records the two-tool HTTP baseline at `b0a3b63`. The [native 30-tool port](native-tools.md) has since passed offline tests in a separate PowerPC app. The HTTP permission set remains unchanged. The [separate HTTPS lab](native-https.md) now supports authenticated access to the 30 native tools in QEMU.
 
 **One PowerPC application served MCP directly on Vega.** Two independent SDK clients discovered the same two tools in Mac OS 9.2.1 and called them over Streamable HTTP. The first client ran entirely in Node.js. The guest handled TCP, HTTP, JSON-RPC, the tool catalog and replies. No host process translated requests. The optional Python program is a second test client.
 

@@ -7,7 +7,7 @@ static struct {
     bool active, binary, overwrite;
     FSSpec file;
     int16_t fd;
-    uint32_t total, next;
+    uint32_t total, next, updated;
     char path[256], label[256], kind[5], creator[5];
 } stage;
 static struct {
@@ -23,6 +23,10 @@ void discard_upload(void) {
     }
     memset(&stage, 0, sizeof stage);
     memset(&feed, 0, sizeof feed);
+}
+void expire_upload(void) {
+    if (stage.active && (uint32_t)(TickCount() - stage.updated) >= 120u * 60u)
+        discard_upload();
 }
 static bool make_stage(Call *c, uint32_t total) {
     Str255 path;
@@ -151,6 +155,7 @@ static void upload(Call *c, Output *out) {
             return;
         }
         stage.next += length;
+        stage.updated = TickCount();
         if (stage.next < total) {
             result(out, c, total, stage.next, NULL, 0);
             return;
