@@ -1,5 +1,7 @@
 // Minimal QMP test driver for the one private VM. Never used to serve MCP.
 import net from 'node:net';
+import {once} from 'node:events';
+import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
 import {setTimeout as pause} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
@@ -24,6 +26,28 @@ async function key(...codes) {
   await rpc('send-key', {keys:codes.map(data=>({type:'qcode',data})), 'hold-time':70});
   await pause(170);
 }
+// Exercise the app's event pump during a partial read, before its 180-tick
+// deadline. QEMU itself keeps the forwarding socket until quit-vm.
+async function quitWhileReading() {
+  const peer = net.createConnection({host:'127.0.0.1', port:19861});
+  let error, bytes = 0;
+  peer.on('error', err => { error = err; });
+  peer.on('data', data => { bytes += data.length; });
+  const closed = new Promise(resolve => peer.once('close', () => resolve(true)));
+  try {
+    await once(peer,'connect');
+    peer.write('POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:19861\r\n');
+    await pause(450);
+    assert.ok(!peer.destroyed, 'Start the demo first');
+    await key('meta_l','q');
+    assert.ok(await Promise.race([closed, pause(1700, false, {ref:false})]), 'Still connected');
+    if (error && error.code !== 'ECONNRESET') throw error;
+    assert.equal(bytes, 0);
+    console.log('PASS quit during partial request, connection closed without a reply');
+  } finally {
+    peer.destroy();
+  }
+}
 try {
   if (!(await read()).QMP) throw new Error('No QMP greeting');
   await rpc('qmp_capabilities');
@@ -43,7 +67,10 @@ try {
         for (const c of ['m','c','p','spc','t']) await key(c);
         break;
       case 'open': await key('meta_l','o'); await pause(1000); break;
-      case 'select-all': await key('meta_l','a'); break;
+      case 'select-app':
+        for (const c of 'nativelab') await key(c);
+        break;
+      case 'quit-during-read': await quitWhileReading(); break;
       case 'quit-app': await key('meta_l','q'); await pause(900); break;
       case 'quit-vm': await rpc('quit'); break;
       default: throw new Error('Unknown lab action '+action);

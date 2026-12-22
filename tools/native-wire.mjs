@@ -117,4 +117,38 @@ await check('absent control tool',200,call('classic_mac_click'),{}, {},-32602);
 await check('undeclared arguments',200,rpc('tools/call',{name:'classic_mac_ping',arguments:{x:1}}),{}, {},-32602);
 await check('incomplete body times out',408,'{',{'Content-Length':20});
 await check('healthy after rejections',200,ping);
+
+// The current revision moves version negotiation and routing into every POST.
+const current = '2026-07-28';
+const modern = (method, params={}, version=current) => rpc(method, {
+  ...params, _meta:{
+    'io.modelcontextprotocol/protocolVersion':version,
+    'io.modelcontextprotocol/clientCapabilities':{},
+  },
+});
+const headers = method => ({'MCP-Protocol-Version':current,'Mcp-Method':method});
+const request = modern('tools/call',{name:'classic_mac_ping', arguments:{}});
+const routing = {...headers('tools/call'), 'Mcp-Name':'classic_mac_ping'};
+const discovery = await check('current discovery', 200, modern('server/discover'), headers('server/discover'));
+assert.deepEqual(discovery.data.result.supportedVersions,[current, revision]);
+assert.equal(discovery.data.result.resultType,'complete');
+const currentList = await check('current catalog',200, modern('tools/list'), headers('tools/list'));
+for (const r of [discovery, currentList]) {
+  assert.equal(r.data.result.ttlMs, 0);
+  assert.equal(r.data.result.cacheScope,'private');
+}
+const encoded = '=?base64?' + Buffer.from('classic_mac_ping').toString('base64') + '?=';
+const direct = await check('encoded name',200,request,{...routing,'Mcp-Name':encoded});
+assert.equal(direct.data.result.content[0].text,'pong');
+await check('missing method',400,request,{...routing,'Mcp-Method':null},{},-32020);
+await check('method mismatch',400,request,{...routing,'Mcp-Method':'ping'},{},-32020);
+await check('missing name',400,request,headers('tools/call'),{},-32020);
+await check('name mismatch',400,request,{...routing,'Mcp-Name':'classic_mac_get_about'},{},-32020);
+await check('version mismatch',400,request,{...routing,'MCP-Protocol-Version':revision},{},-32020);
+await check('missing metadata',400,ping,headers('ping'),{},-32602);
+const bad = '2099-01-01';
+const unsupported = await check('version negotiation',400,modern('ping',{},bad),
+  {...headers('ping'),'MCP-Protocol-Version':bad},{},-32022);
+assert.deepEqual(unsupported.data.error.data.supported,[current, revision]);
+await check('legacy still works',200,ping);
 console.log(passed, 'native HTTP checks passed');

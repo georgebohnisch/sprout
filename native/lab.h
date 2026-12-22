@@ -7,6 +7,7 @@
 /* Deliberately a different program, port and vocabulary from the paired agent. */
 #define LAB_AUTHORITY "127.0.0.1:19861"
 #define LAB_VERSION "2025-11-25"
+#define STATELESS_VERSION "2026-07-28"
 enum { LabPort = 19861, HeaderLimit = 4096, BodyLimit = 4096, ResponseLimit = 2048, TicketBytes = 64 };
 
 /* Received bytes may be split at any boundary. Input includes yyjson padding. */
@@ -14,7 +15,8 @@ typedef struct {
     char input[HeaderLimit + BodyLimit + 4];
     char reply[ResponseLimit];
     size_t used, head, length, scan;
-    bool version;
+    const char *version, *method, *name;
+    bool modern;
 } Exchange;
 
 typedef struct {

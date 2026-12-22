@@ -73,9 +73,10 @@ static int parse_headers(Exchange *x, const char *ticket) {
     *version++ = 0;
     if (strcmp(version, "HTTP/1.1"))
         return 400;
-    enum { Host, Auth, Type, Length, Accept, Protocol, Count };
+    enum { Host, Auth, Type, Length, Accept, Protocol, Method, Name, Count };
     static const char *const names[Count] = {"host",           "authorization", "content-type",
-                                             "content-length", "accept",        "mcp-protocol-version"};
+                                             "content-length", "accept",        "mcp-protocol-version",
+                                             "mcp-method",     "mcp-name"};
     char *fields[Count] = {0};
     for (char *p = end + 2; *p != '\r'; p = end + 2) {
         end = strstr(p, "\r\n");
@@ -111,9 +112,9 @@ static int parse_headers(Exchange *x, const char *ticket) {
         return 401;
     if (strcmp(line, "POST"))
         return 405;
-    if (fields[Protocol] && strcmp(fields[Protocol], LAB_VERSION))
-        return 400;
-    x->version = fields[Protocol] != NULL;
+    x->version = fields[Protocol];
+    x->method = fields[Method];
+    x->name = fields[Name];
     if (!accepts_both(fields[Accept]))
         return 406;
     if (!fields[Type] || !(same(fields[Type], "application/json") ||
@@ -137,10 +138,11 @@ int handle_http(Exchange *x, const char *ticket) {
         return 413;
     if (!x->head) {
         while (x->scan + 4 <= x->used) {
-            if (!memcmp(x->input + x->scan++, "\r\n\r\n", 4)) {
-                x->head = x->scan + 3;
+            if (!memcmp(x->input + x->scan, "\r\n\r\n", 4)) {
+                x->head = x->scan + 4;
                 break;
             }
+            x->scan++;
         }
         if (x->head > HeaderLimit || (!x->head && x->used >= HeaderLimit))
             return 431;

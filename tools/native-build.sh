@@ -4,6 +4,7 @@ set -eu
 umask 077
 cd "$(dirname "$0")/.."
 mkdir -p scratch/native
+test ! -e scratch/native/lab.sock || { echo "Shut down the lab VM before rebuilding." >&2; exit 1; }
 prefix=${RETRO68:-"$PWD/scratch/retro68-ppc"}
 test -r "$prefix/powerpc-apple-macos/cmake/retroppc.toolchain.cmake" || {
     echo "Set RETRO68 to the installed PowerPC toolchain prefix." >&2
