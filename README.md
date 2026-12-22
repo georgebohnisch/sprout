@@ -1,8 +1,12 @@
 # Classic MCP on Mac OS 9
 
+**Pink Mac HTTPS test** · [Local setup, certificate provisioning and DHCP changes](docs/pink-mac.md)
+
+`PinkMCP` uses per-device mutual TLS and a local unlock code. Copy the application and `MCP Identity` to Pink Mac's local disk and choose **Allow Control** after unlocking. The certificate name stays the same when the address changes. Only the client route on Vega needs updating. The app has passed isolated QEMU tests. Physical HTTPS testing is pending.
+
 **Native HTTPS in QEMU** · [Build, test and security boundaries](docs/native-https.md)
 
-`SecureMac` runs 38 MCP tools in one PowerPC app, including TLS 1.3, HTTP, JSON-RPC, PNG and MacBinary. It requires a pinned client certificate and **Allow Control** in the guest. The HTTPS build uses disposable credentials and a restricted QEMU network. It has no Python server or translation process. Keep using the paired prototype on physical hardware.
+`SecureMac` runs 38 MCP tools in one PowerPC app, including TLS 1.3, HTTP, JSON-RPC, PNG and MacBinary. It requires a pinned client certificate and **Allow Control** in the guest. The HTTPS build uses disposable credentials and a restricted QEMU network. It has no Python server or translation process. Keep this disposable build in QEMU.
 
 The [eight additional tools](docs/native-extensions.md) wait for windows and dialogs, inspect standard controls, search a specified folder, copy, move or rename files, and report system information. They run only in the authenticated HTTPS build.
 

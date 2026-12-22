@@ -261,6 +261,8 @@ static bool path_ok(char *s, enum ToolID id) {
                 return false;
         if ((n == 8 && !compare_ascii(p, "run keys", n)) ||
             (n == 11 && !compare_ascii(p, "classic key", n)) ||
+            (n == 12 && !compare_ascii(p, "mcp identity", n)) ||
+            (n >= 8 && !compare_ascii(p, "mcp tls ", 8)) ||
             (n == 8 && !compare_ascii(p, "host.key", n)) ||
             (n == 16 && !compare_ascii(p, "pairing code.txt", n)))
             return false;

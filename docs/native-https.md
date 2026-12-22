@@ -1,5 +1,7 @@
 # Native HTTPS on Mac OS 9
 
+For the separate private-LAN hardware test profile, see [PinkMCP provisioning](pink-mac.md). Its credentials and build option are independent of this disposable profile.
+
 This page records the first HTTPS milestone at `52da78f`. The [expanded build](native-extensions.md) now has 38 tools, with updated measurements and file, window and system operations. The setup and security requirements below apply to both builds.
 
 **SecureMac served all 30 tools directly to an MCP client in a disposable Mac OS 9.2.1 guest.** One PowerPC application handles TCP, TLS 1.3, HTTP, JSON-RPC, the Toolbox operations, file forks and PNG compression. Python and Node are independent test clients on Vega. No Python interpreter, translation server or shared folder is involved in guest requests. ToolTarget is a test fixture, never a server dependency.

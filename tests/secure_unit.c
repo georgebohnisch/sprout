@@ -102,6 +102,10 @@ int main(void) {
         {"rename_file", "{\"source\":\"Disk:Before\",\"new_name\":\"Bad:Leaf\"}"},
         {"rename_file", "{\"source\":\"Disk:Before\",\"new_name\":\"Classic Key\"}"},
         {"copy_file", "{\"source\":\"Disk:Before\",\"destination\":\"Disk:After\",\"overwrite\":true}"},
+        {"read_text", "{\"path\":\"Disk:mCp idEntity\"}"},
+        {"rename_file", "{\"source\":\"Disk:Before\",\"new_name\":\"MCP Identity\"}"},
+        {"copy_file",
+         "{\"source\":\"Disk:Before\",\"destination\":\"Disk:Prefs:MCP TLS 0011223344556677\"}"},
         {"move_file", "{\"source\":\"Run Keys:Private\",\"destination\":\"Disk:Private\"}"},
     };
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
@@ -118,6 +122,6 @@ int main(void) {
     yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(catalog), "result");
     assert(yyjson_arr_size(yyjson_obj_get(result, "tools")) == 38);
     yyjson_doc_free(catalog);
-    puts("PASS 38 HTTPS schemas and 13 invalid extension argument cases");
+    puts("PASS 38 HTTPS schemas and 16 invalid extension argument cases");
     puts("PASS HTTPS guards, mid-call revocation, byte fragmentation, framing, metadata and routing");
 }

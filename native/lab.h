@@ -6,7 +6,14 @@
 
 /* Deliberately a different program, port and vocabulary from the paired agent. */
 #ifdef KIT_HTTPS
+#ifdef PINK_MAC
+#define PINK_NAME "pink-mac.home.arpa"
+#define LAB_AUTHORITY PINK_NAME ":19862"
+const char *bound_ip(void);
+bool address_current(void);
+#else
 #define LAB_AUTHORITY "127.0.0.1:19862"
+#endif
 enum { LabPort = 19862, HeaderLimit = 4096, BodyLimit = 49152, ResponseLimit = 2048 };
 #else
 #define LAB_AUTHORITY "127.0.0.1:19861"

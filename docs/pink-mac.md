@@ -1,0 +1,94 @@
+# PinkMCP on a private LAN
+
+`PinkMCP` is the hardware test build of the [38-tool server](native-extensions.md). One PowerPC application terminates TLS, speaks MCP and makes the Toolbox calls. The program on Vega is a direct MCP client. AFP is only used to deliver the app and its sealed enrollment. You can unmount it after copying.
+
+## First run
+
+1. On Pink Mac, quit any previous control app. Copy **PinkMCP** and **MCP Identity** together from **Shared → classic-mcp → Pink HTTPS** to a new folder on the local hard disk. If Finder sees a document, decode `PinkMCP.bin` locally with StuffIt Expander. Keep the identity beside the decoded app. Treat the share and the delivery of the executable as trusted.
+2. Check Date & Time and the time zone on both Macs. Launch PinkMCP on the local disk. On Vega, open `~/Library/Application Support/Classic MCP Native/Pink Mac/Unlock Code.txt` privately. Type all eight groups into PinkMCP and press Return. Spaces are optional. Escape clears the field. Incomplete entry clears after two minutes of inactivity.
+3. **Allow Control** gives the holder of the Vega client key access to the entire desktop, files, applications, input and clipboard. The window must be in front. Click the button or use Command-L within two minutes of unlocking. Bring the app forward and use **Stop & Quit** or Command-Q to end the session. Approval expires after 54,000 guest ticks, about 15 minutes. Unlocking is required on every launch.
+4. Read the IPv4 address in the app. On Vega, from `classic-mcp-native` with Node 22 and the [SDK setup](native-https.md), run the following commands. Substitute the **current** address shown by PinkMCP for the example.
+
+```sh
+node tools/pink.mjs audit
+node tools/pink.mjs check 192.168.86.123
+node tools/pink.mjs check
+```
+
+`audit` verifies the local profile offline. `check` negotiates MCP over TLS 1.3, checks discovery of 38 tools and calls only `classic_mac_ping`. The first successful explicit check saves the route on Vega. A check without an address uses that route. No scan, system DNS edit, global CA install, on-device Python runtime or HTTP fallback is involved. A failed check does not replace the saved route.
+
+### When DHCP changes the address
+
+The URL stays `https://pink-mac.home.arpa:19862/mcp`. The client supplies that DNS name to TLS and HTTP and resolves it to the requested socket address **inside the client**. The certificate contains that DNS SAN and no IP SAN. Both endpoints check the CA and the exact opposite leaf. This separates the reference name from routing in accordance with [RFC 9525](https://www.rfc-editor.org/rfc/rfc9525.html#section-6). The name uses the [home network namespace](https://www.rfc-editor.org/rfc/rfc8375.html). It does not register itself with local DNS.
+
+* If Pink Mac gets a new address, rerun `check` with that address. No certificate replacement or rebuild is necessary. The address update is manual. If the address changes during sharing, the app checks the interface about once a second while yielding and quits on a mismatch or lookup error. Reopen and approve it again.
+* Use one trusted private network. The listener binds the current private IPv4 interface and accepts peers in the same /24 only. Never forward the port through a router or publish a tunnel to it.
+* A web browser or a generic connector given just the URL lacks the route, private CA and client credentials. The tested client is the official TypeScript SDK with [per-client TLS options](../tools/pink-client.mjs). No desktop or cloud registration is part of this build.
+
+## Provisioning and recovery
+
+The following are **one-time maintainer steps**. Skip them for an existing provisioned Mac. Use a trusted Vega account. Build prerequisites are the [secure build dependencies](native-https.md), the sibling Retro68 tree and the SHA-512-checked Monocypher 4.0.3 archive used by the paired project. The issuer was tested with Homebrew OpenSSL 4.1.0. It requires support for `-not_before` on both `req` and `x509`.
+
+```sh
+tools/pink-build.sh
+node tools/pink-issue.mjs pink
+node tools/pink.mjs audit
+node tools/pink-stage.mjs preview
+# Only with the intended Shared volume mounted and a new destination
+node tools/pink-stage.mjs stage
+node tools/pink-stage.mjs verify
+```
+
+* The issuer refuses to overwrite the private profile. It creates fresh P-256 keys and a dedicated issuer. The server and client leaves have separate usage extensions. Validity begins a day before issuance to accommodate modest clock differences and ends 365 days after issuance. The issuer key and temporary unsealed server key are unlinked after issuance. The client private key and unlock code remain in private files on Vega. Protect the account, storage and backups. OS file deletion does not guarantee secure erasure.
+* Only the app, MacBinary fallback, authenticated ciphertext, instructions and notices are staged. The staging tool refuses to overwrite an existing folder. It compares both forks byte for byte and reads back Finder type and creator. The unlock secret is 16 random bytes encoded as hex. Keep it off the share and out of chat. Mac OS 9 has no application isolation suitable for protecting secrets against another application on the same machine. Use trusted software and hardware. The encrypted file does not authenticate the executable itself.
+* `MCP Identity` contains format marker `PINKMCP1`, a fresh 12-byte nonce, a 16-byte tag and IETF ChaCha20-Poly1305 ciphertext. The marker is authenticated. The key is the first 32 bytes of BLAKE2b-512 of the uniform unlock secret. The plaintext holds a random receipt ID, receipt authentication key, four length-prefixed DER values (CA, server certificate, client pin and server key), and 256 independent 256-byte CSPRNG inputs. The guest authenticates with Monocypher before starting PSA. It clears the code and in-memory envelope. Mbed TLS uses the Mac's date, signed GMT offset and a per-run tick baseline for certificate validity.
+* Each authenticated unlock reserves one slot in a profile-specific `MCP TLS …` receipt under System Folder → Preferences. The app verifies the previous tail, appends an authenticated record, closes, flushes and reopens it before seeding the DRBG. A bad tail, failed write or exhausted pool stops startup. Clock and ticks supply only additional context. There is no fallback entropy source. See the [Mbed TLS seed guidance](https://mbed-tls.readthedocs.io/en/latest/kb/how-to/how_to_integrate_nv_seed/).
+* **Do not clone, truncate, restore or delete receipt state.** An absent receipt looks like first use. A restored valid older receipt cannot be reliably distinguished from current state on OS 9. Use a fresh enrollment after a restore or reinstall. The profile supports at most 256 unlocks. An accepted code can consume a slot even if certificate or listener setup later fails.
+* For key loss, compromise, expiry or exhaustion, quit the app, retire the old identity on the Mac and the old staging folder, privately archive the old profile outside its active path, then issue and transfer a new profile. Never reuse old credentials to reset the counter. There is no online revocation service. An old copy of the application with its old identity will still trust its old client until removed or expired.
+
+### Troubleshooting
+
+| Display | Action |
+| --- | --- |
+| Wrong code or damaged identity | Check all eight groups and that the matching file was copied in binary form. |
+| -201 | Put the app and `MCP Identity` in the same local folder. |
+| -202 or -203 | Check Preferences write access or arrange a fresh enrollment. Leave the receipt intact. |
+| -204 or -205 | Check both clocks, time zones and the certificate validity reported by `audit`. |
+| -2 | Check TCP/IP and private IPv4 configuration. |
+| Vega connection failed | Confirm approval, displayed address and same /24. Use the dedicated client and the matching profile. |
+
+## Reproduce the disposable tests
+
+Use a standalone read-only `scratch/os9.qcow2` clone. The test uses restricted QEMU networking, one TCP forward on `127.0.0.1:19862`, no host file share and a private QMP socket. `move` boots two snapshots in sequence with the **same certificates** and separately sealed random pools. The second boot follows clean guest shutdown of the first. All test key material is generated under ignored private scratch and removed at normal exit.
+
+```sh
+tools/pink-build.sh
+tools/pink-qemu.sh move
+```
+
+From another terminal, wait for Disk First Aid to finish on each boot, press Return if needed and wait for Finder. The QMP helpers read only the current disposable unlock code.
+
+```sh
+export NATIVE_PINK=1
+node tools/native-qmp.mjs status screen
+node tools/native-qmp.mjs return
+# Wait for Finder
+node tools/native-qmp.mjs close-windows select-cd open select-pink open bad-code screen
+node tools/native-qmp.mjs unlock screen
+node tools/pink-boundary.mjs closed
+node tools/native-qmp.mjs allow-pink screen
+node tools/pink.mjs check --lab
+node tools/pink-boundary.mjs live
+tools/pink-unit.sh
+node tools/native-qmp.mjs quit-app
+node tools/pink-boundary.mjs closed
+# Optionally relaunch and unlock again before shutdown
+node tools/native-qmp.mjs power-key return
+```
+
+### Vega evidence, December 22, 2026
+
+* Mac OS 9.2.1, 96 MiB. The PowerPC app displayed `10.0.2.15` then `10.0.3.15`. The same pinned TLS client and server leaves worked on both subnets. Vega's actual TCP destination in these tests was always its loopback forward. Client-side private-IP resolution was tested separately without connecting to LAN hosts. A live lease renewal during a session remains untested.
+* SDK 2.6.0 on Node 22.17.1 discovered all 38 schemas on protocol 2026-07-28, pinged and read the guest OS version. Missing and alternate same-issuer client certificates failed. An incorrect HTTP Host returned 403. Checks before consent and after quit failed closed. An incorrect local unlock did not consume a slot. A relaunch on the same snapshot showed the counter drop from 255 to 254. The [38-tool functional suite](native-extensions.md) was previously run on the separate lab profile.
+* ASan and UBSan exercised enrollment parsing, wrong code, truncation, modified ciphertext, 256 slots and receipts. `tools/secure-unit.sh` passed 38 schemas and 16 invalid arguments. `tools/kit-test.sh` and the 15 paired Python tests passed. A separate default build retained the key-disc profile. The OS disk remained identical to the original.
+* Staged MacBinary SHA-256 `38e8ff63e7aead303c9dad1daf12ed019b91202cb87d1d3c9cac1e7aa9d0ec39`, 608,256 bytes. Finder application `APPL/McPk` with 607,562 data bytes and 428 resource bytes. The hardware profile passed offline verification. First connection to Pink Mac and operation in desktop clients are pending.

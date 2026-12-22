@@ -64,9 +64,34 @@ typedef struct {
 } Interface;
 extern int32_t OTInetGetInterfaceInfo(Interface *, int32_t);
 
+#ifdef PINK_MAC
+#ifndef KIT_HTTPS
+#error Pink Mac requires mutual TLS
+#endif
+static uint32_t bound_address;
+static char ip[32];
+extern void OTInetHostToString(uint32_t, char *);
+const char *bound_ip(void) {
+    return ip;
+}
+bool address_current(void) {
+    Interface now = {0};
+    return bound_address && !OTInetGetInterfaceInfo(&now, -1) && now.address == bound_address;
+}
+static bool private_v4(uint32_t address) {
+    return address >> 24 == 10 || address >> 20 == 0xac1 || address >> 16 == 0xc0a8;
+}
+static bool permitted_peer(uint32_t peer) {
+    return bound_address && ((peer ^ bound_address) >> 8) == 0;
+}
+#else
 /* These addresses match only the private slirp setup in native-qemu.sh.
    They are guardrails, not proof of machine identity. The build is lab-only. */
 enum { GuestIP = 0x0a00020f, Forwarder = 0x0a000202, Deadline = 180 };
+static bool permitted_peer(uint32_t peer) {
+    return peer == Forwarder;
+}
+#endif
 static Client client;
 static uint32_t words[3];
 static bool initialized;
@@ -123,18 +148,27 @@ int start_listener(void) {
     if (err || !listener)
         return err ? err : -1;
     Interface iface = {0};
-    if (OTInetGetInterfaceInfo(&iface, -1) || iface.address != GuestIP)
+    if (OTInetGetInterfaceInfo(&iface, -1))
         return -2;
+#ifdef PINK_MAC
+    if (!private_v4(iface.address))
+        return -2;
+    bound_address = iface.address;
+    OTInetHostToString(bound_address, ip);
+#else
+    if (iface.address != GuestIP)
+        return -2;
+#endif
     err = enable_rebind(listener);
     if (err)
         return err;
-    Inet local = {2, LabPort, GuestIP, {0}}, bound = {0};
+    Inet local = {2, LabPort, iface.address, {0}}, bound = {0};
     OTBinding req = {{sizeof local, sizeof local, &local}, 1};
     OTBinding ret = {{sizeof bound, 0, &bound}, 0};
     err = OTBind(listener, &req, &ret);
     if (err)
         return err;
-    if (bound.host != GuestIP || bound.port != LabPort || !ret.queue)
+    if (bound.host != iface.address || bound.port != LabPort || !ret.queue)
         return -3;
     return OTSetNonBlocking(listener);
 }
@@ -221,7 +255,7 @@ void serve_once(void) {
     OTCall call = {{sizeof remote, 0, &remote}, {0}, {0}, 0};
     if (OTListen(listener, &call))
         return;
-    if (call.addr.len < 8 || remote.family != 2 || remote.host != Forwarder) {
+    if (call.addr.len < 8 || remote.family != 2 || !permitted_peer(remote.host)) {
         OTSndDisconnect(listener, &call);
         ++rejected;
         return;

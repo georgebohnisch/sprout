@@ -10,7 +10,8 @@ import {fileURLToPath} from 'node:url';
 
 const bench = process.env.NATIVE_BENCH === '1';
 const secure = process.env.NATIVE_SECURE === '1';
-const dir = secure ? 'secure' : bench ? 'bench' : 'native';
+const pink = process.env.NATIVE_PINK === '1';
+const dir = pink ? 'pink' : secure ? 'secure' : bench ? 'bench' : 'native';
 // Keep the Unix socket path short even in a deeply nested scratch checkout.
 const path = fileURLToPath(new URL('../scratch/' + dir + '/lab.sock', import.meta.url));
 const socket = net.createConnection(relative(process.cwd(), path));
@@ -77,6 +78,27 @@ try {
       case 'select-app':
         for (const c of 'nativelab') await key(c);
         break;
+      case 'select-pink':
+        assert.ok(pink);
+        for (const c of 'pinkmcp') await key(c);
+        break;
+      case 'allow-pink':
+        assert.ok(pink);
+        await key('meta_l','l');
+        await pause(1000);
+        break;
+      case 'unlock':
+      case 'bad-code': {
+        assert.ok(pink);
+        const {profile,readPrivate}=await import('./pink-profile.mjs');
+        const code=readPrivate(profile(true),'Unlock Code.txt').toString().toLowerCase().replace(/\s/g,'');
+        if(!/^[a-f0-9]{32}$/.test(code)) throw new Error('Invalid lab enrollment');
+        for (const [i,c] of [...code].entries())
+          await key(i===0 && action==='bad-code' ? (c==='0'?'1':'0') : c);
+        await key('ret');
+        await pause(900);
+        break;
+      }
       case 'select-secure':
         assert.ok(secure);
         for (const c of 'securemac') await key(c);

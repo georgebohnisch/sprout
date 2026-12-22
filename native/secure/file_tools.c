@@ -116,7 +116,7 @@ static OSErr search(Call *c, int16_t volume, int32_t directory, char *path, size
         memcpy(leaf, name + 1, name[0]);
         leaf[name[0]] = 0;
         if (equal(leaf, "Classic Key") || equal(leaf, "host.key") || equal(leaf, "Pairing Code.txt") ||
-            equal(leaf, "Run Keys"))
+            equal(leaf, "Run Keys") || equal(leaf, "MCP Identity") || glob("MCP TLS *", leaf))
             continue;
         if (f->ioFlAttrib & FolderFlag) {
             if (depth > 0) {

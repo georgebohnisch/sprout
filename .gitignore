@@ -15,3 +15,9 @@ targets.json
 *.dsk
 *.bin
 .ruff_cache/
+
+MCP Identity
+Unlock Code.txt
+*.crt
+*.csr
+*.der

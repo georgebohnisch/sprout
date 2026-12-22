@@ -24,16 +24,31 @@ set(Z "${ZLIB_SOURCE}")
 add_library(kit_z STATIC ${Z}/adler32.c ${Z}/crc32.c ${Z}/deflate.c ${Z}/trees.c
     ${Z}/zutil.c ${Z}/inflate.c ${Z}/inffast.c ${Z}/inftrees.c ${Z}/uncompr.c)
 target_compile_options(kit_z PRIVATE -Os -fno-strict-aliasing)
-add_application(SecureMac main.c identity.c https.c inspect.c file_tools.c system.c ../transport.c ../http.c ../rpc.c ${KIT}/schema.c ${KIT}/text.c ${KIT}/png.c
+option(PINK_MAC "Build the provisioned private LAN endpoint" OFF)
+if(PINK_MAC)
+    set(APP PinkMCP)
+    set(MONO "${ROOT}/scratch/pink/monocypher-4.0.3/src")
+    set(START ../pink/main.c ../pink/identity.c ../pink/bundle.c ${MONO}/monocypher.c)
+    set(CREATOR_CODE McPk)
+else()
+    set(APP SecureMac)
+    set(START main.c identity.c)
+    set(CREATOR_CODE McSc)
+endif()
+add_application(${APP} ${START} https.c inspect.c file_tools.c system.c ../transport.c ../http.c ../rpc.c ${KIT}/schema.c ${KIT}/text.c ${KIT}/png.c
     ${KIT}/binary.c ${KIT}/glue.c ${KIT}/transfer.c ${YY}/yyjson.c
-    ${OLD}/controls.c ${OLD}/files.c ${OLD}/screen.c secure.r CREATOR McSc)
-target_include_directories(SecureMac PRIVATE ${YY} ${KIT} ${Z} ${OLD})
-target_compile_definitions(SecureMac PRIVATE KIT_HTTPS=1 YYJSON_DISABLE_INCR_READER=1
+    ${OLD}/controls.c ${OLD}/files.c ${OLD}/screen.c secure.r CREATOR ${CREATOR_CODE})
+target_include_directories(${APP} PRIVATE ${YY} ${KIT} ${Z} ${OLD})
+target_compile_definitions(${APP} PRIVATE KIT_HTTPS=1 YYJSON_DISABLE_INCR_READER=1
     YYJSON_DISABLE_FAST_FP_CONV=1 YYJSON_DISABLE_UTILS=1 YYJSON_DISABLE_NON_STANDARD=1
     YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS=1)
-target_link_libraries(SecureMac kit_z tls OpenTransportLib OpenTptInternetLib)
+target_link_libraries(${APP} kit_z tls OpenTransportLib OpenTptInternetLib)
+if(PINK_MAC)
+    target_include_directories(${APP} PRIVATE ${MONO})
+    target_compile_definitions(${APP} PRIVATE PINK_MAC=1)
+endif()
 add_application(ToolTarget ../bench/target.c target.r CREATOR McTg)
 target_compile_definitions(ToolTarget PRIVATE SECURE_FIXTURE=1)
-foreach(app SecureMac ToolTarget)
+foreach(app ${APP} ToolTarget)
     target_compile_options(${app} PRIVATE -std=gnu11 -Os -Wall -Wextra -Wno-multichar -fno-strict-aliasing)
 endforeach()
