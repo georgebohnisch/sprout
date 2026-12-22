@@ -1,4 +1,14 @@
-# Classic MCP
+# Classic MCP on Mac OS 9
+
+**Native experiment on `codex/native-os9-mcp`** · [Build, test results and next steps](docs/native-lab.md)
+
+`NativeLab` runs an MCP Streamable HTTP server in one PowerPC application. A client talks straight to the guest. Open the `MCP Trial` disc in the isolated QEMU snapshot, run `NativeLab` and choose **Start Demo**. The two tools return a ping and live OS version, RAM and clock ticks. Python is optional for verifying compatibility with a second client.
+
+Keep this build inside the test VM. It uses plaintext loopback HTTP with a disposable test ticket embedded in the app. Keep the image and all of `scratch/` private. The steps below are for the existing paired application only.
+
+---
+
+## Paired ClassicMCP prototype
 
 Control a PowerPC Mac running Mac OS 9 from Claude or ChatGPT on a modern computer. The desktop client starts a local Python MCP server over stdio. A small, visible Mac application listens over Open Transport after you allow control.
 
@@ -6,9 +16,7 @@ The two machines communicate directly over TCP. You can eject the installation d
 
 **Preview 0.1.0.** All 30 tools passed on Mac OS 9.2.1 in QEMU, including a run with 96 MiB of RAM and virtual memory off. A physical Mac running 9.2.1 also passed file, screen and input tests with SimpleText and Aura. The hardware checks used real MCP sessions started from the generated client settings. Interactive desktop client sessions remain unverified.
 
-![REALbasic running a test written over Classic MCP](docs/realbasic.png)
-
-In this run the controller opened REALbasic, typed code in `Window1.Open`, chose Run and captured the resulting dialog through the Mac application. See [test results and resource measurements](docs/testing.md).
+See the [paired prototype tests and resource measurements](docs/testing.md) for the REALbasic development run.
 
 ## Install on a Mac
 
@@ -24,10 +32,6 @@ If you already have the private host folder and a copy of ClassicMCP, start at s
 ```
 
 5. **Connect one desktop client** using [the instructions below](#connect-a-client). To end the session, bring ClassicMCP forward and click **Stop & Quit**. Pairing persists. Subsequent launches still require **Allow Control**.
-
-![Classic MCP control window showing the test machine’s address](docs/agent.png)
-
-The screenshot shows an emulator address. Use the address of your own machine.
 
 ### Keep the pairing private
 
