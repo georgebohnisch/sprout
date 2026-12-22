@@ -18,6 +18,7 @@ test -f pink/PinkMCP.bin
 test ! -e pink/lab.sock && test ! -e pink/live || { echo 'Check existing lab first' >&2; exit 1; }
 case "${1:-2}" in
     2|3) subnets=${1:-2} ;;
+    startup) subnets="2 2 2" ;;
     move) export PINK_MOVE_TEST=1; subnets="2 3" ;;
     *) exit 2 ;;
 esac
@@ -26,7 +27,7 @@ run=$(mktemp -d "$PWD/pink/run-XXXXXXXX")
 cleanup() {
     rm -f pink/live "$run"/*.key "$run"/*.crt "$run"/*.csr "$run"/*.ext \
         "$run"/enrollment "$run"/.hcwd "$run"/route "$run"/"Unlock Code.txt" \
-        "$run"/"MCP Identity" "$run"/"Next Identity" "$run"/app.iso
+        "$run"/"MCP Identity" "$run"/"Next Identity" "$run"/app.iso "$run"/startup.qcow2
     rmdir "$run" pink/boot.lock
 }
 trap cleanup EXIT
@@ -34,9 +35,18 @@ trap 'exit 1' HUP INT TERM
 basename "$run" > pink/live
 node ../tools/pink-issue.mjs lab
 identity="MCP Identity"
+disk=os9.qcow2
+snapshot=-snapshot
+if [ "${1:-}" = startup ]; then
+    # A single disposable overlay survives three boots, sharing only its own
+    # enrollment and receipt. The base disk stays read-only throughout.
+    disk="$run/startup.qcow2"
+    qemu-img create -q -f qcow2 -F qcow2 -b "$PWD/os9.qcow2" "$disk"
+    snapshot=
+fi
 for subnet in $subnets; do
     echo "Restricted QEMU boot on 10.0.$subnet.0/24"
-    (
+    if [ ! -f "$run/app.iso" ] || [ "${1:-}" != startup ]; then (
         export HOME="$run"
         dd if=/dev/zero of="$run/app.iso" bs=1048576 count=2 2>/dev/null
         hformat -l 'MCP TLS' "$run/app.iso"
@@ -45,9 +55,10 @@ for subnet in $subnets; do
         hcopy -r "$run/$identity" ':MCP Identity'
         hls -l :
     )
+    fi
     qemu-system-ppc -name PinkMCP-Test -M mac99,via=pmu -m 96 \
-        -boot c -rtc base=localtime -snapshot \
-        -drive file=os9.qcow2,format=qcow2,media=disk \
+        -boot c -rtc base=localtime $snapshot \
+        -drive file="$disk",format=qcow2,media=disk \
         -drive file="$run/app.iso",format=raw,id=cd,if=ide,index=2,media=cdrom,readonly=on \
         -g 640x480x32 -prom-env 'vga-ndrv?=true' -prom-env 'auto-boot?=true' \
         -netdev user,id=lab,restrict=on,ipv6=off,net=10.0.$subnet.0/24,hostfwd=tcp:127.0.0.1:19862-10.0.$subnet.15:19862 \

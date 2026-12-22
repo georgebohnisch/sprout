@@ -2,6 +2,7 @@
    when the log changes, with no backing bitmap or persistent line strings. */
 #include "windows.h"
 #include "secure.h"
+#include "startup.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -17,7 +18,8 @@ enum {
     RowHeight = 14,
     Bar = 15,
     FileID = 129,
-    WindowID = 130
+    WindowID = 130,
+    EditID = 131
 };
 static WindowPtr statusWindow, logWindow;
 static ControlHandle primary, secondary, clearButton, scrollBar;
@@ -404,6 +406,76 @@ static void clear_log(void) {
     lastDraw = TickCount() - 12;
     refresh_windows();
 }
+
+static WindowPtr preferences;
+static ControlHandle launch, done;
+static bool preferencesOpen;
+static StartupSetting startup;
+
+static void draw_preferences(void) {
+    SetPort(preferences);
+    paint_rect(preferences->portRect, &platinum);
+    RGBForeColor(&black);
+    font(geneva, 10, 0);
+    text(16, 46, "Opens PinkMCP when this Mac starts up.");
+    text(16, 62, "Unlock and Allow Control are still required.");
+    rule(12, 324, 74);
+    if (startup.problem) {
+        RGBForeColor(&red);
+        switch (startup.problem) {
+        case StartupManual:
+            text(14, 94, "Managed in the Finder.");
+            text(14, 109, "Check Startup Items for extra copies.");
+            break;
+        case StartupConflict:
+        case dupFNErr:
+            text(14, 94, "Startup item already in use.");
+            text(14, 109, "Check the alias in the Finder.");
+            break;
+        case StartupUnsafe:
+            text(14, 94, "Check the location of PinkMCP.");
+            text(14, 109, "Use a local application on this Mac.");
+            break;
+        default: {
+            char message[48];
+            snprintf(message, sizeof message, "Check Startup Items (error %d).", startup.problem);
+            text(14, 94, message);
+            text(14, 109, "Reopen Preferences to try again.");
+            break;
+        }
+        }
+    } else {
+        RGBForeColor(&darkGray);
+        text(14, 94, startup.enabled ? "Startup alias is on." : "Startup alias is off.");
+        text(14, 109,
+             startup.enabled ? "In this Mac's Startup Items folder."
+                             : "Changes take effect immediately.");
+    }
+    font(0, 12, 0);
+    RGBForeColor(&black);
+    DrawControls(preferences);
+}
+static void read_setting(int operation) {
+    SetPort(preferences);
+    startup = startup_setting(operation);
+    SetControlValue(launch, startup.enabled);
+    HiliteControl(launch, startup.problem ? 255 : 0);
+    draw_preferences();
+}
+static void show_preferences(bool open) {
+    preferencesOpen = open;
+    if (open) {
+        ShowWindow(preferences);
+        SelectWindow(preferences);
+        read_setting(-1);
+    } else
+        HideWindow(preferences);
+    if (open || showing)
+        EnableItem(fileMenu, 1);
+    else
+        DisableItem(fileMenu, 1);
+}
+
 static void show_log(bool open, bool focus) {
     showing = open;
     if (open) {
@@ -418,7 +490,7 @@ static void show_log(bool open, bool focus) {
     SetPort(statusWindow);
     if (panel.phase == Serving || panel.phase == Paused)
         title(secondary, open ? "Hide Log" : "Show Log");
-    if (open)
+    if (open || preferencesOpen)
         EnableItem(fileMenu, 1);
     else
         DisableItem(fileMenu, 1);
@@ -455,11 +527,17 @@ static void menu_choice(int32_t choice) {
     int menu = (uint32_t)choice >> 16, number = choice & 65535;
     HiliteMenu(0);
     if (menu == FileID) {
-        if (number == 1 && showing)
-            show_log(false, false);
+        if (number == 1) {
+            if (FrontWindow() == preferences)
+                show_preferences(false);
+            else if (showing)
+                show_log(false, false);
+        }
         if (number == 3)
             quitting = true;
-    } else if (menu == WindowID) {
+    } else if (menu == EditID && number == 1)
+        show_preferences(true);
+    else if (menu == WindowID) {
         if (number == 1)
             SelectWindow(statusWindow);
         if (number == 2 && sharedBefore)
@@ -473,14 +551,21 @@ static void key_event(EventRecord *event) {
     if (event->modifiers & cmdKey) {
         if (event->what == autoKey)
             return;
-        if (key == 'l' && (panel.phase == AskControl || panel.phase == Paused) &&
-            FrontWindow() == statusWindow)
+        if (key == ',')
+            show_preferences(true);
+        else if (key == 'l' && (panel.phase == AskControl || panel.phase == Paused) &&
+                 FrontWindow() == statusWindow)
             primary_action();
         else
             menu_choice(MenuKey(key));
         return;
     }
-    if (FrontWindow() == logWindow) {
+    if (FrontWindow() == preferences) {
+        if (event->what == keyDown && (key == 27 || key == 13 || key == 3))
+            show_preferences(false);
+        else if (event->what == keyDown && key == 32 && !startup.problem)
+            read_setting(!startup.enabled);
+    } else if (FrontWindow() == logWindow) {
         SetPort(logWindow);
         switch (key) {
         case 30:
@@ -517,13 +602,15 @@ static void mouse_event(Point where) {
         menu_choice(MenuSelect(where));
         return;
     }
-    if (w != statusWindow && w != logWindow)
+    if (w != statusWindow && w != logWindow && w != preferences)
         return;
     SetPort(w);
     switch (area) {
     case inGoAway:
         if (TrackGoAway(w, where)) {
-            if (w == logWindow)
+            if (w == preferences)
+                show_preferences(false);
+            else if (w == logWindow)
                 show_log(false, false);
             else
                 quitting = true;
@@ -555,7 +642,11 @@ static void mouse_event(Point where) {
             } else
                 TrackControl(c, where, scrollProc);
         } else if (TrackControl(c, where, NULL)) {
-            if (c == primary)
+            if (c == done)
+                show_preferences(false);
+            else if (c == launch && !startup.problem)
+                read_setting(!startup.enabled);
+            else if (c == primary)
                 primary_action();
             else if (c == secondary) {
                 if (sharedBefore)
@@ -580,6 +671,8 @@ void window_event(EventRecord *event) {
             draw_status();
         if (w == logWindow && showing)
             draw_log();
+        if (w == preferences && preferencesOpen)
+            draw_preferences();
         EndUpdate(w);
         break;
     }
@@ -598,9 +691,11 @@ bool open_windows(void) {
     scrollProc = NewControlActionUPP(scroll_action);
     fileMenu = NewMenu(FileID, (Byte *)"\004File");
     windowMenu = NewMenu(WindowID, (Byte *)"\006Window");
-    if (!savedClip || !scrollProc || !fileMenu || !windowMenu)
+    MenuHandle edit = NewMenu(EditID, (Byte *)"\004Edit");
+    if (!edit || !savedClip || !scrollProc || !fileMenu || !windowMenu)
         return false;
-    item(fileMenu, "Close Log/W");
+    item(edit, "Preferences\311/,");
+    item(fileMenu, "Close Window/W");
     item(fileMenu, "(-");
     item(fileMenu, "Quit/Q");
     item(windowMenu, "Server Status/1");
@@ -611,6 +706,7 @@ bool open_windows(void) {
     DisableItem(windowMenu, 2);
     DisableItem(windowMenu, 4);
     InsertMenu(fileMenu, 0);
+    InsertMenu(edit, 0);
     InsertMenu(windowMenu, 0);
     DrawMenuBar();
     Rect bounds = {54, 16, 54 + MainHeight, 16 + MainWidth};
@@ -619,7 +715,10 @@ bool open_windows(void) {
     Rect logBounds = {182, 28, 182 + LogHeight, 28 + LogWidth};
     logWindow = NewCWindow(NULL, &logBounds, (Byte *)"\013Request Log", false, documentProc,
                            statusWindow, true, 0);
-    if (!statusWindow || !logWindow)
+    Rect prefsBounds = {126, 112, 250, 448};
+    preferences =
+        NewCWindow(NULL, &prefsBounds, (Byte *)"\013Preferences", false, noGrowDocProc, NULL, true, 0);
+    if (!preferences || !statusWindow || !logWindow)
         return false;
     SetPort(statusWindow);
     RGBBackColor(&platinum);
@@ -634,12 +733,19 @@ bool open_windows(void) {
         (Byte *)"\011Clear Log", true, 0, 0, 0, pushButProc, 0);
     scrollBar = NewControl(logWindow, &(Rect){-1, LogWidth - Bar, LogHeight - Bar, LogWidth + 1},
                            (Byte *)"\0", true, 0, 0, 0, scrollBarProc, 0);
-    if (!primary || !secondary || !clearButton || !scrollBar)
+    SetPort(preferences);
+    RGBBackColor(&platinum);
+    launch = NewControl(preferences, &(Rect){10, 15, 34, 317}, (Byte *)"\021Launch at startup", true, 0,
+                        0, 1, checkBoxProc, 0);
+    done = NewControl(preferences, &(Rect){88, 243, 110, 323}, (Byte *)"\004Done", true, 0, 0, 0,
+                      pushButProc, 0);
+    if (!launch || !done || !primary || !secondary || !clearButton || !scrollBar)
         return false;
     panel_changed();
     return true;
 }
 void close_windows(void) {
+    DisposeWindow(preferences);
     DisposeWindow(logWindow);
     DisposeWindow(statusWindow);
     DisposeControlActionUPP(scrollProc);

@@ -82,6 +82,12 @@ try {
         assert.ok(pink);
         for (const c of 'pinkmcp') await key(c);
         break;
+      case 'preferences': case 'toggle-startup': case 'close-preferences':
+        assert.ok(pink);
+        if(action==='preferences')await key('meta_l','comma');
+        if(action==='toggle-startup')await key('spc');
+        if(action==='close-preferences')await key('ret');
+        break;
       case 'status-window': case 'show-log': case 'close-log': case 'clear-log':
         assert.ok(pink);
         await key('meta_l',{'status-window':'1','show-log':'2','close-log':'w','clear-log':'k'}[action]);

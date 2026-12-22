@@ -6,6 +6,18 @@
 
 Quit PinkMCP on the iMac. Keep `MCP Identity` in its current local folder and leave the `MCP TLS` receipts in Preferences alone. Move the old **application only** to a backup folder. Copy **PinkMCP** from **Shared → classic-mcp → Pink Update** into the original local folder. Use the same unlock code. The update contains no enrollment material. If Finder loses the resource fork, expand the supplied MacBinary locally with StuffIt Expander.
 
+### Preferences
+
+![Native startup preference](pink-preferences.png)
+
+Use **Edit → Preferences…** (Command-comma). **Launch at startup** is off by default. A click or Space changes the setting immediately. Done, Return or Command-W closes the window. Startup opens PinkMCP with sharing off. It does not grant remote access.
+
+The [startup code](../native/pink/startup.c) uses FindFolder for the active System Folder’s Startup Items and creates a [Finder application alias](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-459.html) called PinkMCP Startup. An alias is built and checked in Temporary Items before a same-volume move. The checkbox reads the actual folder, including renamed items. It checks the alias flag, ownership resource, file IDs and target using a quick [Alias Manager search](https://leopard-adc.pepas.com/documentation/mac/pdf/Files/AliasManager.pdf) without mounting volumes or showing dialogs. It refuses to delete an unrelated, manually created, duplicated, unresolved or replaced item. Review conflicts in Finder. Turn startup off before replacing a copy of the application and enable it again after the update. Use a permanent local disk. Inspection is limited to 512 entries and 32 KiB per candidate resource fork.
+
+**Three-boot regression.** Use `tools/pink-qemu.sh startup` with an isolated read-only clone. This uses one new writable overlay across three cold boots and discards it on exit. Copy the app to the guest disk. With the local copy open, use `preferences`, `toggle-startup`, `close-preferences` and `screen` in the QMP driver or the Finder UI. Confirm a same-name dummy file remains intact. Move that dummy aside, enable startup, rename the containing folder and shut down normally. On boot two confirm startup, no listener until approval and authenticated tools. Turn startup off, verify the application remains and shut down again. On boot three confirm Finder opens alone.
+
+At the startup milestone these checks passed in OS 9.2.1. The real checkbox created one `adrp/McPk` alias with Finder flag 0x8000, empty data and a 552-byte resource fork. Finder followed the renamed folder on boot two. All 38 tools passed after consent. Unchecking removed only the alias and left the 625,726-byte application intact. Boot three stayed at Finder with no TLS service. MacBinary SHA-256 `6b53fa7d0d54f4364819bd9f00167a43a6a358fc82677b5376be6a1a33aaf94b`.
+
 ### Server Status and Request Log
 
 ![PinkMCP status window on Mac OS 9](pink-status.png)
