@@ -66,7 +66,9 @@ enum ToolID {
     T_System,
 #ifdef CLASSIC_MCP
     T_WaitVolume,
-    T_Network, /* Append only. Tool numbers are stored in the on-disk journal. */
+    T_Network,
+    T_ExecuteScript, /* Append only. Tool numbers are stored in the on-disk journal. */
+    T_Dictionary,
 #endif
 #endif
     ToolCount
@@ -115,6 +117,7 @@ enum Field {
 #ifdef CLASSIC_MCP
     VolumeState,
     PreviousNames,
+    ScriptSource,
 #endif
     FieldCount
 };
@@ -141,10 +144,13 @@ typedef struct {
 enum { MaxVolumes = 128 };
 void wait_for_volume(Call *, Output *);
 void network_info(Output *);
+void execute_applescript(Call *, Output *);
+void script_dictionary(Call *, Output *);
 #endif
 bool emit(Output *, const void *, size_t);
 bool puts_json(Output *, const char *);
 bool print_json(Output *, const char *, ...) __attribute__((format(printf, 2, 3)));
+bool escape_mac(Output *, const void *, size_t);
 bool quote_mac(Output *, const void *, size_t);
 void text_result(Output *, const void *, size_t, bool);
 void error_result(Output *, const char *);

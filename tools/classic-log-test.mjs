@@ -199,6 +199,27 @@ const denied=async()=>{
   console.log('PASS rejected and invalid requests have only safe reasons, authorized JSON matches without headers');
 };
 const errors=async()=>{
+  await resetLog();
+  const script={...example,params:{name:'execute_applescript',
+    arguments:{source:'error "private-fixture" number -1234'}}};
+  const runtime=await post(script,false,true);
+  assert.equal(runtime.result.content[0].text,'AppleScript runtime (-1234): private-fixture');
+  assert.equal(await firstDiagnostic(true),'AppleScript runtime (-1234)');
+  q('next-page');
+  assert.equal(await clipboard(),JSON.stringify(script));
+  q('close-log','status-window');
+  console.log('PASS script request retained, diagnostic has stage and number without free-form response');
+
+  const source='repeat 5000000 times\nset x to 123\nend repeat\nreturn 0';
+  const interrupted=assert.rejects(post({...example,params:{name:'execute_applescript',
+    arguments:{source,timeout_ms:10000}}}),e=>e.code==='ECONNRESET');
+  await pause(600);
+  q('toggle-server');
+  await interrupted;
+  closed();
+  q('toggle-server');
+  await guest(async call=>assert.equal((await call('execute_applescript',{source:'return 24'})).result,'24'));
+  console.log('PASS local Stop during execution disconnected the client and the next Start ran a fresh script');
   const invalid={...example,params:{name:'ping',arguments:{unknown:'private-fixture'}}};
   await resetLog();
   const bad=await post(invalid,false,true);
@@ -240,7 +261,7 @@ const errors=async()=>{
   q('previous-page');
   console.log('PASS error and request pages both survived quit/relaunch. Actual tool reply:',expected);
 };
-// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.4 app.
+// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.5 app.
 const upgrade=async()=>{
   const version=async expected=>{
     const {client,close}=await connect(profile(true),'127.0.0.1',true);
@@ -249,12 +270,12 @@ const upgrade=async()=>{
   closed();
   q('toggle-server','show-log');
   await pause(700);
-  await version('0.4.4');
+  await version('0.4.5');
   await inspect(example);
   assert.equal(await clipboard(),JSON.stringify(example));
   q('close-log','status-window');
   await restart();
-  await version('0.4.5');
+  await version('0.4.6');
   await firstRow();
   assert.equal(await clipboard(),JSON.stringify(example));
   showLog();await checkLog();
@@ -262,7 +283,7 @@ const upgrade=async()=>{
   await inspect(current);
   assert.equal(await clipboard(),JSON.stringify(current));
   q('close-log','status-window');
-  console.log('PASS 0.4.4 journal read intact, 0.4.5 recorded new JSON without conversion');
+  console.log('PASS 0.4.5 journal read intact, 0.4.6 recorded new JSON without conversion');
 };
 if(process.argv.includes('--upgrade')){
   assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');

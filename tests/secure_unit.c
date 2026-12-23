@@ -12,6 +12,23 @@ static Exchange x;
 #ifdef CLASSIC_MCP
 #include "classic.h"
 #include "lan.h"
+#include "terminology.h"
+/* One 'aete' suite with an odd-length field, quoted text, a command,
+   a class, a property, an element, comparison and enumeration. */
+static const uint8_t dictionary[] =
+    "\001\000\000\000\000\000\000\001"
+    "\004Test\000" "test" "\000\001\000\001"
+    "\000\001" "\004echo\002\"!" "test" "echo"
+    "TEXT\000\000\000\000" "TEXT\000\000\000\000"
+    "\000\001" "\002as\000" "kind" "TEXT\000\000\000\000"
+    "\000\001" "\004item\000" "cobj" "\000\000"
+    "\000\001" "\004name\000" "pnam" "TEXT\000\000\000\000"
+    "\000\001" "cobj" "\000\001" "indx"
+    "\000\001" "\002is\000" "=   " "\000\000"
+    "\000\001" "TEST" "\000\001" "\002ok\000" "okay" "\000\000";
+static size_t dictionary_size;
+
+
 #include "../native/inet.h"
 #define SAMPLE_TOKEN "00112233445566778899aabbccddeeff"
 Options options = {.https = true, .bearer = true, .port = DefaultPort, .token = SAMPLE_TOKEN};
@@ -45,6 +62,11 @@ static bool capture(void *context, const void *data, size_t n) {
 }
 void run_tool(Call *c, Output *out) {
 #ifdef CLASSIC_MCP
+    if (c->id == T_Dictionary) {
+        assert(kit_live());
+        terminology(dictionary, dictionary_size, c->n[Offset], c->n[Limit], out);
+        return;
+    }
     if (c->id == T_Network) {
         assert(kit_live());
         network_info(out);
@@ -265,6 +287,39 @@ static void test_volume(void) {
          "ambiguous changes, scan errors and consent withdrawal");
 }
 
+static void test_dictionary(void) {
+    const char *query = "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\","
+        "\"params\":{\"name\":\"get_script_dictionary\",\"arguments\":"
+        "{\"path\":\"Test:App\",\"limit\":1}}}";
+    const size_t size = sizeof dictionary - 1;
+    for (dictionary_size = 0; dictionary_size < size; ++dictionary_size) {
+        assert(post(query, LEGACY) == 200 && strstr(sink, "\"isError\":true") &&
+               !strstr(sink, "entries") && latest()->result == LogError);
+    }
+    assert(post(query, LEGACY) == 200 && strstr(sink, "\"nextOffset\":1"));
+    assert(strstr(sink, "\"parameters\":[\"as\"]") && strstr(sink, "Command echo"));
+    yyjson_doc *doc = yyjson_read(sink, used, 0);
+    assert(doc);
+    yyjson_doc_free(doc);
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\","
+                "\"params\":{\"name\":\"get_script_dictionary\",\"arguments\":"
+                "{\"app\":\"Demo\",\"offset\":1}}}", LEGACY) == 200 &&
+           strstr(sink, "\"properties\":[\"name\"]") && strstr(sink, "\"nextOffset\":null"));
+    dictionary_size = sizeof dictionary;
+    assert(post(query, LEGACY) == 200 && strstr(sink, "\"isError\":true"));
+    dictionary_size = MaxTerminology + 1;
+    assert(post(query, LEGACY) == 200 && strstr(sink, "\"isError\":true"));
+    printf("PASS dictionary pages, nested records, escaping, %zu truncated lengths, trailing and oversized data\n",
+           size);
+    char body[8500];
+    snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\","
+             "\"params\":{\"name\":\"execute_applescript\",\"arguments\":{\"source\":\"%-8193s\"}}}",
+             "return 0");
+    assert(post(body, LEGACY "Connection: keep-alive\r\n") == 200 &&
+           strstr(sink, "-32602") && !x.reuse && latest()->result == LogInvalid);
+    puts("PASS 8193-byte source rejected and action connection released");
+}
+
 static void test_activity(void) {
     const uint32_t ip = 0xc0a85622;
     activity_clear();
@@ -320,7 +375,7 @@ static void test_activity(void) {
     assert(post(PING, LEGACY) == 200);
     assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
            latest()->bytes == strlen(PING));
-    puts("PASS 10,000 exchanges, 64-row index cache, all 40 names, source IP, clock, errors, "
+    puts("PASS 10,000 exchanges, 64-row index cache, all 42 names, source IP, clock, errors, "
          "private names and mid-call clear");
 }
 
@@ -619,6 +674,22 @@ int main(void) {
 #endif
     const char *invalid[][2] = {
 #ifdef CLASSIC_MCP
+        {"execute_applescript", "{}"},
+        {"execute_applescript", "{\"source\":\"\"}"},
+        {"execute_applescript", "{\"source\":\"  \\n\\t\"}"},
+        {"execute_applescript", "{\"source\":true}"},
+        {"execute_applescript", "{\"source\":\"return 1\\u0000\"}"},
+        {"execute_applescript", "{\"source\":\"return 1\",\"timeout_ms\":99}"},
+        {"execute_applescript", "{\"source\":\"return 1\",\"timeout_ms\":10001}"},
+        {"execute_applescript", "{\"source\":\"return 1\",\"timeout_ms\":0.5}"},
+        {"execute_applescript", "{\"source\":\"return 1\",\"target\":\"other\"}"},
+        {"get_script_dictionary", "{}"},
+        {"get_script_dictionary", "{\"path\":\"Finder\"}"},
+        {"get_script_dictionary", "{\"path\":\"Disk:Classic Key\"}"},
+        {"get_script_dictionary", "{\"path\":\"Disk:App\",\"app\":\"Finder\"}"},
+        {"get_script_dictionary", "{\"app\":\"Finder\",\"offset\":-1}"},
+        {"get_script_dictionary", "{\"app\":\"Finder\",\"limit\":65}"},
+        {"get_script_dictionary", "{\"app\":\"Finder\",\"limit\":0}"},
         {"get_network_info", "{\"host\":\"10.0.2.2\"}"},
         {"get_network_info", "{\"target\":\"other\"}"},
         {"wait_for_volume", "{}"},
@@ -673,7 +744,8 @@ int main(void) {
     yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(catalog), "result");
     yyjson_val *listing = yyjson_obj_get(result, "tools");
 #ifdef CLASSIC_MCP
-    assert(T_System == 37 && T_WaitVolume == 38 && T_Network == 39 && ToolCount == 40);
+    assert(T_System == 37 && T_WaitVolume == 38 && T_Network == 39 &&
+           T_ExecuteScript == 40 && T_Dictionary == 41 && ToolCount == 42);
 #else
     assert(ToolCount == 38);
 #endif
@@ -690,6 +762,7 @@ int main(void) {
            latest()->kind == LogList && latest()->result == LogOK);
     test_network();
     test_volume();
+    test_dictionary();
     test_activity();
     test_bodies();
     test_diagnostics();

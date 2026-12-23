@@ -23,11 +23,20 @@ try{
   const info=client.getServerVersion();
   assert.equal(info?.name,'ClassicMCP');
   assert.equal(info.title,'Classic MCP');
-  assert.equal(info.version,'0.4.5');
+  assert.equal(info.version,'0.4.6');
   const {tools}=await client.listTools();
-  assert.equal(tools.length,40);
-  assert.equal(new Set(tools.map(t=>t.name)).size,40);
+  assert.equal(tools.length,42);
+  assert.equal(new Set(tools.map(t=>t.name)).size,42);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
+  const script=tools.find(t=>t.name==='execute_applescript');
+  assert.equal(script.annotations.destructiveHint,true);
+  assert.equal(script.annotations.readOnlyHint,false);
+  assert.deepEqual(script.inputSchema.required,['source']);
+  assert.equal(script.inputSchema.properties.source.maxLength,8192);
+  assert.equal(script.inputSchema.properties.timeout_ms.maximum,10000);
+  const dict=tools.find(t=>t.name==='get_script_dictionary');
+  assert.equal(dict.annotations.readOnlyHint,true);
+  assert.deepEqual(dict.inputSchema.oneOf,[{required:['path']},{required:['app']}]);
   const network=tools.find(t=>t.name==='get_network_info');
   assert.equal(network.annotations.readOnlyHint,true);
   assert.equal(network.annotations.destructiveHint,false);
@@ -47,5 +56,5 @@ try{
   assert.deepEqual(catalog.sort(),tools.map(t=>t.name).sort(),'README vs tools/list');
   const response=await client.callTool({name:'ping',arguments:{}});
   assert.equal(response.content[0].text,'pong');
-  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 40 tools and pong');
+  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 42 tools and pong');
 }finally{await client.close();}

@@ -144,6 +144,18 @@ const Tool tools[ToolCount] = {
                    "lists addresses offered by DHCP. Missing values are null. No network probes.",
                    READ,
                    {0}},
+    [T_ExecuteScript] = {"execute_applescript",
+                         "Run trusted AppleScript on the Mac with the user's privileges. Source is "
+                         "logged. Returns display text or a compile/runtime error. Cooperative timeout "
+                         "does not undo actions. Never retry automatically.",
+                         CHANGE,
+                         {ScriptSource, -TimeoutMs}},
+    [T_Dictionary] = {"get_script_dictionary",
+                      "Read AppleScript commands and object classes without launching the app. "
+                      "Supply an installed application path (HFS) or a running app name. "
+                      "Page through entries with nextOffset.",
+                      READ,
+                      {-Path, -App, -Offset, -Limit}},
 #endif
 #endif
 };
@@ -154,7 +166,7 @@ static const char *names[FieldCount] = {
     "filename",   "macbinary", "file_type", "data",      "total",  "target", "owner",       "title",
     "timeout_ms", "pattern",   "extension", "max_depth", "limit",  "source", "destination", "new_name",
 #ifdef CLASSIC_MCP
-    "state", "previous_names",
+    "state", "previous_names", "source",
 #endif
 };
 #define STR "\"type\":\"string\""
@@ -166,6 +178,8 @@ static const char *schema(enum ToolID t, int f) {
 #define VOLUME_NAME STR ",\"minLength\":1,\"maxLength\":32,\"pattern\":\"^[^:\\\\x00-\\\\x1f\\\\x7f]{1,31}:?$\""
     case Name:
         return t == T_WaitVolume ? VOLUME_NAME : STR ",\"minLength\":1,\"maxLength\":255";
+    case ScriptSource:
+        return STR ",\"minLength\":1,\"maxLength\":8192";
     case PreviousNames:
         return "\"type\":\"array\",\"minItems\":1,\"maxItems\":128,\"items\":{" VOLUME_NAME "}";
     case VolumeState:
@@ -176,6 +190,8 @@ static const char *schema(enum ToolID t, int f) {
         return t == T_TypeText ? STR ",\"maxLength\":2048" : STR ",\"maxLength\":32768";
     case TimeoutMs:
 #ifdef CLASSIC_MCP
+        if (t == T_ExecuteScript)
+            return INT ",\"minimum\":100,\"maximum\":10000,\"default\":3000";
         if (t == T_WaitVolume)
             return INT ",\"minimum\":0,\"maximum\":10000,\"default\":10000";
 #endif
@@ -256,6 +272,8 @@ static void catalog(Output *o) {
             }
         puts_json(o, "]");
 #ifdef CLASSIC_MCP
+        if (t == T_Dictionary)
+            puts_json(o, ",\"oneOf\":[{\"required\":[\"path\"]},{\"required\":[\"app\"]}]");
         if (t == T_WaitVolume)
             puts_json(o, ",\"oneOf\":[{\"required\":[\"name\"]},{\"required\":[\"previous_names\"]}]");
 #endif
@@ -403,6 +421,10 @@ static bool value(Call *c, int f, yyjson_val *v) {
     if (!to_mac(s, n))
         return false;
     n = strlen(s);
+#ifdef CLASSIC_MCP
+    if (f == ScriptSource)
+        return n && n <= 8192 && s[strspn(s, " \t\r")];
+#endif
     if (f == Text)
         return n <= (c->id == T_TypeText ? 2048 : KitBlock);
     if (f == Modifiers)
@@ -480,6 +502,10 @@ static bool arguments(Call *c, yyjson_val *args) {
             return false;
 #ifdef KIT_HTTPS
 #ifdef CLASSIC_MCP
+    if (c->id == T_Dictionary)
+        return c->present[Path] != c->present[App];
+    if (c->id == T_ExecuteScript)
+        return c->n[TimeoutMs] >= 100;
     if (c->id == T_WaitVolume)
         return c->present[Name] != c->present[PreviousNames];
 #endif

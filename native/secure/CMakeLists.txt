@@ -29,7 +29,9 @@ if(CLASSIC_MCP)
     target_compile_definitions(tls PUBLIC CLASSIC_MCP=1)
     set(APP ClassicMCP)
     set(MONO "${ROOT}/scratch/classic/monocypher-4.0.3/src")
-    set(START ../classic/confirm.r ../classic/network.c ../classic/volume.c ../classic/journal.c ../classic/journal_mac.c ../classic/main.c ../classic/identity.c ../classic/auth.c ../classic/activity.c ../classic/windows.c ../classic/startup.c ${MONO}/monocypher.c)
+    set(START ../classic/confirm.r ../classic/network.c ../classic/volume.c
+        ../classic/script.c ../classic/dictionary.c ../classic/terminology.c
+        ../classic/journal.c ../classic/journal_mac.c ../classic/main.c ../classic/identity.c ../classic/auth.c ../classic/activity.c ../classic/windows.c ../classic/startup.c ${MONO}/monocypher.c)
     set(CREATOR_CODE McPk)
 else()
     set(APP SecureMac)

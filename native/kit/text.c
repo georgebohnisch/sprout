@@ -69,9 +69,8 @@ bool print_json(Output *o, const char *fmt, ...) {
     return !o->failed && emit(o, b, n);
 }
 /* Escape runs of Mac Roman directly into the result. No UTF-8 copy of a scrap. */
-bool quote_mac(Output *o, const void *bytes, size_t len) {
+bool escape_mac(Output *o, const void *bytes, size_t len) {
     const uint8_t *s = bytes;
-    puts_json(o, "\"");
     for (size_t i = 0; i < len && !o->failed;) {
         size_t start = i;
         while (i < len && s[i] >= 32 && s[i] < 127 && s[i] != '\\' && s[i] != '"')
@@ -102,7 +101,10 @@ bool quote_mac(Output *o, const void *bytes, size_t len) {
         } else
             print_json(o, "\\u%04x", (unsigned)c);
     }
-    return puts_json(o, "\"");
+    return !o->failed;
+}
+bool quote_mac(Output *o, const void *bytes, size_t len) {
+    return puts_json(o, "\"") && escape_mac(o, bytes, len) && puts_json(o, "\"");
 }
 void text_result(Output *o, const void *data, size_t n, bool error) {
 #ifdef CLASSIC_MCP

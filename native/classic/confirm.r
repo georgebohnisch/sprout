@@ -74,12 +74,12 @@ resource 'ALRT' (143) {
 resource 'DITL' (143) {
     {
         {78, 238, 98, 318}, Button { enabled, "OK" };
-        {16, 18, 36, 318}, StaticText { disabled, "Classic MCP 0.4.5" };
+        {16, 18, 36, 318}, StaticText { disabled, "Classic MCP 0.4.6" };
         {42, 18, 64, 318}, StaticText { disabled, "MCP server for PowerPC Macintosh" };
     }
 };
 
 /* Version shown in Finder Get Info. */
 resource 'vers' (1, purgeable) {
-    0x00, 0x45, release, 0, verUS, "0.4.5", "Classic MCP 0.4.5"
+    0x00, 0x46, release, 0, verUS, "0.4.6", "Classic MCP 0.4.6"
 };

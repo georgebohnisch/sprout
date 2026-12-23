@@ -1,0 +1,205 @@
+/* Classic non-Carbon OSA. Resolve AppleScriptLib only for this request so
+   disabling the AppleScript extension cannot stop Classic MCP launching.
+   The Retro68 Multiverse headers provide CFM and Apple events, but not OSA.h. */
+#include "bridge.h"
+#include "kit.h"
+
+extern pascal ComponentInstance OpenDefaultComponent(OSType, OSType);
+extern pascal int32_t CloseComponent(ComponentInstance);
+
+typedef uint32_t ScriptID;
+typedef struct {
+    ConnectionID library;
+    int32_t (*compile)(ComponentInstance, const AEDesc *, int32_t, ScriptID *);
+    int32_t (*execute)(ComponentInstance, ScriptID, ScriptID, int32_t, ScriptID *);
+    int32_t (*display)(ComponentInstance, ScriptID, DescType, int32_t, AEDesc *);
+    int32_t (*error)(ComponentInstance, OSType, DescType, AEDesc *);
+    int32_t (*dispose)(ComponentInstance, ScriptID);
+    int32_t (*setActive)(ComponentInstance, UniversalProcPtr, int32_t);
+    int32_t (*setSend)(ComponentInstance, UniversalProcPtr, int32_t);
+    int32_t (*getSend)(ComponentInstance, UniversalProcPtr *, int32_t *);
+} OSA;
+
+static bool load_osa(OSA *osa) {
+    Str255 error, label;
+    Ptr mainAddress, address;
+    SymClass kind;
+    if (GetSharedLibrary((const unsigned char *)"\016AppleScriptLib", kPowerPCArch, kReferenceCFrag,
+                         &osa->library, &mainAddress, error))
+        return false;
+#define RESOLVE(member, name) do {                                                      \
+        label[0] = sizeof(name) - 1;                                                    \
+        memcpy(label + 1, name, label[0]);                                              \
+        if (FindSymbol(osa->library, label, &address, &kind) || !address ||              \
+            kind != kPEFTVectorSymbol)                                                  \
+            return false;                                                               \
+        osa->member = (__typeof__(osa->member))address;                                 \
+    } while (0)
+    RESOLVE(compile, "OSACompile");
+    RESOLVE(execute, "OSAExecute");
+    RESOLVE(display, "OSADisplay");
+    RESOLVE(error, "OSAScriptError");
+    RESOLVE(dispose, "OSADispose");
+    RESOLVE(setActive, "OSASetActiveProc");
+    RESOLVE(setSend, "OSASetSendProc");
+    RESOLVE(getSend, "OSAGetSendProc");
+#undef RESOLVE
+    return true;
+}
+
+/* Mixed Mode Pascal stack descriptors for OSErr(long) and OSASendProcPtr
+   (4,4,4,2,4,4,4,4). Keep Apple's send/idle functions and shorten only waits. */
+enum { ActiveInfo = 0xE0, SendInfo = 0x3FEFE0, NoUI = kAENeverInteract | 0x40,
+       MaxDisplay = 8192 };
+typedef struct {
+    uint32_t start, budget, pumped;
+    bool timedOut;
+    UniversalProcPtr send;
+    int32_t ref;
+} Run;
+
+static pascal OSErr active(int32_t ref) {
+    Run *run = (Run *)(intptr_t)ref;
+    uint32_t now = TickCount();
+    if (now != run->pumped) {
+        run->pumped = now;
+        pump(0);
+    }
+    if (!kit_live())
+        return userCanceledErr;
+    if ((uint32_t)(TickCount() - run->start) >= run->budget) {
+        run->timedOut = true;
+        return userCanceledErr;
+    }
+    return noErr;
+}
+
+static pascal OSErr send_event(AppleEvent *event, AppleEvent *reply, AESendMode mode,
+                               AESendPriority priority, int32_t timeout, IdleUPP idle,
+                               EventFilterUPP filter, int32_t ref) {
+    Run *run = (Run *)(intptr_t)ref;
+    if (active(ref))
+        return userCanceledErr;
+    int32_t remaining = (int32_t)(run->budget - (uint32_t)(TickCount() - run->start));
+    if (remaining <= 0) {
+        run->timedOut = true;
+        return userCanceledErr;
+    }
+    if (timeout < 0 || timeout > remaining)
+        timeout = remaining;
+    if (run->send)
+        return (OSErr)CallUniversalProc(run->send, SendInfo, event, reply, mode, priority, timeout,
+                                        idle, filter, run->ref);
+    return AESend(event, reply, mode, priority, timeout, idle, filter);
+}
+
+/* A script can put arbitrary data in its error. Keep only the stage and
+   number in the diagnostic journal. The client gets the actual OSA message. */
+static void report(Output *out, const char *stage, int32_t number, const char *message,
+                   size_t length, bool timeout) {
+    char label[90];
+    snprintf(label, sizeof label, "AppleScript %s (%ld)", stage, (long)number);
+    activity_tool_error(label, strlen(label));
+    print_json(out, "\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"%s: ", label);
+    escape_mac(out, message, length);
+    print_json(out, "\"}],\"structuredContent\":{\"stage\":\"%s\",\"errorNumber\":%ld,"
+               "\"timedOut\":%s,\"message\":", stage, (long)number, timeout ? "true" : "false");
+    quote_mac(out, message, length);
+    puts_json(out, "}");
+}
+
+static void script_error(OSA *osa, ComponentInstance component, Output *out, const char *stage,
+                         int32_t code) {
+    AEDesc number = {typeNull, NULL}, message = {typeNull, NULL};
+    if (!osa->error(component, keyErrorNumber, typeSInt32, &number) && number.dataHandle &&
+        GetHandleSize(number.dataHandle) == sizeof(int32_t))
+        memcpy(&code, *number.dataHandle, sizeof code);
+    if (!osa->error(component, keyErrorString, typeChar, &message) && message.dataHandle &&
+        GetHandleSize(message.dataHandle) > 0 && GetHandleSize(message.dataHandle) <= MaxDisplay) {
+        HLock(message.dataHandle);
+        report(out, stage, code, *message.dataHandle, GetHandleSize(message.dataHandle), false);
+        HUnlock(message.dataHandle);
+    } else {
+        char text[100];
+        snprintf(text, sizeof text, "AppleScript %s failed (%ld). No short message available.",
+                 stage, (long)code);
+        report(out, stage, code, text, strlen(text), false);
+    }
+    AEDisposeDesc(&message);
+    AEDisposeDesc(&number);
+}
+
+void execute_applescript(Call *c, Output *out) {
+    OSA osa = {0};
+    ComponentInstance component = NULL;
+    ScriptID script = 0, result = 0;
+    AEDesc source = {typeNull, NULL}, display = {typeNull, NULL};
+    UniversalProcPtr idle = NULL, send = NULL;
+    Run run = {.start = TickCount(), .budget = (c->n[TimeoutMs] * 60 + 999) / 1000};
+    int32_t ref = (int32_t)(intptr_t)&run;
+    if (!load_osa(&osa) || !(component = OpenDefaultComponent('osa ', 'ascr'))) {
+        error_result(out, "AppleScript is unavailable. Enable the AppleScript extension and restart.");
+        goto done;
+    }
+    idle = NewRoutineDescriptor((ProcPtr)active, ActiveInfo, GetCurrentArchitecture());
+    send = NewRoutineDescriptor((ProcPtr)send_event, SendInfo, GetCurrentArchitecture());
+    if (!idle || !send || osa.setActive(component, idle, ref) ||
+        osa.getSend(component, &run.send, &run.ref) || osa.setSend(component, send, ref)) {
+        error_result(out, "Unable to install AppleScript timeout callbacks.");
+        goto done;
+    }
+    if (AECreateDesc(typeChar, c->s[ScriptSource], strlen(c->s[ScriptSource]), &source)) {
+        error_result(out, "Could not allocate the AppleScript source descriptor.");
+        goto done;
+    }
+    const char *stage = "compile";
+    int32_t err = active(ref);
+    if (!err)
+        err = osa.compile(component, &source, NoUI, &script);
+    if (!err && !active(ref)) {
+        stage = "runtime";
+        err = osa.execute(component, script, 0, NoUI, &result);
+    }
+    if (!err && result && !active(ref)) {
+        stage = "display";
+        err = osa.display(component, result, typeChar, 0, &display);
+    }
+    active(ref);
+    if (!kit_live())
+        out->failed = true;
+    else if (run.timedOut) {
+        const char text[] = "AppleScript timed out. Earlier actions may have completed.";
+        report(out, "timeout", errAETimeout, text, sizeof text - 1, true);
+    } else if (err)
+        script_error(&osa, component, out, stage, err);
+    else if (!result) {
+        text_result(out, "No result", 9, false);
+        puts_json(out, ",\"structuredContent\":{\"result\":null}");
+    } else if (!display.dataHandle || GetHandleSize(display.dataHandle) > MaxDisplay)
+        error_result(out, "AppleScript finished but its display result is unavailable or exceeds 8192 bytes.");
+    else {
+        Handle h = display.dataHandle;
+        Size length = GetHandleSize(h);
+        HLock(h);
+        text_result(out, *h, length, false);
+        puts_json(out, ",\"structuredContent\":{\"result\":");
+        quote_mac(out, *h, length);
+        puts_json(out, "}");
+        HUnlock(h);
+    }
+done:
+    AEDisposeDesc(&display);
+    AEDisposeDesc(&source);
+    if (result)
+        osa.dispose(component, result);
+    if (script)
+        osa.dispose(component, script);
+    if (component)
+        CloseComponent(component);
+    if (send)
+        DisposeRoutineDescriptor(send);
+    if (idle)
+        DisposeRoutineDescriptor(idle);
+    if (osa.library)
+        CloseConnection(&osa.library);
+}

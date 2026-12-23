@@ -1,6 +1,6 @@
 # Additional native tools for Mac OS 9
 
-[Classic MCP](classic-mcp.md) offers all 40 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The tools in this guide use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Classic MCP](classic-mcp.md) offers all 42 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The tools in this guide use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -13,6 +13,41 @@
 Title and process name matching is exact, case-insensitive and accent-sensitive. Waits default to 3,000 ms with a 10,000 ms maximum. Zero performs one sample. The Mac yields between samples and rechecks local approval. One cooperative Toolbox call or a foreground task that holds the CPU can delay a response. A timed-out wait returns `matched: false`, `timedOut: true` and elapsed guest milliseconds. A successful match includes owner, title, dialog flag and global bounds. Only one request executes at a time. Do the action that triggers a dialog **before** waiting for it.
 
 [Inspection](../native/secure/inspect.c) copies a bounded snapshot before yielding to another task. It checks at most 128 windows, 128 dialog items and 32 controls. Standard button, checkbox and radio labels are supported. Unknown definitions in ordinary windows return null type and label. Dialog text, editable values, custom items, private control data and background application windows are excluded. Check `limitations`, `omitted` and `truncated`. There is no accessibility tree for arbitrary custom drawing.
+
+## AppleScript
+
+Both tools appear whenever the server runs. There is no separate scripting switch. **Every client admitted to the server can run scripts with the Mac user’s privileges.** A script can change files, control applications and use installed scripting additions. Classic file-tool path checks do not sandbox AppleScript. In the default mode anyone on the permitted subnet has this access. Use an isolated network, enable **HTTPS and a bearer token** before starting and approve only trusted scripts in the client. Treat dictionary text, scripts from documents and tool results as untrusted data.
+
+### Run a script
+
+Call `execute_applescript` with Mac Roman-compatible source. A minimal example uses only values in the script.
+
+```json
+{"source":"set n to 6\nreturn n * 7","timeout_ms":3000}
+```
+
+The text result is `42` and `structuredContent` is `{"result":"42"}`. The result is AppleScript’s display representation. Strings include their quotes and lists retain their braces. A script without a value returns `result: null`. Each call uses a fresh component. The [native implementation](../native/classic/script.c) loads AppleScriptLib on demand, compiles the source and runs it using the [Open Scripting Architecture](https://leopard-adc.pepas.com/documentation/Carbon/Reference/Open_Scripti_Architecture/Reference/reference.html). It needs the Mac OS AppleScript extension. It does not open Script Editor or save a script file.
+
+* Use 1–8,192 Mac Roman bytes. Blank input, embedded NULs and unsupported characters are invalid. Newlines are converted to classic returns. A display result over 8,192 bytes returns an explicit error after execution.
+* The optional integer `timeout_ms` is 100–10,000, default 3,000. The app requests noninteractive events, shortens Apple event waits to the remaining budget, yields to Mac OS and checks **Stop Server** in the component’s active callback. It processes one request at a time. A synchronous OS call, modal application or scripting addition that does not yield can delay cancellation. Timeout or disconnect cannot undo earlier effects. Check state before retrying.
+* A compile or runtime error sets `isError` and includes `stage`, `errorNumber`, `message` and `timedOut`. For example, `error "Example" number -1234` returns stage `runtime`, number `-1234` and message `Example`. If the component supplies no short message (up to 8,192 bytes), the reply retains the code. A local deadline gives stage `timeout` and code `-1712`. A missing component produces a tool error and leaves the server available.
+* The unencrypted disk journal retains accepted JSON **including source**, even if compilation fails. Avoid secrets in scripts. The diagnostic records the stage and number, excluding arbitrary text from the script’s error message. Script results are not journaled.
+
+### Look up an application
+
+Call `get_script_dictionary` with exactly one of a running process name (`app`) or a full HFS application filename (`path`). The app need not be running for a path lookup. Examples for the English test image follow.
+
+```json
+{"app":"Finder","limit":8}
+```
+
+```json
+{"path":"Untitled:System Folder:Finder","offset":8,"limit":8}
+```
+
+Read `entries` from `structuredContent`. Each item has a suite, kind (`command` or `class`), name, description and four-character code. Commands include their event class and named parameters. Classes include properties. Each entry shows at most 16 member names and flags any omission with `membersTruncated`. For more entries, pass `nextOffset` back as `offset` until it is null. The default page holds 32 entries, maximum 64. Plain text clients also receive the terms on the selected page.
+
+The [reader](../native/classic/dictionary.c) uses the Resource Manager without launching the target. It reads the static Roman-script `aete` resource with ID 0 or, if absent, the first `aete`. The [decoder](../native/classic/terminology.c) validates the record layout before streaming a page. It accepts resources up to 256 KiB. This is a terminology overview. It omits dynamic dictionaries, inherited terms supplied by other resources, argument types and enumerations. An application without a readable static dictionary can still respond to Apple events.
 
 ## Network information
 

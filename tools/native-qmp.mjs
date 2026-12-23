@@ -250,7 +250,11 @@ try {
       case 'run-offline': assert.ok(bench); await key('r'); break;
       case 'quit-during-read': assert.ok(!bench && !secure); await quitWhileReading(); break;
       case 'quit-app': await key('meta_l','q'); await pause(900); break;
-      case 'power-key': await key('power'); break;
+      case 'power-key':
+        await key('power');
+        // Finder can still be drawing its shutdown dialog when Return arrives.
+        if(classic)await pause(2000);
+        break;
       case 'quit-vm': await rpc('quit'); break;
       default: throw new Error('Unknown lab action '+action);
     }

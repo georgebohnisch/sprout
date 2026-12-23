@@ -35,7 +35,7 @@ export function bearer(dir,lab) {
 
 // A dialog, app switch or menu triggered by input may outlast the short
 // keep-alive window. Release after the response. Never retry an action.
-const releaseAfter = new Set(['launch_app','open_document','quit_app','send_appleevent',
+const releaseAfter = new Set(['launch_app','open_document','quit_app','send_appleevent','execute_applescript',
   'click','mouse_drag','key_press','menu_select','type_text']);
 
 export function modeOptions(lab, choice) {

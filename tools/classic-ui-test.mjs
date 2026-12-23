@@ -15,7 +15,7 @@ const call=async (name,args={},error=false)=>{
 };
 try{
   const {tools}=await client.listTools();
-  assert.equal(tools.length,40);
+  assert.equal(tools.length,42);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
   const status='Classic MCP', history='Request Log';
   const controls=async title=>{
@@ -77,6 +77,7 @@ try{
   assert.equal(png.readUInt32BE(16),460);
   assert.equal(png.readUInt32BE(20),355);
   console.log('PASS synthetic clipboard, window controls, dialog timeout and guest PNG');
+  if(process.argv.includes('--scripting'))await scripting();
   if(process.argv.includes('--workflow')){
     await workflow();
     await verifyMenus();
@@ -87,9 +88,63 @@ try{
 }finally{await close();}
 
 
+// English Mac OS 9.2.1 fixture. Scripts use synthetic values and a read-only
+// Finder version query. No Script Editor, source file or helper is involved.
+async function scripting() {
+  const run=(source,timeout_ms,error=false)=>call('execute_applescript',{source,timeout_ms},error);
+  const dictionary=(args,error=false)=>call('get_script_dictionary',args,error);
+  assert.deepEqual(await run('return 6 * 7'),{result:'42'});
+  assert.equal(exchanges.at(-1).connection,'close');
+  assert.deepEqual(await run('-- no value'),{result:null});
+  assert.equal((await run('return {"Café", 3, true}')).result,'{"Café", 3, true}');
+  assert.equal((await run('tell application "Finder" to get version')).result,'"9.2"');
+  const heap=async()=>Number((await call('heartbeat')).match(/free heap (\d+) KiB/)[1]);
+  const before=await heap();
+  const syntax=await run('return 1 +',3000,true);
+  assert.deepEqual(syntax,{stage:'compile',errorNumber:-2741,timedOut:false,
+    message:'Expected expression but found end of script.'});
+  const failure=await run('error "Synthetic failure" number -1234',3000,true);
+  assert.deepEqual(failure,{stage:'runtime',errorNumber:-1234,timedOut:false,message:'Synthetic failure'});
+  const loop='repeat 1000000 times\nset x to 123\nend repeat\nreturn 0';
+  const timeout=await run(loop,250,true);
+  assert.ok(timeout.timedOut && timeout.stage==='timeout' && timeout.errorNumber===-1712);
+  assert.equal((await run('return 7'.padEnd(8192))).result,'7');
+  const large='set s to "abcdefgh"\nrepeat 11 times\nset s to s & s\nend repeat\nreturn s';
+  assert.match(await run(large,3000,true),/exceeds 8192/);
+  assert.equal(await call('ping'),'pong');
+  console.log('PASS native script, no value, Mac Roman list, Finder event, compile/runtime errors, timeout, sizes and recovery');
+
+  const path='Untitled:System Folder:Finder';
+  const a=await dictionary({app:'Finder',limit:64});
+  const b=await dictionary({path,offset:a.nextOffset,limit:64});
+  assert.equal(a.total,120);
+  assert.equal(a.nextOffset,64);
+  assert.equal(b.nextOffset,null);
+  const entries=[...a.entries,...b.entries];
+  assert.equal(entries.length,a.total);
+  assert.equal(entries.filter(e=>e.kind==='command').length,26);
+  assert.ok(entries.some(e=>e.name==='open' && e.code==='odoc' && e.eventClass==='aevt'
+                    && e.parameters.includes('using')));
+  assert.ok(entries.some(e=>e.kind==='class' && e.name==='file' && e.properties.includes('creator type')));
+  assert.deepEqual((await dictionary({path,offset:a.total})).entries,[]);
+  assert.match(await dictionary({app:'Classic MCP'},true),/No static AppleScript dictionary/);
+  assert.match(await dictionary({app:'Absent Script Fixture'},true),/not running/);
+  assert.match(await dictionary({path:'Untitled:Absent Script Fixture'},true),/-43/);
+  const raw=await client.callTool({name:'get_script_dictionary',arguments:{path,limit:1}});
+  assert.match(raw.content[0].text,/Command open .*Parameters: using/);
+  for(let i=0;i<4;i++) {
+    assert.equal((await run('return 5 + 6')).result,'11');
+    assert.equal((await dictionary({path,limit:1})).entries.length,1);
+  }
+  const after=await heap();
+  assert.ok(after>=before-16,'Unexpected loss of guest heap after script and resource cleanup');
+  console.log('PASS Finder 26 commands / 94 classes, path and process, text, paging, absent app and aete, heap KiB',before,'->',after);
+}
+
 // Only the restricted Classic MCP snapshot has this disposable profile. Leave
 // files inside the overlay, which QEMU discards on exit.
 async function workflow(){
+  await scripting();
   const editor='SimpleText';
   assert.match(await call('list_targets'),/local: pong/);
   const disks=await call('get_volumes');

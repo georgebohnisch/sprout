@@ -60,8 +60,12 @@ if(process.argv[2]==='closed'){
   console.log('PASS direct guest IP, Host, Origin, forwarding and duplicate header checks');
   if(token){
     await status(401,{},sensitive);
-    await status(401,{authorization:'Bearer '+'0'.repeat(32)});
-    await status(401,{authorization:'Bearer  '+authorization.slice(7)});
+    const script=JSON.stringify({jsonrpc:'2.0',id:5,method:'tools/call',
+      params:{name:'execute_applescript',arguments:{source:'return 6 * 7'}}});
+    await status(401,{authorization:'Bearer '+'0'.repeat(32)},script);
+    await status(401,{authorization:'Bearer  '+authorization.slice(7)},
+      JSON.stringify({jsonrpc:'2.0',id:6,method:'tools/call',
+        params:{name:'get_script_dictionary',arguments:{app:'Finder'}}}));
     await status(401,{authorization:'Basic invalid'},sensitive.replace('screenshot','get_network_info'));
     const [code,,headers]=await probe(tls,{},list);
     assert.equal(code,401);

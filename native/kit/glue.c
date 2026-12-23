@@ -302,6 +302,12 @@ void run_tool(Call *c, Output *o) {
     switch (c->id) {
 #ifdef KIT_HTTPS
 #ifdef CLASSIC_MCP
+    case T_ExecuteScript:
+        execute_applescript(c, o);
+        return;
+    case T_Dictionary:
+        script_dictionary(c, o);
+        return;
     case T_Network:
         network_info(o);
         return;

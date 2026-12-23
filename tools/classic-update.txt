@@ -1,6 +1,8 @@
-Classic MCP 0.4.5 - version change
+Classic MCP 0.4.6 - version change
 
 Quit the previous version first. Disable Launch at startup in that copy before changing applications. The new app recognizes existing settings, tokens, certificates and logs on the same Mac. Its creator and URL are unchanged. Enable startup on the new copy only if desired.
+
+Refresh your client's tools to see execute_applescript and get_script_dictionary. Any connected client can run AppleScript as the user. Enable HTTPS and a bearer token and trust each client. Source is stored in the local request log. Avoid secrets in scripts.
 
 Refresh your client's tools to see get_network_info. It reads the active TCP/IP interface and cached DHCP information on this Mac. Fields that are unavailable are reported as null.
 
