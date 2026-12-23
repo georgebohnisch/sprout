@@ -15,7 +15,7 @@ const call=async (name,args={},error=false)=>{
 };
 try{
   const {tools}=await client.listTools();
-  assert.equal(tools.length,38);
+  assert.equal(tools.length,39);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
   const status='Classic MCP', history='Request Log';
   const controls=async title=>{
@@ -92,7 +92,19 @@ try{
 async function workflow(){
   const editor='SimpleText';
   assert.match(await call('list_targets'),/local: pong/);
-  assert.match(await call('get_volumes'),/untitled:/i);
+  const disks=await call('get_volumes');
+  assert.match(disks,/untitled:/i);
+  const mounted=await call('wait_for_volume',{name:'UNTITLED:',timeout_ms:0});
+  assert.ok(mounted.matched && mounted.state==='mounted' && mounted.path.toLowerCase()==='untitled:');
+  const label='Unmøunted "Disc"'.padEnd(31,'x');
+  const gone=await call('wait_for_volume',{name:label+':',state:'unmounted',timeout_ms:0});
+  assert.ok(gone.matched && gone.state==='unmounted' && gone.name===label && gone.path===null);
+  const previous_names=disks.trimEnd().split(/\r?\n/).map(line=>line.split(':\t')[0]);
+  while(previous_names.length<128)previous_names.push('Previous '+previous_names.length);
+  assert.ok((await call('wait_for_volume',{previous_names,timeout_ms:0},true)).timedOut);
+  const timeout=await call('wait_for_volume',{name:'Untitled',state:'unmounted',timeout_ms:100},true);
+  assert.ok(!timeout.matched && timeout.timedOut);
+  console.log('PASS volume states, 31-character Mac Roman label, 128-name baseline and timeout');
   assert.ok(!(await call('list_processes')).includes(editor),'Begin with SimpleText closed');
   const info=await call('get_system_info');
   assert.ok(info.displays.some(d=>d.main && d.width>=640 && d.height>=480));

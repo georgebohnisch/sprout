@@ -23,15 +23,24 @@ try{
   const info=client.getServerVersion();
   assert.equal(info?.name,'ClassicMCP');
   assert.equal(info.title,'Classic MCP');
-  assert.equal(info.version,'0.4.3');
+  assert.equal(info.version,'0.4.4');
   const {tools}=await client.listTools();
-  assert.equal(tools.length,38);
-  assert.equal(new Set(tools.map(t=>t.name)).size,38);
+  assert.equal(tools.length,39);
+  assert.equal(new Set(tools.map(t=>t.name)).size,39);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
+  const volume=tools.find(t=>t.name==='wait_for_volume');
+  assert.equal(volume.annotations.readOnlyHint,true);
+  assert.equal(volume.annotations.destructiveHint,false);
+  const {state,timeout_ms,previous_names}=volume.inputSchema.properties;
+  assert.deepEqual(state.enum,['mounted','unmounted']);
+  assert.equal(state.default,'mounted');
+  assert.equal(timeout_ms.default,10000);
+  assert.equal(timeout_ms.maximum,10000);
+  assert.equal(previous_names.maxItems,128);
   const readme=readFileSync(new URL('../README.md',import.meta.url),'utf8');
   const catalog=[...readme.matchAll(/^\| `([a-z_]+)` \|/gm)].map(row=>row[1]);
   assert.deepEqual(catalog.sort(),tools.map(t=>t.name).sort(),'README vs tools/list');
   const response=await client.callTool({name:'ping',arguments:{}});
   assert.equal(response.content[0].text,'pong');
-  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 38 tools and pong');
+  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 39 tools and pong');
 }finally{await client.close();}

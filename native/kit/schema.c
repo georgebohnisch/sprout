@@ -131,6 +131,14 @@ const Tool tools[ToolCount] = {
                   "Read reported CPU, clock, Mac OS, memory, disk space and display configuration.",
                   READ,
                   {0}},
+#ifdef CLASSIC_MCP
+    [T_WaitVolume] = {"wait_for_volume",
+                      "Wait for a volume to be mounted (default) or unmounted. Supply name (optional colon) "
+                      "or previous_names from get_volumes before the action to detect a change. "
+                      "Read-only. Already true returns immediately. Zero timeout samples once.",
+                      READ,
+                      {-Name, -PreviousNames, -VolumeState, -TimeoutMs}},
+#endif
 #endif
 };
 static const char *names[FieldCount] = {
@@ -138,15 +146,33 @@ static const char *names[FieldCount] = {
     "clicks",     "x1",        "y1",        "x2",        "y2",     "key",    "modifiers",   "text",
     "path",       "creator",   "name",      "app",       "event",  "offset", "length",      "overwrite",
     "filename",   "macbinary", "file_type", "data",      "total",  "target", "owner",       "title",
-    "timeout_ms", "pattern",   "extension", "max_depth", "limit",  "source", "destination", "new_name"};
+    "timeout_ms", "pattern",   "extension", "max_depth", "limit",  "source", "destination", "new_name",
+#ifdef CLASSIC_MCP
+    "state", "previous_names",
+#endif
+};
 #define STR "\"type\":\"string\""
 #define INT "\"type\":\"integer\""
 #define BOOL "\"type\":\"boolean\""
 static const char *schema(enum ToolID t, int f) {
     switch (f) {
+#ifdef CLASSIC_MCP
+#define VOLUME_NAME STR ",\"minLength\":1,\"maxLength\":32,\"pattern\":\"^[^:\\\\x00-\\\\x1f\\\\x7f]{1,31}:?$\""
+    case Name:
+        return t == T_WaitVolume ? VOLUME_NAME : STR ",\"minLength\":1,\"maxLength\":255";
+    case PreviousNames:
+        return "\"type\":\"array\",\"minItems\":1,\"maxItems\":128,\"items\":{" VOLUME_NAME "}";
+    case VolumeState:
+        return STR ",\"enum\":[\"mounted\",\"unmounted\"],\"default\":\"mounted\"";
+#undef VOLUME_NAME
+#endif
     case Text:
         return t == T_TypeText ? STR ",\"maxLength\":2048" : STR ",\"maxLength\":32768";
     case TimeoutMs:
+#ifdef CLASSIC_MCP
+        if (t == T_WaitVolume)
+            return INT ",\"minimum\":0,\"maximum\":10000,\"default\":10000";
+#endif
         return INT ",\"minimum\":0,\"maximum\":10000,\"default\":3000";
     case Limit:
         return INT ",\"minimum\":1,\"maximum\":64,\"default\":32";
@@ -223,6 +249,10 @@ static void catalog(Output *o) {
                 first = false;
             }
         puts_json(o, "]");
+#ifdef CLASSIC_MCP
+        if (t == T_WaitVolume)
+            puts_json(o, ",\"oneOf\":[{\"required\":[\"name\"]},{\"required\":[\"previous_names\"]}]");
+#endif
         if (t == T_Launch)
             puts_json(o, ",\"oneOf\":[{\"required\":[\"path\"]},{\"required\":[\"creator\"]}]");
 #ifdef KIT_HTTPS
@@ -282,7 +312,45 @@ static bool path_ok(char *s, enum ToolID id) {
     }
     return true;
 }
+#ifdef CLASSIC_MCP
+/* Normalize inside the private request arena, after the journal saved the original JSON. */
+static bool volume_name(yyjson_val *v) {
+    char *s = (char *)yyjson_get_str(v);
+    if (!s || !to_mac(s, yyjson_get_len(v)))
+        return false;
+    size_t len = strlen(s);
+    if (len && s[len - 1] == ':')
+        s[--len] = 0;
+    if (!len || len > 31)
+        return false;
+    for (; *s; ++s)
+        if ((uint8_t)*s < 32 || *s == 127 || *s == ':')
+            return false;
+    return true;
+}
+#endif
 static bool value(Call *c, int f, yyjson_val *v) {
+#ifdef CLASSIC_MCP
+    if (f == PreviousNames) {
+        if (!yyjson_arr_size(v) || yyjson_arr_size(v) > MaxVolumes)
+            return false;
+        size_t i, count;
+        yyjson_val *name;
+        yyjson_arr_foreach(v, i, count, name)
+            if (!volume_name(name))
+                return false;
+        c->previous = v;
+        return true;
+    }
+    if (c->id == T_WaitVolume && f == Name) {
+        c->s[Name] = (char *)yyjson_get_str(v);
+        return volume_name(v);
+    }
+    if (f == VolumeState) {
+        c->n[f] = yyjson_equals_str(v, "unmounted");
+        return c->n[f] || yyjson_equals_str(v, "mounted");
+    }
+#endif
     if (f == TimeoutMs || f == Depth || f == Limit) {
         if (!yyjson_is_uint(v) || yyjson_get_uint(v) > (f == TimeoutMs ? 10000u
                                                         : f == Depth   ? 4u
@@ -373,6 +441,10 @@ static bool arguments(Call *c, yyjson_val *args) {
     const Tool *tool = &tools[c->id];
     c->n[Step] = c->n[Clicks] = c->n[MacBinary] = 1;
     c->n[TimeoutMs] = 3000;
+#ifdef CLASSIC_MCP
+    if (c->id == T_WaitVolume)
+        c->n[TimeoutMs] = 10000; /* CD spin-up and Finder mounting can exceed three seconds. */
+#endif
     c->n[Limit] = 32;
     c->n[Length] = 16384;
     c->s[Modifiers] = "";
@@ -401,6 +473,10 @@ static bool arguments(Call *c, yyjson_val *args) {
         if (tool->fields[j] > 0 && !c->present[tool->fields[j]])
             return false;
 #ifdef KIT_HTTPS
+#ifdef CLASSIC_MCP
+    if (c->id == T_WaitVolume)
+        return c->present[Name] != c->present[PreviousNames];
+#endif
     if (c->id == T_Search)
         return !(c->present[Name] && c->present[NamePattern]) &&
                (c->present[Name] || c->present[NamePattern] || c->present[Extension] ||

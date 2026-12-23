@@ -43,6 +43,13 @@ static bool capture(void *context, const void *data, size_t n) {
     return true;
 }
 void run_tool(Call *c, Output *out) {
+#ifdef CLASSIC_MCP
+    if (c->id == T_WaitVolume) {
+        assert(kit_live());
+        wait_for_volume(c, out);
+        return;
+    }
+#endif
     assert(kit_live() && c->id == T_Ping);
     invoked++;
     text_result(out, "pong", 4, false);
@@ -99,6 +106,76 @@ uint32_t activity_clock(void) {
 static const LogRow *latest(void) {
     return activity_row(log_stats.count - 1);
 }
+
+#include "bridge.h"
+enum { Online, Insert, Eject, Offline, ReadError, Overflow, Cancel };
+static unsigned scenario, scans;
+static uint32_t elapsed;
+uint32_t TickCount(void) {
+    return UINT32_MAX - 10 + elapsed; /* exercise wrapping deadlines */
+}
+void pump(int ticks) {
+    assert(ticks > 0 && ticks <= 15 && elapsed < 601);
+    ++elapsed; /* early event every tick must not make us rescan every tick */
+    if (scenario == Cancel)
+        consent = false;
+}
+int EqualString(const unsigned char *a, const unsigned char *b, int casesig, int diacsig) {
+    assert(!casesig && diacsig);
+    return *a == *b && !strncasecmp((const char *)a + 1, (const char *)b + 1, *a);
+}
+int PBHGetVInfoSync(HParamBlockRec *pb) {
+    int i = pb->volumeParam.ioVolIndex;
+    if (i == 1)
+        ++scans;
+    if (i == 2 && scenario == ReadError)
+        return -36;
+    if (scenario != Overflow && (i > 2 || (i == 2 && scenario == Insert && elapsed < 30)))
+        return nsvErr;
+    pb->volumeParam.ioVDrvInfo = (i == 2 && (scenario == Offline || (scenario == Eject && elapsed >= 30))) ? 0 : i;
+    const char *label = i == 1 ? "Disk" : "Test CD";
+    unsigned char *s = pb->volumeParam.ioNamePtr;
+    *s = strlen(label);
+    memcpy(s + 1, label, *s);
+    return 0;
+}
+static void volume_case(unsigned kind, const char *args, const char *expected, unsigned polls) {
+    scenario = kind;
+    scans = elapsed = 0;
+    char json[1024];
+    snprintf(json, sizeof json, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\","
+             "\"params\":{\"name\":\"wait_for_volume\",\"arguments\":%s}}", args);
+    int status = post(json, LEGACY);
+    assert(status == (kind == Cancel ? 500 : 200) && scans == polls && !kit_live());
+    if (kind == Cancel) {
+        assert(!consent && !strstr(sink, "\"matched\":true"));
+        consent = true;
+        return;
+    }
+    assert(strstr(sink, expected) && latest()->kind == LogToolBase + T_WaitVolume);
+    assert(latest()->result == (strstr(sink, "\"isError\":true") ? LogError : LogOK));
+}
+static void test_volume(void) {
+    volume_case(Online, "{\"name\":\"test cd:\",\"timeout_ms\":0}", "\"path\":\"Test CD:\"", 1);
+    volume_case(Offline, "{\"name\":\"Test CD\",\"state\":\"unmounted\"}", "\"path\":null", 1);
+    volume_case(Insert, "{\"name\":\"Test CD\"}", "\"elapsedMs\":500", 3);
+    volume_case(Eject, "{\"name\":\"Test CD\",\"state\":\"unmounted\"}", "\"elapsedMs\":500", 3);
+    volume_case(Insert, "{\"previous_names\":[\"disk:\"],\"timeout_ms\":500}", "\"name\":\"Test CD\"", 3);
+    volume_case(Eject, "{\"previous_names\":[\"Disk\",\"Test CD\"],\"state\":\"unmounted\"}",
+                "\"name\":\"Test CD\"", 3);
+    volume_case(Online, "{\"previous_names\":[\"Old\"]}", "Multiple volumes changed", 1);
+    volume_case(Online, "{\"name\":\"Missing\"}", "\"timedOut\":true", 41);
+    assert(elapsed == 600);
+    volume_case(Online, "{\"name\":\"Disk\",\"state\":\"unmounted\",\"timeout_ms\":3000}",
+                "\"timedOut\":true", 13);
+    assert(elapsed == 180);
+    volume_case(ReadError, "{\"name\":\"Test CD\",\"state\":\"unmounted\"}", "Mac OS error -36", 1);
+    volume_case(Overflow, "{\"name\":\"Missing\",\"state\":\"unmounted\"}", "exceeded 128", 1);
+    volume_case(Cancel, "{\"name\":\"Missing\"}", NULL, 1);
+    puts("PASS 12 volume cases including online/offline, deadline, wrap, paced early wakeups, "
+         "ambiguous changes, scan errors and consent withdrawal");
+}
+
 static void test_activity(void) {
     const uint32_t ip = 0xc0a85622;
     activity_clear();
@@ -154,7 +231,7 @@ static void test_activity(void) {
     assert(post(PING, LEGACY) == 200);
     assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
            latest()->bytes == strlen(PING));
-    puts("PASS 10,000 exchanges, 64-row index cache, all 38 names, source IP, clock, errors, "
+    puts("PASS 10,000 exchanges, 64-row index cache, all 39 names, source IP, clock, errors, "
          "private names and mid-call clear");
 }
 
@@ -446,8 +523,33 @@ int main(void) {
                 LEGACY "Connection: keep-alive\r\n") == 200);
     assert(!x.reuse && strstr(sink, "-32602") && invoked == 2);
     unsigned valid_count = log_stats.count;
+    char too_many[64 + 4 * MaxVolumes] = "{\"previous_names\":[\"D\"";
+    for (int i = 0; i < MaxVolumes; i++)
+        strcat(too_many, ",\"D\"");
+    strcat(too_many, "]}");
 #endif
     const char *invalid[][2] = {
+#ifdef CLASSIC_MCP
+        {"wait_for_volume", "{}"},
+        {"wait_for_volume", "{\"name\":\"\"}"},
+        {"wait_for_volume", "{\"name\":\":\"}"},
+        {"wait_for_volume", "{\"name\":\"Disk:Folder\"}"},
+        {"wait_for_volume", "{\"name\":\"Disk::\"}"},
+        {"wait_for_volume", "{\"name\":\"\\n\"}"},
+        {"wait_for_volume", "{\"name\":\"01234567890123456789012345678901\"}"},
+        {"wait_for_volume", "{\"name\":\"X\",\"state\":\"mount\"}"},
+        {"wait_for_volume", "{\"name\":\"X\",\"timeout_ms\":10001}"},
+        {"wait_for_volume", "{\"name\":\"X\",\"timeout_ms\":-1}"},
+        {"wait_for_volume", "{\"name\":\"X\",\"timeout_ms\":0.4}"},
+        {"wait_for_volume", "{\"name\":\"X\",\"previous_names\":[\"A\"]}"},
+        {"wait_for_volume", "{\"name\":\"Disk\\u0000B\"}"},
+        {"wait_for_volume", "{\"name\":\"\\u2603\"}"},
+        {"wait_for_volume", too_many},
+        {"wait_for_volume", "{\"previous_names\":[]}"},
+        {"wait_for_volume", "{\"previous_names\":[\"Disk\",null]}"},
+        {"wait_for_volume", "{\"previous_names\":[\"Disk:Doc\"]}"},
+        {"wait_for_volume", "{\"previous_names\":\"Disk\"}"},
+#endif
         {"wait_for_window", "{\"timeout_ms\":10001}"},
         {"wait_for_dialog", "{\"timeout_ms\":-1}"},
         {"get_window_controls", "{\"owner\":\"\"}"},
@@ -467,7 +569,7 @@ int main(void) {
         {"move_file", "{\"source\":\"Run Keys:Private\",\"destination\":\"Disk:Private\"}"},
     };
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
-        char body[512];
+        char body[1024];
         snprintf(body, sizeof body,
                  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/"
                  "call\",\"params\":{\"name\":\"%s\",\"arguments\":%s}}",
@@ -479,17 +581,23 @@ int main(void) {
     assert(catalog);
     yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(catalog), "result");
     yyjson_val *listing = yyjson_obj_get(result, "tools");
-    assert(yyjson_arr_size(listing) == 38 && ToolCount == 38);
+#ifdef CLASSIC_MCP
+    assert(T_System == 37 && T_WaitVolume == 38 && ToolCount == 39);
+#else
+    assert(ToolCount == 38);
+#endif
+    assert(yyjson_arr_size(listing) == ToolCount);
     for (int i = 0; i < ToolCount; i++) {
         yyjson_val *name = yyjson_obj_get(yyjson_arr_get(listing, i), "name");
         assert(yyjson_equals_str(name, tools[i].name));
         assert(tool_id(name) == (enum ToolID)i && !strstr(tools[i].name, "classic_mac_"));
     }
-    puts("PASS all 38 short names match dispatch, protocol ping separate, stale names rejected");
+    printf("PASS all %d short names match dispatch, protocol ping separate, stale names rejected\n", ToolCount);
     yyjson_doc_free(catalog);
 #ifdef CLASSIC_MCP
     assert(log_stats.count == valid_count + sizeof invalid / sizeof invalid[0] + 1 &&
            latest()->kind == LogList && latest()->result == LogOK);
+    test_volume();
     test_activity();
     test_bodies();
     test_diagnostics();
@@ -502,6 +610,7 @@ int main(void) {
     activity_close();
     puts("PASS internal server preference paths refused before Toolbox dispatch");
 #endif
-    puts("PASS 38 HTTPS schemas and 16 invalid extension argument cases");
+    printf("PASS %d tool schemas and %zu invalid extension argument cases\n", ToolCount,
+           sizeof invalid / sizeof invalid[0]);
     puts("PASS HTTPS guards, mid-call revocation, byte fragmentation, framing, metadata and routing");
 }

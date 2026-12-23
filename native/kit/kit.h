@@ -64,6 +64,9 @@ enum ToolID {
     T_RenameFile,
     T_CopyFile,
     T_System,
+#ifdef CLASSIC_MCP
+    T_WaitVolume, /* Keep existing tool numbers stable in the on-disk journal. */
+#endif
 #endif
     ToolCount
 };
@@ -108,6 +111,10 @@ enum Field {
     SourcePath,
     DestPath,
     LeafName,
+#ifdef CLASSIC_MCP
+    VolumeState,
+    PreviousNames,
+#endif
     FieldCount
 };
 typedef struct {
@@ -124,8 +131,15 @@ typedef struct {
     char *s[FieldCount]; /* Mac Roman, or ASCII base64 for Data */
     uint32_t n[FieldCount];
     bool present[FieldCount];
+#ifdef CLASSIC_MCP
+    struct yyjson_val *previous; /* borrowed from this request's parser arena */
+#endif
 } Call;
 
+#ifdef CLASSIC_MCP
+enum { MaxVolumes = 128 };
+void wait_for_volume(Call *, Output *);
+#endif
 bool emit(Output *, const void *, size_t);
 bool puts_json(Output *, const char *);
 bool print_json(Output *, const char *, ...) __attribute__((format(printf, 2, 3)));

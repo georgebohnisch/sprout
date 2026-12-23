@@ -1,6 +1,6 @@
-# Additional HTTPS tools for Mac OS 9
+# Additional native tools for Mac OS 9
 
-[Classic MCP](classic-mcp.md) offers all 38 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. All eight additions use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Classic MCP](classic-mcp.md) offers all 39 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The original eight additions and `wait_for_volume` use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -13,6 +13,30 @@
 Title and process name matching is exact, case-insensitive and accent-sensitive. Waits default to 3,000 ms with a 10,000 ms maximum. Zero performs one sample. The Mac yields between samples and rechecks local approval. One cooperative Toolbox call or a foreground task that holds the CPU can delay a response. A timed-out wait returns `matched: false`, `timedOut: true` and elapsed guest milliseconds. A successful match includes owner, title, dialog flag and global bounds. Only one request executes at a time. Do the action that triggers a dialog **before** waiting for it.
 
 [Inspection](../native/secure/inspect.c) copies a bounded snapshot before yielding to another task. It checks at most 128 windows, 128 dialog items and 32 controls. Standard button, checkbox and radio labels are supported. Unknown definitions in ordinary windows return null type and label. Dialog text, editable values, custom items, private control data and background application windows are excluded. Check `limitations`, `omitted` and `truncated`. There is no accessibility tree for arbitrary custom drawing.
+
+## Waiting for a volume
+
+Classic MCP 0.4.4 adds `wait_for_volume`. It observes the Mac's mounted volumes. It never inserts, ejects or mounts media itself. Use the label shown in Finder, with or without the trailing colon. Matching ignores case and respects accents.
+
+| Goal | Arguments to `wait_for_volume` |
+| --- | --- |
+| Wait up to ten seconds after choosing Mount | `{"name":"Game CD","timeout_ms":10000}` |
+| Wait for the same disc to disappear after Eject | `{"name":"Game CD:","state":"unmounted"}` |
+| Check once for a new disc with an unknown label | `{"previous_names":["Hard Disk","Games"],"timeout_ms":0}` |
+
+Supply exactly one of `name` or `previous_names`. For an unknown label, take the names from **all** the lines of `get_volumes` before the action, up to the first colon on each line. Then trigger the action and pass that list to the wait. The default `state` is `mounted`, which looks for a new label. Use `unmounted` to find a missing one. A baseline must contain 1–128 names. Each name is 1–31 Mac Roman characters, excluding the optional trailing colon.
+
+The first check is immediate. A named wait succeeds if the condition is already true. With a baseline, a change that happened before the call still counts. For example, a successful mount returns the following `structuredContent`.
+
+```json
+{"matched":true,"timedOut":false,"elapsedMs":750,"state":"mounted","name":"Game CD","path":"Game CD:"}
+```
+
+An unmounted result has `path: null`. A timeout returns `isError: true` with `matched: false`, `timedOut: true` and `elapsedMs`. Check the current state before repeating an action. If multiple different labels change in the requested direction, use `get_volumes` to choose one by name. Labels cannot distinguish two discs with identical names, and brief changes between polls may be missed.
+
+The [native wait](../native/classic/volume.c) checks at roughly 250 ms intervals and at the deadline. `timeout_ms` defaults to 10000 to allow time for optical media and accepts integers from 0 through 10000. It yields to Mac OS between samples, so a busy application can delay the response. Stop Server interrupts the wait. Only one MCP request runs at a time, so issue the action **before** waiting. No screenshot, directory traversal or background watcher is needed.
+
+Both `get_volumes` and the wait skip offline entries in the [File Manager volume queue](https://developer.apple.com/library/archive/documentation/mac/pdf/Files/File_Manager.pdf#page=141). A scan error or more than 128 entries produces an error instead of reporting a missing volume.
 
 ## File operations
 
@@ -33,7 +57,7 @@ Copies use two 16 KiB buffers, with a 128 MiB combined fork limit. The app compa
 
 `get_system_info` takes no arguments beyond the optional target. [System reporting](../native/secure/system.c) uses [Gestalt](https://www.ioi-xd.net/os9docs/Gestalt_8h.html) and QuickDraw. It reports Mac OS version, recognized PowerPC model, reported processor code and clock in hertz, physical and logical memory, available temporary memory, mounted disk capacity and free bytes, and active display geometry and depth. Volume indices replace disk names. The limits are 32 volumes and 16 display records. Missing measurements are null. In particular, `TempFreeMem` measures temporary allocation space, so `freePhysicalBytes` is null.
 
-## Verified in the disposable Vega lab
+## Earlier SecureMac tests in the disposable Vega lab
 
 Follow [the HTTPS build and QEMU procedure](native-https.md#reproduce-on-vega) using the current checkout and the test-only `jsonschema` dependency. The `tools` run requires a fresh synthetic desktop, the expected untitled test disk and ToolTarget from the MCP TLS disc. It launches the fixture, toggles a real modeless dialog with Command-D, and checks actual results in both apps. For a wait-cancellation test, use `"$py" -IB tools/secure-test.py cancel` in place of `stop`. Both revoke approval and exit the guest application. Finish by shutting down the guest. The independent HTTP test is `node tools/native-wire.mjs --kit` against the [two-tool lab](native-lab.md#reproduce-the-test).
 

@@ -14,11 +14,13 @@ async function main() {
     const info=client.getServerVersion();
     assert.equal(info?.name,'ClassicMCP');
     assert.equal(info.title,'Classic MCP');
-    if(lab)assert.equal(info.version,'0.4.3');
+    if(lab)assert.equal(info.version,'0.4.4');
     console.log('PASS serverInfo',info.name,info.title,info.version);
     const {tools}=await client.listTools();
-    assert.equal(tools.length,38);
-    assert.equal(new Set(tools.map(t=>t.name)).size,38);
+    // A connectivity check should still work before updating the app on disk.
+    const expected=['0.4.2','0.4.3'].includes(info.version)?38:39;
+    assert.equal(tools.length,expected);
+    assert.equal(new Set(tools.map(t=>t.name)).size,expected);
     assert.ok(tools.every(t=>!t.name.startsWith("classic_mac_")), "Old tool catalog. Update Classic MCP and reconnect.");
     const resp=await client.callTool({name:'ping',arguments:{target:'local'}});
     assert.ok(!resp.isError && resp.content[0].text==='pong');

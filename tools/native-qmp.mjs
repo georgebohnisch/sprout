@@ -212,6 +212,33 @@ try {
         console.log('PASS key medium removed from QEMU and unlinked');
         break;
       }
+      case 'fixture-select': case 'fixture-eject': case 'fixture-load': case 'fixture-status': {
+        assert.ok(classic);
+        const {profile}=await import('./classic-profile.mjs');
+        const file=profile(true)+'/fixture.iso';
+        const drive=(await rpc('query-block')).find(b=>b.device==='fixture');
+        assert.ok(drive?.removable && drive.qdev,'Require the volume test guest');
+        if(drive.inserted){
+          // -snapshot also wraps the read-only CD on some QEMU versions.
+          const image=drive.inserted.file;
+          const source=image.startsWith('json:')?JSON.parse(image.slice(5)).backing?.file?.filename:image;
+          assert.ok(drive.inserted.ro && source===file);
+        }
+        if(action==='fixture-status'){
+          console.log('Fixture CD',drive.inserted?'loaded':'empty',drive.tray_open?'open':'closed');
+        }else if(action==='fixture-load'){
+          assert.ok(drive.tray_open && !drive.locked,'Wait for Finder to put away the CD');
+          if(drive.inserted)await rpc('blockdev-close-tray',{id:drive.qdev});
+          else await rpc('blockdev-change-medium',{id:drive.qdev,filename:file,format:'raw',
+            'read-only-mode':'read-only'});
+        }else{
+          assert.ok(drive.inserted && !drive.tray_open);
+          if(action==='fixture-select'){
+            for(const c of 'volume')await key(c);
+          }else await key('meta_l','y'); // Finder: Put Away
+        }
+        break;
+      }
       case 'media':
         for (const b of await rpc('query-block')) console.log(b.device, b.inserted?'present':'empty');
         break;

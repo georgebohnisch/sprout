@@ -1,6 +1,6 @@
 # <img src="assets/fruit/bondi-blue-32.png" alt="" width="32" height="32"> Classic MCP
 
-Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **38 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
+Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **39 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
 
 [Install](#install) · [Connect](#connect-a-local-client) · [Tools](#tools) · [Build](#build-from-source) · [Test](#tests) · [Detailed guide](docs/classic-mcp.md)
 
@@ -10,10 +10,10 @@ Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](htt
 
 ## Install
 
-1. Use the key-free **`ClassicMCP-0.4.3.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
+1. Use the key-free **`ClassicMCP-0.4.4.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Classic MCP**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
-4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Existing default-port settings, trust and request history carry forward. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading-to-043).
+4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Existing default-port settings, trust and request history carry forward. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading-to-044).
 
 **Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. Earlier native builds ran on a physical Mac OS 9.2.1 iMac. The current build still needs a hardware pass. Mac OS 8 compatibility is unverified. There is no 68K build.
 
@@ -49,6 +49,7 @@ The QEMU tests use the official TypeScript MCP client. CLI examples describe con
 
 - “Ping the Mac, show its free disk space and take a quarter-resolution screenshot.”
 - “Activate SimpleText, wait for the document window, then list its Edit menu shortcuts.”
+- “After I click Mount, wait for the new CD to appear and list its top-level files.”
 - “In the folder I specify, find files created by SimpleText. Copy one to an unused name and verify both fork lengths.”
 
 For example, a client can call `screenshot` with `{"step":4}`, then `screenshot` with `{"x":16,"y":48,"width":320,"height":120}` for detail. Use full-resolution coordinates for input even after a preview.
@@ -111,6 +112,7 @@ Use colon-separated HFS paths such as `Disk:Projects:Example.txt`. Folder paths 
 | Tool | Purpose |
 | --- | --- |
 | `get_volumes` | List mounted volumes and free space. |
+| `wait_for_volume` | Wait for a volume to mount or unmount by name or compare with a previous list. |
 | `list_folder` | Page through entries, Finder metadata and fork lengths. |
 | `search_files` | Search an explicit folder by name, pattern, type, creator or extension with bounded depth and results. |
 | `create_folder` | Create a directory in an existing parent. |
@@ -123,6 +125,8 @@ Use colon-separated HFS paths such as `Disk:Projects:Example.txt`. Folder paths 
 | `download_file` | Decode the returned base64 and continue from nextOffset until eof. |
 
 MacBinary transfers preserve resource forks by default. A filename is a label. Use raw mode only for data-only files. See the [transfer contract](docs/native-tools.md#file-contract-without-a-host-exchange-folder) and [window and filesystem limits](docs/native-extensions.md).
+
+After triggering a mount, call `wait_for_volume` with `{"name":"Game CD","timeout_ms":10000}`. After ejecting it, use `{"name":"Game CD","state":"unmounted"}`. Volume waits default to ten seconds. Set `timeout_ms` to zero for an immediate check. If the label is unknown, [pass the volume names from before the action](docs/native-extensions.md#waiting-for-a-volume).
 
 ## How it works
 
@@ -174,7 +178,7 @@ tools/kit-test.sh
 "$TEST_PYTHON" -IB tests/classic_icons.py
 ```
 
-Host tests cover protocol errors, authorization, port selection, bind failures, journal recovery, image encoding, transfers and packaged resources. The Python unit suite covers the historical paired implementation. QEMU exercises the guest UI, all 38 native tools in four transport and authentication combinations, startup and persistent state. The lab requires an independent certificate fingerprint check.
+Host tests cover protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python unit suite covers the historical paired implementation. QEMU exercises the guest UI, all 39 native tools in four transport and authentication combinations, startup and persistent state. The lab requires an independent certificate fingerprint check. A [separate volume test](docs/classic-mcp.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
 
 ## Troubleshooting
 

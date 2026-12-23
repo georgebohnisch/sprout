@@ -25,6 +25,10 @@ static void volumes(void) {
             fail("Enumerate disks", err);
             return;
         }
+#ifdef CLASSIC_MCP
+        if (!v->ioVDrvInfo) /* An ejected disk can retain an offline File Manager entry. */
+            continue;
+#endif
         append("%.*s:\t%lu KiB free of %lu KiB\r", name[0], name + 1, (unsigned long)(pb.free >> 10),
                (unsigned long)(pb.total >> 10));
     }

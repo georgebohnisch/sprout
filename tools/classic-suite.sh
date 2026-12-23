@@ -1,5 +1,5 @@
 #!/bin/sh
-# Guest UI regressions. Only drive the restricted, disposable three-boot lab.
+# Guest regressions for the restricted, disposable three-boot and volume labs.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
@@ -9,11 +9,19 @@ run=$(node --input-type=module -e 'import {profile} from "./tools/classic-profil
 q() { node tools/native-qmp.mjs "$@"; }
 boundary() { node tools/classic-boundary.mjs "$@"; }
 lab() { node tools/classic-lab.mjs "$@"; }
+setup_tls() {
+    q status-window preferences stop-server toggle-https export-certificate setup-keys
+    q close-preferences preferences export-certificate screen
+    echo 'Check the two lines of SHA-256 in scratch/classic/check.png before the trust phase.'
+}
+volume=false
+case "$1" in volume|volume-trust) volume=true ;; esac
 mode() {
     export CLASSIC_MCP_LAB_MODE="$1"
     node tools/classic-mcp.mjs check --lab
     node tools/classic-sdk.mjs
     boundary live
+    if "$volume"; then node tools/classic-volume-test.mjs; fi
     node tools/classic-ui-test.mjs --workflow
 }
 # Do not operate on a different VM or send keystrokes to a non-lab server.
@@ -21,11 +29,29 @@ subnet=2
 if [ "$1" = third ]; then subnet=3; fi
 status=$(q status)
 echo "$status" | grep -F 'running: true' >/dev/null
-test "$(echo "$status" | grep -c HOST_FORWARD)" = 2
-for port in 19862 60443; do
+if "$volume"; then
+    q fixture-status
+    ports=19862
+    count=1
+else
+    ports="19862 60443"
+    count=2
+fi
+test "$(echo "$status" | grep -c HOST_FORWARD)" = "$count"
+for port in $ports; do
     echo "$status" | grep -E "HOST_FORWARD.*127[.]0[.]0[.]1 +$port +10[.]0[.]$subnet[.]15 +$port " >/dev/null
 done
 case "$1" in
+    volume)
+        boundary closed
+        q close-windows select-cd open select-classic open
+        boundary closed
+        q toggle-server
+        mode http
+        q status-window preferences stop-server toggle-bearer set-token toggle-server
+        mode http-bearer
+        setup_tls
+        ;;
     first)
         boundary closed
         q close-windows select-cd open select-earlier open
@@ -51,11 +77,9 @@ case "$1" in
         export CLASSIC_MCP_LAB_MODE=http-bearer
         node tools/classic-log-test.mjs
         mode http-bearer
-        q status-window preferences stop-server toggle-https export-certificate setup-keys
-        q close-preferences preferences export-certificate screen
-        echo 'Check the two lines of SHA-256 in scratch/classic/check.png before the trust phase.'
+        setup_tls
         ;;
-    trust)
+    trust|volume-trust)
         # Compare the public root against the independently read display.
         test "${#2}" -eq 64
         ssl=${OPENSSL_PREFIX:-/opt/homebrew/opt/openssl}
@@ -67,11 +91,13 @@ case "$1" in
         mode https-bearer
         q status-window preferences stop-server toggle-bearer close-preferences toggle-server
         mode https
-        q status-window preferences stop-server toggle-bearer toggle-startup port-60443 close-preferences toggle-server
-        boundary closed
-        export CLASSIC_MCP_PORT=60443 CLASSIC_MCP_LAB_MODE=https-bearer
-        boundary live
-        lab on
+        if ! "$volume"; then
+            q status-window preferences stop-server toggle-bearer toggle-startup port-60443 close-preferences toggle-server
+            boundary closed
+            export CLASSIC_MCP_PORT=60443 CLASSIC_MCP_LAB_MODE=https-bearer
+            boundary live
+            lab on
+        fi
         q status-window quit-app
         boundary closed
         q power-key return
@@ -106,6 +132,7 @@ case "$1" in
         boundary closed
         q power-key return
         ;;
-    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third' >&2; exit 2 ;;
+    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | volume | volume-trust SHA256' >&2; exit 2 ;;
 esac
-echo "PASS three-boot suite phase $1"
+if "$volume"; then echo "PASS volume suite phase $1"
+else echo "PASS three-boot suite phase $1"; fi

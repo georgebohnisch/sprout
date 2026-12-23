@@ -301,6 +301,11 @@ void run_tool(Call *c, Output *o) {
     bool ack = false;
     switch (c->id) {
 #ifdef KIT_HTTPS
+#ifdef CLASSIC_MCP
+    case T_WaitVolume:
+        wait_for_volume(c, o);
+        return;
+#endif
     case T_WaitWindow:
     case T_WaitDialog:
     case T_Controls:
