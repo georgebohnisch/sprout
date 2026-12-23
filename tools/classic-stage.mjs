@@ -1,7 +1,7 @@
 // Key-free local package. Never access either generation of enrollment.
 import {execFileSync} from 'node:child_process';
 import {lstatSync, mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {scratch} from './classic-profile.mjs';
 
@@ -12,7 +12,7 @@ const raw=readFileSync(join(scratch,'ClassicMCP.bin'));
 const dataSize=raw.readUInt32BE(83), forkSize=raw.readUInt32BE(87);
 const pad=n=>Math.ceil(n/128)*128;
 const forkStart=128+pad(dataSize);
-if(raw[0] || raw[1]!==11 || raw.toString('ascii',2,13)!=='Classic MCP' ||
+if(!(raw[73]&0x20) || raw[0] || raw[1]!==11 || raw.toString('ascii',2,13)!=='Classic MCP' ||
     raw.toString('ascii',65,73)!=='APPLMcPk' || !dataSize || !forkSize ||
     raw.length!==forkStart+pad(forkSize))
   throw new Error('Expected a complete APPL/McPk MacBinary');
@@ -26,21 +26,23 @@ if(raw.readUInt16BE(124)!==crc)throw new Error('MacBinary header CRC mismatch');
 const data=raw.subarray(128,128+dataSize);
 const resource=raw.subarray(forkStart,forkStart+forkSize);
 if(!data.equals(readFileSync(join(scratch,'ClassicMCP.APPL'))))throw new Error('MacBinary mismatch');
-if(!resource.includes('About Classic MCP') || !resource.includes('Classic MCP 0.4.2') ||
+if(!resource.includes('About Classic MCP') || !resource.includes('Classic MCP 0.4.3') ||
     !resource.includes('vers') || !data.includes('"title":"Classic MCP"') ||
     !data.includes('"name":"ClassicMCP"') || /pink[- ]?mcp/i.test(raw.toString('latin1')))
   throw new Error('Incorrect application or resource labels');
 const ascii=path=>{
-  const text=readFileSync(new URL(path,import.meta.url),'utf8');
+  const text=readFileSync(path.startsWith('/')?path:new URL(path,import.meta.url),'utf8');
   if(/[^\x00-\x7f]/.test(text))throw new Error('Need Mac Roman encoding for '+path);
   return Buffer.from(text.replace(/\r?\n/g,'\r'));
 };
+const zlibLicense='binutils/zlib/LICENSE';
 const files=[
-  ['ClassicMCP-0.4.2.bin',raw],
+  ['ClassicMCP-0.4.3.bin',raw],
   ['Update Notes',ascii('classic-update.txt'),'TEXTttxt'],
   ['Read Me',ascii('classic-readme.txt'),'TEXTttxt'],
   ['Notices',Buffer.concat([ascii('../docs/credits.md'),ascii('../docs/yyjson-LICENSE.txt'),
-    ascii('../../classic-mcp/scratch/Retro68/binutils/zlib/LICENSE')]),'TEXTttxt'],
+    ascii(process.env.RETRO68_SOURCE?resolve(process.env.RETRO68_SOURCE,zlibLicense):
+      '../../classic-mcp/scratch/Retro68/'+zlibLicense)]),'TEXTttxt'],
   ['Mbed TLS License',ascii('../scratch/mbedtls-4.1.2/LICENSE'),'TEXTttxt'],
   ['TF PSA License',ascii('../scratch/mbedtls-4.1.2/tf-psa-crypto/LICENSE'),'TEXTttxt'],
   ['Classic MCP',data,'APPLMcPk'],
@@ -53,11 +55,12 @@ for(const [name,bytes,codes] of files){
   const attr='com.apple.FinderInfo';
   writeFileSync(path,bytes,{flag:'wx'});
   if (name==='Classic MCP')writeFileSync(fork,resource);
-  if(codes)execFileSync('/usr/bin/xattr',['-wx',attr,Buffer.from(codes).toString('hex')+'00'.repeat(24),path]);
+  if(codes)execFileSync('/usr/bin/xattr',['-wx',attr,Buffer.from(codes).toString('hex')+(name==='Classic MCP'?'20':'00')+'00'.repeat(23),path]);
   if(!lstatSync(path).isFile() || !readFileSync(path).equals(bytes))throw new Error('Data mismatch '+name);
   if(name==='Classic MCP'&&!readFileSync(fork).equals(resource))throw new Error('Resource mismatch');
   if(codes){
     const hex=execFileSync('/usr/bin/xattr',['-px',attr,path],{encoding:'utf8'}).replace(/\s/g,'');
+    if(name==='Classic MCP' && !(parseInt(hex.slice(16,18),16)&32))throw new Error('Missing Finder bundle flag');
     if(!hex.toLowerCase().startsWith(Buffer.from(codes).toString('hex')))throw new Error('Finder type mismatch');
   }
 }

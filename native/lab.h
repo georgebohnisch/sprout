@@ -8,9 +8,9 @@
 #ifdef KIT_HTTPS
 #ifdef CLASSIC_MCP
 #include "classic/activity.h"
+#include "classic/classic.h"
 /* Installed certificates and DNS mappings depend on this machine name. */
 #define CLASSIC_HOST "pink-mac.home.arpa"
-#define LAB_AUTHORITY CLASSIC_HOST ":19862"
 const char *bound_ip(void);
 int classic_authorize(const char *auth);
 bool address_current(void);

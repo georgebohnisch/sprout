@@ -13,7 +13,7 @@ static Exchange x;
 #include "classic.h"
 #include "lan.h"
 #define SAMPLE_TOKEN "00112233445566778899aabbccddeeff"
-Options options = {.https = true, .bearer = true, .token = SAMPLE_TOKEN};
+Options options = {.https = true, .bearer = true, .port = DefaultPort, .token = SAMPLE_TOKEN};
 static const char *credential = "Authorization: Bearer " SAMPLE_TOKEN "\r\n";
 static uint32_t tick = 100;
 const char *bound_ip(void) {
@@ -51,13 +51,13 @@ int secure_dispatch(yyjson_val *root, const char *id, bool modern) {
     Output o = {.write = capture};
     return kit_secure_parsed(root, id, modern, &o) ? 200 : 500;
 }
-static int post(const char *body, const char *headers) {
+static int post_host(const char *body, const char *headers, const char *host) {
     static char wire[KitLimit + 512];
     int n = snprintf(wire, sizeof wire,
-                     "POST /mcp HTTP/1.1\r\nHost: " LAB_AUTHORITY "\r\n"
+                     "POST /mcp HTTP/1.1\r\nHost: %s\r\n"
                      "Accept: application/json, text/event-stream\r\nContent-Type: application/json\r\n"
                      "Content-Length: %zu\r\n%s%s\r\n%s",
-                     strlen(body), credential, headers, body);
+                     host, strlen(body), credential, headers, body);
     assert(n > 0 && n < (int)sizeof wire);
     memset(&x, 0, sizeof x);
     used = 0;
@@ -72,6 +72,13 @@ static int post(const char *body, const char *headers) {
     activity_finish(status, x.length);
 #endif
     return status;
+}
+static int post(const char *body, const char *headers) {
+#ifdef CLASSIC_MCP
+    return post_host(body, headers, CLASSIC_HOST ":19862");
+#else
+    return post_host(body, headers, LAB_AUTHORITY);
+#endif
 }
 #define LEGACY "MCP-Protocol-Version: " LAB_VERSION "\r\n"
 #define MODERN "MCP-Protocol-Version: " STATELESS_VERSION "\r\nMCP-Method: tools/call\r\n"
@@ -340,7 +347,7 @@ int main(void) {
     Options decoded;
     char blank[TokenChars] = {0};
     assert(decode_options(&decoded, 'PM02', 0, 0, SAMPLE_TOKEN, true) && decoded.https &&
-           decoded.bearer);
+           decoded.bearer && decoded.port == DefaultPort);
     assert(!decode_options(NULL, 'PM02', 0, 0, SAMPLE_TOKEN, false));
     assert(!decode_options(NULL, 'PM02', 'H', 'N', SAMPLE_TOKEN, true));
     assert(!decode_options(NULL, 'PM03', 0, 0, blank, false));
@@ -351,14 +358,44 @@ int main(void) {
         for (int b = 0; b < 2; b++) {
             assert(decode_options(&decoded, 'PM03', t ? 'S' : 'H', b ? 'B' : 'N',
                                   b ? SAMPLE_TOKEN : blank, t));
-            assert(decoded.https == t && decoded.bearer == b);
+            assert(decoded.https == t && decoded.bearer == b && decoded.port == DefaultPort);
+            assert(decode_options(&decoded, profile_version(60443), t ? 'S' : 'H', b ? 'B' : 'N',
+                                  b ? SAMPLE_TOKEN : blank, t) && decoded.port == 60443 &&
+                   decoded.https == t && decoded.bearer == b);
         }
+    assert(profile_version(DefaultPort) == 'PM03');
+    assert(!decode_options(NULL, profile_version(0), 'H', 'N', blank, false));
+    assert(!decode_options(NULL, profile_version(8181), 'S', 'B', SAMPLE_TOKEN, false));
+    assert(parse_port("1", 1) == 1 && parse_port("65535", 5) == 65535);
+    const char *bad[] = {"", "0", "01", " 42", "+80", "-1", "80a", "80 ", "65536", "123456"};
+    for (unsigned j = 0; j < sizeof bad / sizeof *bad; ++j)
+        assert(parse_port(bad[j], strlen(bad[j])) == 0);
+    puts("PASS port range, canonical decimals and profile round trips in all four modes");
     puts("PASS legacy protected settings, all four new modes and fail-closed decoding");
     const char *valid = credential;
     assert(post(PING, LEGACY "aUthorization: Bearer bogus\r\n") == 400);
     assert(post(PING, LEGACY "Origin: null\r\n") == 403);
     credential = "";
-    options = (Options){0};
+    options = (Options){.port = DefaultPort};
+    options.port = 60443;
+    const char *badHost[] = {CLASSIC_HOST, CLASSIC_HOST ":19862", "10.0.2.15:60443:80",
+                             "10.0.2.15:060443", CLASSIC_HOST ":+60443", "10.0.2.15:60443,foo"};
+    for (unsigned i = 0; i < sizeof badHost / sizeof *badHost; ++i)
+        assert(post_host(PING, LEGACY, badHost[i]) == 403);
+    const char *probe = "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}";
+    assert(post_host(probe, LEGACY, CLASSIC_HOST ":60443") == 200);
+    assert(post_host(probe, LEGACY, "10.0.2.15:60443") == 200);
+    assert(post_host(probe, LEGACY "Host: " CLASSIC_HOST ":60443\r\n", CLASSIC_HOST ":60443") == 400);
+    options.port = 80;
+    assert(post_host(probe, LEGACY, "10.0.2.15") == 200);
+    options.https = true;
+    assert(post_host(probe, LEGACY, "10.0.2.15") == 403);
+    options.port = 443;
+    assert(post_host(probe, LEGACY, CLASSIC_HOST) == 200);
+    options.https = false;
+    assert(post_host(probe, LEGACY, CLASSIC_HOST) == 403);
+    options.port = DefaultPort;
+    puts("PASS exact Host port, duplicate and ambiguous ports, HTTP 80 / HTTPS 443 omission");
     const char *discovery = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
     assert(post(discovery, LEGACY) == 200 && strstr(sink, "\"name\":\"ping\""));
     assert(post(discovery, LEGACY "Origin: null\r\n") == 403);
@@ -367,7 +404,7 @@ int main(void) {
     consent = false;
     assert(post(discovery, LEGACY) == 403);
     consent = true;
-    options = (Options){.https = true, .bearer = true, .token = SAMPLE_TOKEN};
+    options = (Options){.https = true, .bearer = true, .port = DefaultPort, .token = SAMPLE_TOKEN};
     assert(post(discovery, LEGACY) == 401);
     assert(post(PING, LEGACY "Authorization: Bearer bogus\r\n") == 401);
     assert(post(PING, LEGACY "Authorization: Bearer  " SAMPLE_TOKEN "\r\n") == 401);
@@ -404,6 +441,10 @@ int main(void) {
     assert(post(PING, LEGACY "Connection: keep-alive\r\n") == 200 && x.reuse && invoked == 2);
     assert(strstr(sink, "pong") && !kit_live());
 #ifdef CLASSIC_MCP
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\","
+                "\"params\":{\"name\":\"click\",\"arguments\":{}}}",
+                LEGACY "Connection: keep-alive\r\n") == 200);
+    assert(!x.reuse && strstr(sink, "-32602") && invoked == 2);
     unsigned valid_count = log_stats.count;
 #endif
     const char *invalid[][2] = {

@@ -27,6 +27,8 @@ cmake -DCLASSIC_MCP=ON -G Ninja -S native/secure -B scratch/classic -DZLIB_SOURC
  -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
 cmake --build scratch/classic --target ClassicMCP_APPL -j6
 test -s scratch/classic/ClassicMCP.APPL && test -s scratch/classic/ClassicMCP.bin
+py=${ICON_PYTHON:-python3}
+"$py" -IB tools/classic-icons.py > scratch/classic/icons.r
 # Retro68 uses an unspaced CMake identifier. Rez uses the output basename
 # for the actual Finder name and calculates the MacBinary header CRC.
 (
@@ -34,10 +36,11 @@ test -s scratch/classic/ClassicMCP.APPL && test -s scratch/classic/ClassicMCP.bi
     "$prefix/bin/Rez" "$prefix/powerpc-apple-macos/RIncludes/RetroPPCAPPL.r" \
         -I"$prefix/powerpc-apple-macos/RIncludes" '-DCFRAG_NAME="Classic MCP"' \
         -o 'Classic MCP.bin' --cc 'Classic MCP.dsk' -t APPL -c McPk --data ClassicMCP.pef \
-        confirm.r.rsrc.bin secure.r.rsrc.bin
+        confirm.r.rsrc.bin secure.r.rsrc.bin icons.r
     mv 'Classic MCP.bin' ClassicMCP.bin
     mv 'Classic MCP.dsk' ClassicMCP.dsk
 )
+"$py" -IB tools/classic-icons.py --mark-bundle
 # The PEM writer contains the literal BEGIN markers. Reject encoded key material.
 if LC_ALL=C perl -0777 -ne 'exit(/BEGIN (?:EC )?PRIVATE KEY-----\r?\n[A-Za-z0-9+\/]{48}/ ? 0 : 1)' scratch/classic/ClassicMCP.APPL ||
     LC_ALL=C grep -aEq 'lab_ticket|Bearer [a-zA-Z0-9_-]{32}|Pairing code.txt|native-os9-lab|Offline tests only|Run Keys:Private' scratch/classic/ClassicMCP.APPL; then

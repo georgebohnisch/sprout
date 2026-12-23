@@ -3,7 +3,9 @@ import {connect} from './classic-client.mjs';
 import {profile} from './classic-profile.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
 import assert from 'node:assert/strict';
-const {client,close}=await connect(profile(true),'127.0.0.1',true);
+const exchanges=[];
+const {client,close}=await connect(profile(true),'127.0.0.1',true,undefined,
+  record=>exchanges.push(record));
 const successes=new Set();
 const call=async (name,args={},error=false)=>{
   const r=await client.callTool({name,arguments:args});
@@ -44,8 +46,15 @@ try{
   if(buttons.some(b=>b.label==='Hide Log'))await click(buttons,'Hide Log');
   assert.ok(!(await call('list_windows')).includes(history));
   assert.equal(await call('ping'),'pong');
+  const mark=exchanges.length;
   await click(await controls(status),'Show Log');
+  await controls(status);
+  const observed=exchanges.slice(mark);
+  assert.deepEqual(observed.map(r=>r.tool),['get_window_controls','click','get_window_controls']);
+  assert.equal(observed[1].connection,'close');
+  assert.equal(observed[2].reused,false);
   assert.ok((await call('list_windows')).includes(history));
+  console.log('PASS exactly one click, fresh connection for controls, resulting log visible');
   assert.ok((await controls(status)).some(b=>b.label==='Hide Log'));
   console.log('PASS compact status, Hide / Show Log and serving with the log closed');
   const heap=s=>Number(s.match(/free heap (\d+) KiB/)[1]);
@@ -142,6 +151,10 @@ async function workflow(){
   const x=page.bounds.left+20,y=page.bounds.top+32;
   await call('mouse_move',{x,y});
   await call('click',{x,y});
+  assert.equal(exchanges.at(-1).connection,'close');
+  const tile=await call('screenshot',{x,y,width:16,height:16});
+  assert.equal(tile.mimeType,'image/png');
+  assert.equal(exchanges.at(-1).reused,false);
   await call('mouse_drag',{x1:x,y1:y,x2:x+44,y2:y});
   await front(editor);
   assert.ok((await call('get_front_window')).includes(leaf));
@@ -158,12 +171,26 @@ async function workflow(){
   await key('escape','');
   await front(editor);
   assert.ok((await call('get_front_window')).includes(leaf));
-  await call('quit_app',{name:editor});
+  // A successful send can still leave an unsaved document waiting for input.
+  await call('menu_select',{menu:'Edit',item:'Select All'});
+  await pause(350);
+  await call('type_text',{text:'Unsaved example'});
+  await pause(350);
+  const quit=async()=>assert.match(await call('quit_app',{name:editor}),/^Quit request sent/);
+  await quit();
+  assert.ok((await call('wait_for_dialog',{owner:editor,timeout_ms:3000})).matched);
+  assert.ok((await call('list_processes')).includes(editor));
+  await key('escape','');
+  await front(editor);
+  assert.ok((await call('get_front_window')).includes(leaf));
+  await key('s');
+  assert.equal((await call('read_text',{path:file})).trim(),'Unsaved example');
+  await quit();
   await pause(600);
   assert.ok(!(await call('list_processes')).includes(editor));
   await call('activate_app',{name:'Classic MCP'});
   await front('Classic MCP');
-  console.log('PASS serving in the background, editor launch, document, input, menus, save, dialog and quit');
+  console.log('PASS serving in the background, editor launch, input, menus, modal quit prompt, cancel, save and verified exit');
   const folder=dir+':Copies', clone=folder+':'+leaf;
   const filename='sample.bin';
   const get=async path=>{
@@ -188,4 +215,20 @@ async function workflow(){
   await call('upload_file',{filename,path:clone,data:initial.toString('base64')});
   assert.deepEqual(await get(clone),initial);
   console.log('PASS no-overwrite, copy, rename, move, search and byte-identical two-fork MacBinary round trip');
+  const path=folder+':Chunks', bytes=Buffer.alloc(65539);
+  for(let i=0;i<bytes.length;i++)bytes[i]=i%251;
+  const common={filename:'test.dat',path,macbinary:false};
+  const send=async(offset,error=false)=>call('upload_file',{...common,offset,total:bytes.length,
+    data:bytes.subarray(offset,offset+32768).toString('base64')},error);
+  assert.equal((await send(0)).nextOffset,32768);
+  assert.match(await send(32769,true),/offset/);
+  assert.ok(!(await call('list_folder',{path:folder+':'})).includes('Chunks'));
+  assert.equal((await send(32768)).nextOffset,65536);
+  assert.ok((await send(65536)).eof);
+  for(const offset of [0,32768,65536]){
+    const chunk=await call('download_file',{...common,offset,length:32768});
+    assert.deepEqual(Buffer.from(chunk.data,'base64'),bytes.subarray(offset,offset+32768));
+    assert.equal(chunk.nextOffset,Math.min(offset+32768,bytes.length));
+  }
+  console.log('PASS three-chunk 65,539-byte transfer, offset rejection and unpublished partial file');
 }

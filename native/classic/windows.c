@@ -27,7 +27,7 @@ static WindowPtr statusWindow, logWindow;
 static ControlHandle primary, secondary, clearButton, scrollBar;
 static ControlActionUPP scrollProc;
 static MenuHandle appleMenu, fileMenu, edit;
-static bool showing, following = true, servedBefore;
+static bool showing, following = true;
 static int first;
 static uint32_t displayed, lastDraw;
 static RgnHandle savedClip;
@@ -102,11 +102,10 @@ static void heading(const char *s) {
 }
 
 static char statusURL[64];
-static void make_url(char *dest, size_t size, bool https, const char *ip) {
-    if (https)
-        snprintf(dest, size, "https://" LAB_AUTHORITY "/mcp");
-    else if (ip && *ip)
-        snprintf(dest, size, "http://%s:%d/mcp", ip, LabPort);
+static void make_url(char *dest, size_t size, const Options *config, const char *ip) {
+    if (config->port && (config->https || (ip && *ip)))
+        snprintf(dest, size, "%s://%s:%u/mcp", config->https ? "https" : "http",
+                 config->https ? CLASSIC_HOST : ip, (unsigned)config->port);
     else
         *dest = 0;
 }
@@ -606,8 +605,21 @@ static void grow_log(Point where) {
     InvalRect(&logWindow->portRect);
 }
 
+static WindowPtr preferences;
+static TEHandle portText;
+static bool portFocused;
+static Rect portField = {97, 350, 117, 410};
+static Rect portBox = {101, 355, 115, 407};
+
 /* A user scrolling back stays at the same row as requests arrive. */
 void refresh_windows(void) {
+    if (portFocused && FrontWindow() == preferences) {
+        GrafPtr prior;
+        GetPort(&prior);
+        SetPort(preferences);
+        TEIdle(portText);
+        SetPort(prior);
+    }
     if (displayed == log_stats.revision || (uint32_t)(TickCount() - lastDraw) < 12)
         return;
     lastDraw = TickCount();
@@ -647,7 +659,6 @@ static void clear_log(void) {
     refresh_windows();
 }
 
-static WindowPtr preferences;
 static ControlHandle launch, done, cancel, reveal, change, generate, export, stop, tlsChoice,
     authChoice;
 static bool preferencesOpen, visibleToken, editing, seeding, stagingKeys, wantToken;
@@ -656,6 +667,22 @@ static Options draft;
 static unsigned entered;
 static char notice[72], localIP[32];
 static void show_preferences(bool open);
+static void focus_port(bool focus) {
+    SetPort(preferences);
+    if (focus && (panel.phase == Serving || panel.phase == SetupFailure || editing || seeding))
+        return;
+    if (portFocused && !focus)
+        TEDeactivate(portText);
+    if (!portFocused && focus)
+        TEActivate(portText);
+    portFocused = focus;
+}
+static void reset_port(void) {
+    char port[6];
+    focus_port(false);
+    snprintf(port, sizeof port, "%u", (unsigned)draft.port);
+    TESetText((Ptr)port, strlen(port), portText);
+}
 static bool can_save(void) {
     return panel.phase != Serving && panel.phase != SetupFailure && !seeding &&
            (!editing || entered == TokenChars) && valid_options(&draft) &&
@@ -674,9 +701,20 @@ static void draw_preferences(void) {
     font(0, 12, 0);
     text(16, 90, "Connection");
     rule(106, 411, 85);
+    text(307, 111, "Port:");
+    paint_rect(portField, live ? &platinum : &white);
+    RGBForeColor(portFocused ? &blue : &darkGray);
+    FrameRect(&portField);
+    RGBForeColor(live ? &darkGray : &black);
+    RGBBackColor(live ? &platinum : &white);
+    TEUpdate(&portBox, portText);
+    RGBBackColor(&platinum);
+    RGBForeColor(&black);
     char url[72];
-    make_url(url, sizeof url, draft.https, localIP);
-    if (!*url)
+    make_url(url, sizeof url, &draft, localIP);
+    if (!draft.port)
+        strcpy(url, "Enter a port from 1 to 65535.");
+    else if (!*url)
         strcpy(url, "No private IPv4 address. Check TCP/IP.");
     font(monaco, 9, 0);
     text(20, 134, url);
@@ -819,6 +857,7 @@ static void show_preferences(bool open) {
         startup = startup_setting(-1);
         SetControlValue(launch, startup.enabled);
         draft = options;
+        reset_port();
         if (panel.phase == Serving) {
             crypto_wipe(draft.token, sizeof draft.token);
             if (draft.bearer)
@@ -828,6 +867,7 @@ static void show_preferences(bool open) {
             lan_address(localIP);
         pref_controls();
     } else {
+        focus_port(false);
         HideWindow(preferences);
         crypto_wipe(&draft, sizeof draft);
         if (stagingKeys) {
@@ -880,6 +920,7 @@ static void setup_keys(bool forToken) {
     wantToken = false;
 }
 static void pref_click(ControlHandle button) {
+    focus_port(false);
     if (button == cancel) {
         show_preferences(false);
         return;
@@ -974,9 +1015,25 @@ static void pref_key(unsigned key) {
     else if (seeding) {
         code_input(key);
         pref_controls();
-    } else if (key == 9 && !editing && draft.bearer)
-        pref_click(change);
-    else if (editing) {
+    } else if (key == 9 && !editing) {
+        if (draft.bearer)
+            pref_click(change);
+        else {
+            focus_port(true);
+            TESetSelect(0, (*portText)->teLength, portText);
+            pref_controls();
+        }
+    } else if (portFocused) {
+        SetPort(preferences);
+        if (key == 8 || key == 127 || key == 28 || key == 29 ||
+            (key >= 32 && key < 127 && ((*portText)->teLength < 7 ||
+                                        (*portText)->selEnd > (*portText)->selStart))) {
+            TEKey(key, portText);
+            draft.port = parse_port((const char *)*(*portText)->hText, (*portText)->teLength);
+            pref_controls();
+        } else
+            SysBeep(1);
+    } else if (editing) {
         if (key == 8 || key == 127) {
             if (entered)
                 draft.token[--entered] = 0;
@@ -1023,7 +1080,7 @@ void panel_changed(void) {
             strcpy(localIP, bound_ip());
         else
             lan_address(localIP);
-        make_url(statusURL, sizeof statusURL, options.https, localIP);
+        make_url(statusURL, sizeof statusURL, &options, localIP);
     }
     if (priorPhase != (int)panel.phase) {
         priorPhase = panel.phase;
@@ -1031,12 +1088,9 @@ void panel_changed(void) {
         HiliteControl(primary, panel.phase == SetupFailure ? 255 : 0);
         if (preferencesOpen && (panel.phase == AskControl || panel.phase == Paused)) {
             draft = options;
+            reset_port();
             pref_controls();
             SetPort(statusWindow);
-        }
-        if (panel.phase == Serving && !servedBefore) {
-            servedBefore = true;
-            show_log(true, false);
         }
         if (showing) {
             SetPort(logWindow);
@@ -1057,7 +1111,7 @@ static void update_paste(void) {
         EnableItem(edit, 1);
     else
         DisableItem(edit, 1);
-    if (detail)
+    if (detail || (FrontWindow() == preferences && portFocused))
         EnableItem(edit, 2);
     else
         DisableItem(edit, 2);
@@ -1092,6 +1146,9 @@ static void menu_choice(int32_t choice) {
             copy_body();
         else
             TESetSelect(0, (*bodyText)->teLength, bodyText);
+    } else if (menu == EditID && number == 2 && FrontWindow() == preferences && portFocused) {
+        SetPort(preferences);
+        TESetSelect(0, (*portText)->teLength, portText);
     } else if (menu == EditID && number == 4)
         paste_random();
     else if (menu == EditID && number == 6)
@@ -1161,7 +1218,13 @@ static void key_event(EventRecord *event) {
         update_paste();
         if (key == 'v')
             paste_random();
-        else if (FrontWindow() == preferences && key == 'e')
+        else if (FrontWindow() == preferences && key == 'p') {
+            focus_port(true);
+            if (portFocused) {
+                TESetSelect(0, (*portText)->teLength, portText);
+                pref_controls();
+            }
+        } else if (FrontWindow() == preferences && key == 'e')
             pref_click(export);
         else if (FrontWindow() == preferences && key == 't')
             pref_click(tlsChoice);
@@ -1258,6 +1321,14 @@ static void mouse_event(EventRecord *event) {
             break;
         }
         GlobalToLocal(&where);
+        if (w == preferences && PtInRect(where, &portField)) {
+            focus_port(true);
+            if (portFocused) {
+                TEClick(where, false, portText);
+                draw_preferences();
+            }
+            return;
+        }
         if (w == preferences && panel.phase != Serving && draft.bearer && !seeding &&
             PtInRect(where, &(Rect){202, 18, 222, 252})) {
             if (!editing)
@@ -1326,7 +1397,8 @@ void window_event(EventRecord *event) {
                 TEDeactivate(bodyText);
         }
         if ((WindowPtr)event->message == preferences && !(event->modifiers & activeFlag) &&
-            visibleToken) {
+            (visibleToken || portFocused)) {
+            focus_port(false);
             visibleToken = false;
             action_title();
             draw_preferences();
@@ -1422,11 +1494,16 @@ bool open_windows(void) {
         return false;
     SetPort(preferences);
     RGBBackColor(&platinum);
+    font(monaco, 9, 0);
+    portText = TENew(&portBox, &portBox);
+    if (!portText)
+        return false;
+    font(0, 12, 0);
     launch = NewControl(preferences, &(Rect){31, 18, 49, 210}, (Byte *)"\021Launch at startup", true, 0,
                         0, 1, checkBoxProc, 0);
-    tlsChoice = NewControl(preferences, &(Rect){98, 18, 116, 171}, (Byte *)"\011Use HTTPS", true, 0, 0,
+    tlsChoice = NewControl(preferences, &(Rect){98, 18, 116, 121}, (Byte *)"\011Use HTTPS", true, 0, 0,
                            1, checkBoxProc, 0);
-    authChoice = NewControl(preferences, &(Rect){98, 202, 116, 409}, (Byte *)"\024Require bearer token",
+    authChoice = NewControl(preferences, &(Rect){98, 129, 116, 293}, (Byte *)"\024Require bearer token",
                             true, 0, 0, 1, checkBoxProc, 0);
     reveal = button_at(264, 202, 58, "Show");
     change = button_at(334, 202, 76, "Change");
@@ -1445,6 +1522,7 @@ bool open_windows(void) {
 void close_windows(void) {
     release_body();
     DisposeWindow(inspector);
+    TEDispose(portText);
     DisposeWindow(preferences);
     DisposeWindow(logWindow);
     DisposeWindow(statusWindow);

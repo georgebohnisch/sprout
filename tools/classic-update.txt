@@ -1,6 +1,10 @@
-Classic MCP 0.4.2 - version change
+Classic MCP 0.4.3 - version change
 
 Quit the previous version first. Disable Launch at startup in that copy before changing applications. The new app recognizes existing settings, tokens, certificates and logs on the same Mac. Its creator and URL are unchanged. Enable startup on the new copy only if desired.
+
+The Finder icon is Bondi Blue. To change ports, stop the server, open Edit > Preferences, enter a port from 1 to 65535 and choose OK. Start Server, then update your client URL. Before rolling back, set the port back to 19862 with this version.
+
+Start Server leaves the log hidden until you open it with Show Log or Window > Request Log. Requests are still recorded. A quit_app reply acknowledges a request. An application may wait for you to save a document.
 
 Double-click a failed request for the reason. Copy Error copies the diagnostic. Choose Request to inspect the accepted JSON. Rejected input is discarded. Older rows can lack diagnostic text.
 

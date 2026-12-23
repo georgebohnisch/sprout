@@ -70,6 +70,12 @@ try {
       }
       continue;
     }
+    if (classic && /^port-[0-9a-z]{0,7}$/.test(action)) {
+      await key('meta_l','p'); // select the native Port field
+      if(action.length===5)await key('backspace');
+      for(const ch of action.slice(5))await key(ch);
+      continue;
+    }
     switch (action) {
       case 'stop-during-read':assert.ok(classic);await quitWhileReading(true);break;
       case 'click': case 'double-click':
@@ -89,7 +95,7 @@ try {
         await rpc('input-send-event',{events:[{type:'btn',data:{button:'left',down:action==='hold-mouse'}}]});
         await pause(380);
         break;
-      case 'copy-url-shortcut': assert.ok(classic);await key('meta_l','c');break;
+      case 'copy-url-shortcut': assert.ok(classic);await key('meta_l','c');await pause(650);break;
       case 'copy-detail': assert.ok(classic);await key('meta_l','a');await key('meta_l','c');break;
       case 'status':
         console.log(await rpc('query-status'));

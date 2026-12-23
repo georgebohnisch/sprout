@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import https from 'node:https';
 import http from 'node:http';
 import {createRequire} from 'node:module';
-import {endpoint as secureEndpoint,hostname,readPrivate} from './classic-profile.mjs';
+import {port,hostname,readPrivate} from './classic-profile.mjs';
 
 export function route(ip,lab=false) {
   if (!isIPv4(ip) || (lab ? ip!=='127.0.0.1' : !/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(ip)))
@@ -33,21 +33,21 @@ export function bearer(dir,lab) {
   return 'Bearer '+token;
 }
 
-// On real OS 9, launching or opening a document can suspend the server for
-// longer than its short keep-alive window. End that response cleanly so the
-// next call uses a fresh socket. Never replay the operation.
-const releaseAfter = new Set(['launch_app','open_document','quit_app','send_appleevent']);
+// A dialog, app switch or menu triggered by input may outlast the short
+// keep-alive window. Release after the response. Never retry an action.
+const releaseAfter = new Set(['launch_app','open_document','quit_app','send_appleevent',
+  'click','mouse_drag','key_press','menu_select','type_text']);
 
 export function modeOptions(lab, choice) {
   const mode=choice??(lab ? process.env.CLASSIC_MCP_LAB_MODE||'http' : 'https-bearer');
   if(!['http','http-bearer','https','https-bearer'].includes(mode)) throw new Error('Invalid server mode');
   const encrypted=mode.startsWith('https');
-  const endpoint=new URL(secureEndpoint);
-  if(!encrypted)endpoint.protocol='http:';
+  if(lab && !['19862','60443'].includes(port)) throw new Error('Unexpected lab port');
+  const endpoint=new URL((encrypted?'https':'http')+'://'+hostname+':'+port+'/mcp');
   return {mode,endpoint,encrypted,token:mode.endsWith('-bearer')};
 }
 
-export async function connect(dir,ip,lab=false,choice) {
+export async function connect(dir,ip,lab=false,choice,observe) {
   const require=createRequire(new URL('../scratch/sdk/package.json',import.meta.url));
   const {Client,StreamableHTTPClientTransport}=require('@modelcontextprotocol/client');
   const {endpoint,encrypted,token}=modeOptions(lab,choice);
@@ -61,8 +61,10 @@ export async function connect(dir,ip,lab=false,choice) {
       if (req.url!==endpoint.href || req.method!=='POST') throw new Error('Unexpected MCP request');
       const body=Buffer.from(await req.arrayBuffer());
       const message=JSON.parse(body.toString('utf8'));
-      const release=message.method==='tools/call' && releaseAfter.has(message.params?.name);
-      const headers={...Object.fromEntries(req.headers),...credentials,host:encrypted||lab?endpoint.host:ip+':19862',connection:release?'close':'keep-alive',
+      // Keep older physical builds usable. In the lab we explicitly request
+      // reuse so the regression actually tests the guest's close response.
+      const release=!lab && message.method==='tools/call' && releaseAfter.has(message.params?.name);
+      const headers={...Object.fromEntries(req.headers),...credentials,host:encrypted||lab?endpoint.host:ip+':'+port,connection:release?'close':'keep-alive',
         'content-length':String(body.length)};
       return new Promise((resolve,reject)=>{
         const q=request(endpoint,{...tls,method:'POST',headers,agent,
@@ -77,6 +79,8 @@ export async function connect(dir,ip,lab=false,choice) {
           });
           res.on('end',()=>{
             if(!res.complete || res.statusCode!==200) return reject(new Error('HTTP '+res.statusCode));
+            if(lab && observe)observe({tool:message.params?.name,reused:q.reusedSocket,
+              connection:res.headers.connection});
             resolve(new Response(Buffer.concat(chunks),{status:200,headers:res.headers}));
           });
         });

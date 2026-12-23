@@ -440,5 +440,13 @@ void run_tool(Call *c, Output *o) {
     }
     if (c->id == T_Folder && !response.error && !response.size)
         reply_text("(empty)");
+#ifdef CLASSIC_MCP
+    /* AESend uses kAENoReply. The target can cancel or defer its quit. */
+    if (response.complete && !response.error && !o->failed &&
+        (c->id == T_QuitApp || (c->id == T_AppleEventTool && !strcmp(s[Event], "quit")))) {
+        reply_text("Quit request sent. Check list_processes for exit and wait_for_dialog for prompts.");
+        ack = false;
+    }
+#endif
     finish(o, ack);
 }

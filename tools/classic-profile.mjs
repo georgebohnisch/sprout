@@ -4,7 +4,10 @@ import {fileURLToPath} from 'node:url';
 import {lstatSync, readFileSync} from 'node:fs';
 
 export const hostname = 'pink-mac.home.arpa';
-export const endpoint = new URL('https://' + hostname + ':19862/mcp');
+export const port = process.env.CLASSIC_MCP_PORT ?? '19862';
+if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port)>65535)
+  throw new Error('CLASSIC_MCP_PORT must be a decimal integer from 1 to 65535');
+export const endpoint = new URL('https://' + hostname + ':' + port + '/mcp');
 export const parent = join(homedir(), 'Library/Application Support/Classic MCP Native');
 export const hardware = join(parent, 'Pink Mac');
 export const scratch = fileURLToPath(new URL('../scratch/classic/', import.meta.url));

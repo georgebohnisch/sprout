@@ -37,7 +37,7 @@ An earlier build returned Open Transport error `-3150` on rapid relaunch. The fi
 
 ### Build and history
 
-The sibling repository `classic-mcp-native` is local. Its `main` at `ee8f4a2` contains 31 byte-compared source and documentation files from the original uncommitted checkout. Private state and media were excluded. Branch `codex/native-os9-mcp` adds the native server and tests in `894b270`, modern discovery and SDK validation in `12b0063`, and the tested relaunch fix in `3a507bd`. The paired host, guest and tests are unchanged.
+The sibling repository `classic-mcp-native` is local. Its `codex/archive-paired-python` at `ee8f4a2` contains 31 byte-compared source and documentation files from the original uncommitted checkout. Private state and media were excluded. Branch `codex/native-os9-mcp` adds the native server and tests in `894b270`, modern discovery and SDK validation in `12b0063`, and the tested relaunch fix in `3a507bd`. The paired host, guest and tests are unchanged.
 
 The final app is `APPL/McLb` with 211,599 data bytes and a 428-byte resource fork. Its MacBinary file is 212,352 bytes. The private test CD is `scratch/native/lab.iso`. Each build generates a fresh lab ticket, so binary bytes change across builds. Keep the entire scratch directory private, including `NativeLab.bin`, the CD, the compiled objects and `lab.token`. Never stage this build on AFP.
 

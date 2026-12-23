@@ -19,12 +19,16 @@ test ! -e classic/lab.sock && test ! -e classic/live || { echo 'Check existing l
 case "${1:-2}" in
     2|3) subnets=${1:-2} ;;
     paste) subnets=2 ;;
-    upgrade|upgrade-startup)
-        # Only the previously verified, unprovisioned 0.4.1 MacBinary.
-        prior=${CLASSIC_MCP_PREVIOUS:?Supply the absolute path of the verified 0.4.1 MacBinary}
+    upgrade|upgrade-startup|suite)
+        # Only the previously verified, unprovisioned 0.4.2 MacBinary.
+        prior=${CLASSIC_MCP_PREVIOUS:?Supply the absolute path of the verified 0.4.2 MacBinary}
         test -f "$prior" && test ! -L "$prior"
-        test "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" = e9fcc3c713860eff38cf89ddd3cf0bcf437236606a6a295dd6e697e8fa1072ca
-        if [ "$1" = upgrade-startup ]; then subnets="2 2 2"; else subnets=2; fi ;;
+        test "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" = 8968901f94dd5713fafb6c9e0f6cad4c5ae295b5c75ff2e6998d73dc1d2620f1
+        case "$1" in
+            suite) subnets="2 2 3" ;;
+            upgrade-startup) subnets="2 2 2" ;;
+            *) subnets=2 ;;
+        esac ;;
     startup) subnets="2 2 2" ;;
     move) subnets="2 3" ;;
     *) exit 2 ;;
@@ -42,7 +46,7 @@ trap 'exit 1' HUP INT TERM
 basename "$run" > classic/live
 disk=os9.qcow2
 snapshot=-snapshot
-if [ "${1:-}" = upgrade-startup ] || [ "${1:-}" = startup ] || [ "${1:-}" = move ]; then
+if [ "${1:-}" = suite ] || [ "${1:-}" = upgrade-startup ] || [ "${1:-}" = startup ] || [ "${1:-}" = move ]; then
     # A single disposable overlay survives three boots, sharing only its own
     # app settings and keys. The base disk stays read-only throughout.
     disk="$run/startup.qcow2"
@@ -57,7 +61,7 @@ for subnet in $subnets; do
         hformat -l 'MCP TLS' "$run/app.iso"
         trap humount EXIT
         hcopy -m classic/ClassicMCP.bin :
-        if [ "${1:-}" = upgrade ] || [ "${1:-}" = upgrade-startup ]; then
+        if [ "${1:-}" = suite ] || [ "${1:-}" = upgrade ] || [ "${1:-}" = upgrade-startup ]; then
             hcopy -m "$prior" :Earlier
         fi
         # Optional inert document to open SimpleText for a clipboard test.
@@ -69,12 +73,18 @@ for subnet in $subnets; do
         hls -l :
     )
     fi
+    extra=
+    if [ "${1:-}" = suite ]; then
+        # Both forwards are loopback only. The app must respond on exactly
+        # one of the two at a time, and neither while stopped.
+        extra=",hostfwd=tcp:127.0.0.1:60443-10.0.$subnet.15:60443"
+    fi
     qemu-system-ppc -name ClassicMCP-Test -M mac99,via=pmu -m 96 \
         -boot c -rtc base=localtime $snapshot \
         -drive file="$disk",format=qcow2,media=disk \
         -drive file="$run/app.iso",format=raw,id=cd,if=ide,index=2,media=cdrom,readonly=on \
         -g 640x480x32 -prom-env 'vga-ndrv?=true' -prom-env 'auto-boot?=true' \
-        -netdev user,id=lab,restrict=on,ipv6=off,net=10.0.$subnet.0/24,hostfwd=tcp:127.0.0.1:19862-10.0.$subnet.15:19862 \
+        -netdev user,id=lab,restrict=on,ipv6=off,net=10.0.$subnet.0/24,hostfwd=tcp:127.0.0.1:19862-10.0.$subnet.15:19862"$extra" \
         -device sungem,netdev=lab -qmp unix:classic/lab.sock,server=on,wait=off \
         -monitor none -serial none -parallel none -display none -pidfile classic/lab.pid
 done

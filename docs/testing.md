@@ -15,7 +15,7 @@ These are selected hardware tests. The full tool suite, resource-fork round trip
 
 ## Run the host tests
 
-Install the package into the local virtual environment as in the [build instructions](../README.md#build-and-pair).
+These historical tests target the paired version. Run `git show codex/archive-paired-python:README.md` for its original build and pairing instructions. For current guest tests see the [standalone server guide](classic-mcp.md#reproduce-the-qemu-test).
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -v

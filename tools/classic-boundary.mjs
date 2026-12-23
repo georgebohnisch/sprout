@@ -4,7 +4,7 @@ import https from 'node:https';
 import http from 'node:http';
 import {X509Certificate} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
-import {profile,readPrivate,hostname} from './classic-profile.mjs';
+import {profile,readPrivate,hostname,port} from './classic-profile.mjs';
 import {identity,route,bearer,connect,modeOptions} from './classic-client.mjs';
 
 const dir=profile(true);
@@ -13,6 +13,7 @@ const {Agent}=encrypted?https:http;
 const probe=(options={},headers={},body='{}',agent=false,secure=encrypted)=>new Promise((resolve,reject)=>{
   const target=new URL(endpoint);
   target.protocol=secure?'https:':'http:';
+  target.port=port;
   const q=(secure?https:http).request(target,{lookup:route('127.0.0.1',true),family:4,servername:hostname,
     minVersion:'TLSv1.3',rejectUnauthorized:true,...options,method:'POST',agent,
     headers:{host:endpoint.host,connection:agent?'keep-alive':'close',accept:'application/json, text/event-stream',
@@ -47,9 +48,12 @@ if(process.argv[2]==='closed'){
     console.log('PASS untrusted CA and wrong server name rejected');
   }
   const status=async (expected,headers={},body=list)=>assert.equal((await probe(tls,headers,body))[0],expected);
-  await status(200,{host:ip+':19862',...credential},ping);
-  await status(403,{host:'outside.invalid:19862',...credential});
-  await status(403,{host:'10.0.4.15:19862',...credential});
+  await status(200,{host:ip+':'+port,...credential},ping);
+  const wrong=port==='19862'?'60443':'19862';
+  for(const host of ['outside.invalid:'+port,'10.0.4.15:'+port,hostname,ip+':'+wrong,
+                      hostname+':'+wrong,hostname+':0'+port,ip+':'+port+':80',ip+':+'+port])
+    await status(403,{host,...credential});
+
   for(const header of ['origin','x-forwarded-for','forwarded','via'])await status(403,{[header]:'null',...credential});
   await status(400,{authorization:[authorization,authorization]});
   console.log('PASS direct guest IP, Host, Origin, forwarding and duplicate header checks');

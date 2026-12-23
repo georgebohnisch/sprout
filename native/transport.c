@@ -187,13 +187,20 @@ int start_listener(void) {
     err = enable_rebind(listener);
     if (err)
         return err;
-    Inet local = {2, LabPort, iface.address, {0}}, bound = {0};
+#ifdef CLASSIC_MCP
+    const uint16_t port = options.port;
+    if (!port)
+        return -3;
+#else
+    const uint16_t port = LabPort;
+#endif
+    Inet local = {2, port, iface.address, {0}}, bound = {0};
     OTBinding req = {{sizeof local, sizeof local, &local}, 1};
     OTBinding ret = {{sizeof bound, 0, &bound}, 0};
     err = OTBind(listener, &req, &ret);
     if (err)
         return err;
-    if (bound.host != iface.address || bound.port != LabPort || !ret.queue)
+    if (bound.host != iface.address || bound.port != port || !ret.queue)
         return -3;
     return OTSetNonBlocking(listener);
 }

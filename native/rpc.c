@@ -18,7 +18,7 @@ static uint64_t arena[6400];
 #ifdef KIT_HTTPS
 #include "secure/secure.h"
 #ifdef CLASSIC_MCP
-#define SERVER_INFO "{\"name\":\"ClassicMCP\",\"title\":\"Classic MCP\",\"version\":\"0.4.2\"}"
+#define SERVER_INFO "{\"name\":\"ClassicMCP\",\"title\":\"Classic MCP\",\"version\":\"0.4.3\"}"
 #else
 #define SERVER_INFO "{\"name\":\"classic-mac-https\",\"version\":\"0.2.0\"}"
 #endif
@@ -281,6 +281,19 @@ int handle_rpc(Exchange *x) {
     }
     if (yyjson_equals_str(method, "ping"))
         return result(x, id, "{}");
+#ifdef CLASSIC_MCP
+    /* GUI actions may leave another process tracking a modal event long
+       past the idle connection window. Finish the reply on this socket. */
+    if (x->reuse && yyjson_equals_str(method, "tools/call")) {
+        yyjson_val *tool = yyjson_obj_get(params, "name");
+        if (yyjson_equals_str(tool, "click") || yyjson_equals_str(tool, "mouse_drag") ||
+            yyjson_equals_str(tool, "key_press") || yyjson_equals_str(tool, "type_text") ||
+            yyjson_equals_str(tool, "menu_select") || yyjson_equals_str(tool, "launch_app") ||
+            yyjson_equals_str(tool, "open_document") || yyjson_equals_str(tool, "quit_app") ||
+            yyjson_equals_str(tool, "send_appleevent"))
+            x->reuse = false;
+    }
+#endif
 #ifdef KIT_HTTPS
     if (yyjson_equals_str(method, "tools/list") || yyjson_equals_str(method, "tools/call"))
         return secure_dispatch(root, id, x->modern);

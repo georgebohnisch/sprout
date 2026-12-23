@@ -58,7 +58,20 @@ const checkLog=async()=>guest(async call=>{
   assert.ok(!win.controls.some(c=>c.label==='Capture Bodies'));
 });
 const toggle=async()=>{
-  q('status-window');
+  // First Start must leave only the status window. Keep an explicitly
+  // opened log through a stop/start, and record the ping made while hidden.
+  const visible=async expected=>guest(async call=>{
+    assert.equal((await call('list_windows')).includes('Request Log'),expected);
+    assert.equal(await call('ping'),'pong');
+  });
+  await visible(false);
+  q('show-log');
+  await checkLog();
+  q('status-window','toggle-server');closed();q('toggle-server');
+  await visible(true);
+  q('show-log','close-log','status-window');
+  await visible(false);
+  console.log('PASS initial log closed, manual Show Log, retained across restart and hidden again');
   q('copy-url-shortcut');
   await guest(async call=>assert.equal(await call("get_clipboard"),"http://10.0.2.15:19862/mcp"));
   await move(269,119);
@@ -227,7 +240,7 @@ const errors=async()=>{
   q('previous-page');
   console.log('PASS error and request pages both survived quit/relaunch. Actual tool reply:',expected);
 };
-// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.1 app.
+// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.2 app.
 const upgrade=async()=>{
   const version=async expected=>{
     const {client,close}=await connect(profile(true),'127.0.0.1',true);
@@ -236,12 +249,12 @@ const upgrade=async()=>{
   closed();
   q('toggle-server','show-log');
   await pause(700);
-  await version('0.4.1');
+  await version('0.4.2');
   await inspect(example);
   assert.equal(await clipboard(),JSON.stringify(example));
   q('close-log','status-window');
   await restart();
-  await version('0.4.2');
+  await version('0.4.3');
   await firstRow();
   assert.equal(await clipboard(),JSON.stringify(example));
   showLog();await checkLog();
@@ -249,7 +262,7 @@ const upgrade=async()=>{
   await inspect(current);
   assert.equal(await clipboard(),JSON.stringify(current));
   q('close-log','status-window');
-  console.log('PASS 0.4.1 journal read intact, 0.4.2 recorded new JSON without conversion');
+  console.log('PASS 0.4.2 journal read intact, 0.4.3 recorded new JSON without conversion');
 };
 if(process.argv.includes('--upgrade')){
   assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');

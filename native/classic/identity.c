@@ -125,8 +125,10 @@ int load_options(void) {
     existing = !e;
     crypto_wipe(&profile, sizeof profile);
     crypto_wipe(&options, sizeof options);
-    if (e == fnfErr)
+    if (e == fnfErr) {
+        options.port = DefaultPort;
         return 0; /* only a new installation gets the factory defaults */
+    }
     if (e || load_bytes(&file, &profile))
         return NoState;
     return decode_options(&options, profile.version, profile.transport, profile.auth, profile.token,
@@ -178,7 +180,7 @@ static int persist(void) {
 int save_options(const Options *next) {
     if (!valid_options(next) || (next->https && !has_certificate()) || remote_consent())
         return NoState;
-    profile.version = 'PM03';
+    profile.version = profile_version(next->port);
     profile.transport = next->https ? 'S' : 'H';
     profile.auth = next->bearer ? 'B' : 'N';
     memcpy(profile.token, next->token, TokenChars);

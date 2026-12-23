@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {profile} from './classic-profile.mjs';
+import {profile,port} from './classic-profile.mjs';
 import {connect,modeOptions} from './classic-client.mjs';
 
 async function main() {
@@ -14,7 +14,7 @@ async function main() {
     const info=client.getServerVersion();
     assert.equal(info?.name,'ClassicMCP');
     assert.equal(info.title,'Classic MCP');
-    if(lab)assert.equal(info.version,'0.4.2');
+    if(lab)assert.equal(info.version,'0.4.3');
     console.log('PASS serverInfo',info.name,info.title,info.version);
     const {tools}=await client.listTools();
     assert.equal(tools.length,38);
@@ -22,7 +22,7 @@ async function main() {
     assert.ok(tools.every(t=>!t.name.startsWith("classic_mac_")), "Old tool catalog. Update Classic MCP and reconnect.");
     const resp=await client.callTool({name:'ping',arguments:{target:'local'}});
     assert.ok(!resp.isError && resp.content[0].text==='pong');
-    console.log('PASS',mode,encrypted||lab?endpoint.href:'http://'+ip+':19862/mcp','via',ip,'MCP',
+    console.log('PASS',mode,encrypted||lab?endpoint.href:'http://'+ip+':'+port+'/mcp','via',ip,'MCP',
       client.getNegotiatedProtocolVersion(),tools.length,'tools, pong');
   } finally {await close();}
 }

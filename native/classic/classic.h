@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 enum {
+    DefaultPort = 19862,
     CodeBytes = 256,
     TokenChars = 32,
     BadCode = -200,
@@ -14,6 +15,7 @@ enum {
 extern uint8_t unlock_code[CodeBytes];
 typedef struct {
     bool https, bearer;
+    uint16_t port;
     char token[TokenChars + 1];
 } Options;
 extern Options options;
@@ -22,6 +24,8 @@ bool has_certificate(void);
 
 bool stored_keys(void);
 int load_options(void);
+uint16_t parse_port(const char *s, size_t length);
+uint32_t profile_version(uint16_t port);
 bool valid_options(const Options *value);
 bool decode_options(Options *dest, uint32_t version, uint8_t transport, uint8_t auth,
                     const char token[TokenChars], bool keys);
