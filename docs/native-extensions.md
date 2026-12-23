@@ -1,6 +1,6 @@
 # Additional native tools for Mac OS 9
 
-[Classic MCP](classic-mcp.md) offers all 39 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The original eight additions and `wait_for_volume` use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Classic MCP](classic-mcp.md) offers all 40 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The tools in this guide use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -13,6 +13,23 @@
 Title and process name matching is exact, case-insensitive and accent-sensitive. Waits default to 3,000 ms with a 10,000 ms maximum. Zero performs one sample. The Mac yields between samples and rechecks local approval. One cooperative Toolbox call or a foreground task that holds the CPU can delay a response. A timed-out wait returns `matched: false`, `timedOut: true` and elapsed guest milliseconds. A successful match includes owner, title, dialog flag and global bounds. Only one request executes at a time. Do the action that triggers a dialog **before** waiting for it.
 
 [Inspection](../native/secure/inspect.c) copies a bounded snapshot before yielding to another task. It checks at most 128 windows, 128 dialog items and 32 controls. Standard button, checkbox and radio labels are supported. Unknown definitions in ordinary windows return null type and label. Dialog text, editable values, custom items, private control data and background application windows are excluded. Check `limitations`, `omitted` and `truncated`. There is no accessibility tree for arbitrary custom drawing.
+
+## Network information
+
+Call `get_network_info` with `{}` to inspect the current TCP/IP connection on the Mac. It runs on the interface serving MCP. It accepts only the optional local `target`. No packet is sent to a test host. The reply includes a readable summary and `structuredContent`.
+
+| Field | Meaning |
+| --- | --- |
+| `ipAddress`, `subnetMask` | The listener's current IPv4 address and actual interface mask. The server's separate LAN restriction can be narrower. |
+| `broadcastAddress`, `gateway` | Broadcast address and default router if reported. |
+| `macAddress`, `mtu` | Six-byte unicast hardware address and maximum transmission unit in bytes. |
+| `dnsServers` | A one-element list with the primary DNS address reported by the live interface. Additional manually entered servers are outside this API. |
+| `dhcpEnabled` | `true` for a cached DHCP acknowledgment, `false` when Open Transport reports a configured interface without DHCP or BOOTP, otherwise `null`. |
+| `dhcpServer`, `dhcpDnsServers` | DHCP server identifier and ordered DNS addresses offered in the acknowledgment. Manual settings may differ. |
+
+Unknown fields are `null`. For example, a DHCP server can be present without providing a router or DNS. The tool never substitutes the DHCP server for the gateway. It fails if the live address and mask no longer match the listener. It cannot discover a Mac at a new address after disconnection. See [DHCP and local scope](classic-mcp.md#dhcp-and-local-scope).
+
+The [implementation](../native/classic/network.c) reads [Open Transport's interface record](https://ioi-xd.net/os9docs/OpenTransportProviders_8h_source.html) and uses [Apple's cached DHCP option API](https://leopard-adc.pepas.com/qa/nw/nw61.html) for [options 53, 54 and 6](https://www.rfc-editor.org/rfc/rfc2132.html). It reuses one 257-byte buffer and reads at most 63 DNS addresses. It opens no new sockets or saved network profiles. The reply contains local IP and hardware identifiers. Share it only with trusted clients.
 
 ## Waiting for a volume
 

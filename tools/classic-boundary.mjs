@@ -1,6 +1,7 @@
 // Uses only the loopback forward and throwaway credentials of a running QEMU lab.
 import assert from 'node:assert/strict';
 import https from 'node:https';
+import {execFileSync} from 'node:child_process';
 import http from 'node:http';
 import {X509Certificate} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
@@ -61,7 +62,7 @@ if(process.argv[2]==='closed'){
     await status(401,{},sensitive);
     await status(401,{authorization:'Bearer '+'0'.repeat(32)});
     await status(401,{authorization:'Bearer  '+authorization.slice(7)});
-    await status(401,{authorization:'Basic invalid'});
+    await status(401,{authorization:'Basic invalid'},sensitive.replace('screenshot','get_network_info'));
     const [code,,headers]=await probe(tls,{},list);
     assert.equal(code,401);
     assert.equal(headers['www-authenticate'],'Bearer realm="Classic MCP"');
@@ -85,9 +86,24 @@ if(process.argv[2]==='closed'){
   }
   for(const ip of ['127.0.0.1','172.32.0.1','169.254.1.1','8.8.8.8','::1','host','10.0.1.1:80'])
     assert.throws(()=>route(ip));
+  // Read the emulated NIC independently of the app. This guest is restricted,
+  // so slirp provides a DHCP server but no default route or DNS options.
+  const qmp=execFileSync(process.execPath,['tools/native-qmp.mjs','status'],
+    {encoding:'utf8',env:{...process.env,NATIVE_CLASSIC:'1'}});
+  const nic=qmp.match(/model=sungem,macaddr=([a-f0-9:]{17})/i);
+  assert.ok(nic && qmp.includes('restrict=on'));
   const {client,close}=await connect(dir,'127.0.0.1',true);
   try{
     const call=async(name,args={})=>client.callTool({name,arguments:args});
+    const network=await call('get_network_info');
+    assert.ok(!network.isError && network.content[0].text.includes('IPv4 '+ip));
+    assert.deepEqual(network.structuredContent,{
+      ipAddress:ip,subnetMask:'255.255.255.0',broadcastAddress:null,
+      gateway:null,dnsServers:null,macAddress:nic[1].toUpperCase(),mtu:1500,
+      dhcpEnabled:true,dhcpServer:ip.replace(/\.15$/,'.2'),dhcpDnsServers:null
+    });
+    await assert.rejects(call('get_network_info',{host:'example.invalid'}),{code:-32602});
+    console.log('PASS',mode,'get_network_info matches QEMU NIC and private DHCP on',ip);
     const resp=await call('get_about');
     assert.ok(!resp.isError && /Mac OS 9\.2\.1/.test(resp.content[0].text));
     if(encrypted){

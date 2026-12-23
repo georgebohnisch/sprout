@@ -1,8 +1,10 @@
-Classic MCP 0.4.4 - version change
+Classic MCP 0.4.5 - version change
 
 Quit the previous version first. Disable Launch at startup in that copy before changing applications. The new app recognizes existing settings, tokens, certificates and logs on the same Mac. Its creator and URL are unchanged. Enable startup on the new copy only if desired.
 
-Refresh your client's tools to see wait_for_volume. After requesting a mount or eject, wait for the volume by name. For an unknown title, supply previous_names from get_volumes before the action. A timeout does not cancel or repeat the action.
+Refresh your client's tools to see get_network_info. It reads the active TCP/IP interface and cached DHCP information on this Mac. Fields that are unavailable are reported as null.
+
+After requesting a mount or eject, use wait_for_volume to wait for the volume by name. For an unknown title, supply previous_names from get_volumes before the action. A timeout does not cancel or repeat the action.
 
 The Finder icon is Bondi Blue. To change ports, stop the server, open Edit > Preferences, enter a port from 1 to 65535 and choose OK. Start Server, then update your client URL. Before rolling back to a version older than 0.4.3, set the port back to 19862 with this version.
 

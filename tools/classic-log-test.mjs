@@ -240,7 +240,7 @@ const errors=async()=>{
   q('previous-page');
   console.log('PASS error and request pages both survived quit/relaunch. Actual tool reply:',expected);
 };
-// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.3 app.
+// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.4 app.
 const upgrade=async()=>{
   const version=async expected=>{
     const {client,close}=await connect(profile(true),'127.0.0.1',true);
@@ -249,12 +249,12 @@ const upgrade=async()=>{
   closed();
   q('toggle-server','show-log');
   await pause(700);
-  await version('0.4.3');
+  await version('0.4.4');
   await inspect(example);
   assert.equal(await clipboard(),JSON.stringify(example));
   q('close-log','status-window');
   await restart();
-  await version('0.4.4');
+  await version('0.4.5');
   await firstRow();
   assert.equal(await clipboard(),JSON.stringify(example));
   showLog();await checkLog();
@@ -262,7 +262,7 @@ const upgrade=async()=>{
   await inspect(current);
   assert.equal(await clipboard(),JSON.stringify(current));
   q('close-log','status-window');
-  console.log('PASS 0.4.3 journal read intact, 0.4.4 recorded new JSON without conversion');
+  console.log('PASS 0.4.4 journal read intact, 0.4.5 recorded new JSON without conversion');
 };
 if(process.argv.includes('--upgrade')){
   assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');

@@ -1,4 +1,5 @@
 #include "lab.h"
+#include "inet.h"
 #include <Multiverse.h>
 #include <string.h>
 #ifdef KIT_HTTPS
@@ -57,12 +58,6 @@ extern int32_t OTSnd(Endpoint, void *, uint32_t, uint32_t);
 extern int32_t OTRcv(Endpoint, void *, uint32_t, uint32_t *);
 enum { kListen = 1, kDisconnect = 16, kOrderly = 128, kFlow = -3161, kNoData = -3162 };
 
-/* Open Transport supplies the interface IPv4 address followed by its subnet mask. */
-typedef struct {
-    uint32_t address, mask;
-    uint8_t rest[544];
-} Interface;
-extern int32_t OTInetGetInterfaceInfo(Interface *, int32_t);
 
 #ifdef CLASSIC_MCP
 #ifndef KIT_HTTPS
@@ -70,14 +65,12 @@ extern int32_t OTInetGetInterfaceInfo(Interface *, int32_t);
 #endif
 static uint32_t bound_address, bound_mask;
 static char ip[32];
-extern void OTInetHostToString(uint32_t, char *);
 const char *bound_ip(void) {
     return ip;
 }
 bool address_current(void) {
     Interface now = {0};
-    return bound_address && !OTInetGetInterfaceInfo(&now, -1) && now.address == bound_address &&
-           now.mask == bound_mask;
+    return active_interface(&now);
 }
 #include "classic/lan.h"
 #include "classic/classic.h"
@@ -96,6 +89,12 @@ static Client client;
 static uint32_t words[3];
 static bool initialized;
 static Endpoint listener;
+#ifdef CLASSIC_MCP
+bool active_interface(Interface *now) {
+    return initialized && listener && bound_address && !OTInetGetInterfaceInfo(now, -1) &&
+           now->address == bound_address && now->mask == bound_mask;
+}
+#endif
 unsigned long accepted, rejected;
 #ifndef KIT_HTTPS
 static Exchange request;

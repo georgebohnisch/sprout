@@ -138,6 +138,12 @@ const Tool tools[ToolCount] = {
                       "Read-only. Already true returns immediately. Zero timeout samples once.",
                       READ,
                       {-Name, -PreviousNames, -VolumeState, -TimeoutMs}},
+    [T_Network] = {"get_network_info",
+                   "Read this Mac's IPv4 address, subnet mask, gateway, primary DNS, MAC address, "
+                   "MTU and DHCP status. dnsServers holds only the primary address. dhcpDnsServers "
+                   "lists addresses offered by DHCP. Missing values are null. No network probes.",
+                   READ,
+                   {0}},
 #endif
 #endif
 };

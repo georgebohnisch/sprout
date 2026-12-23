@@ -15,7 +15,7 @@ const call=async (name,args={},error=false)=>{
 };
 try{
   const {tools}=await client.listTools();
-  assert.equal(tools.length,39);
+  assert.equal(tools.length,40);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
   const status='Classic MCP', history='Request Log';
   const controls=async title=>{
@@ -106,6 +106,9 @@ async function workflow(){
   assert.ok(!timeout.matched && timeout.timedOut);
   console.log('PASS volume states, 31-character Mac Roman label, 128-name baseline and timeout');
   assert.ok(!(await call('list_processes')).includes(editor),'Begin with SimpleText closed');
+  const network=await call('get_network_info',{target:'local'});
+  assert.equal(network.ipAddress,'10.0.2.15');
+  assert.equal(network.dhcpEnabled,true);
   const info=await call('get_system_info');
   assert.ok(info.displays.some(d=>d.main && d.width>=640 && d.height>=480));
   const dir='Untitled:Log Test '+Date.now().toString(36);

@@ -65,7 +65,8 @@ enum ToolID {
     T_CopyFile,
     T_System,
 #ifdef CLASSIC_MCP
-    T_WaitVolume, /* Keep existing tool numbers stable in the on-disk journal. */
+    T_WaitVolume,
+    T_Network, /* Append only. Tool numbers are stored in the on-disk journal. */
 #endif
 #endif
     ToolCount
@@ -139,6 +140,7 @@ typedef struct {
 #ifdef CLASSIC_MCP
 enum { MaxVolumes = 128 };
 void wait_for_volume(Call *, Output *);
+void network_info(Output *);
 #endif
 bool emit(Output *, const void *, size_t);
 bool puts_json(Output *, const char *);

@@ -12,6 +12,7 @@ static Exchange x;
 #ifdef CLASSIC_MCP
 #include "classic.h"
 #include "lan.h"
+#include "../native/inet.h"
 #define SAMPLE_TOKEN "00112233445566778899aabbccddeeff"
 Options options = {.https = true, .bearer = true, .port = DefaultPort, .token = SAMPLE_TOKEN};
 static const char *credential = "Authorization: Bearer " SAMPLE_TOKEN "\r\n";
@@ -44,6 +45,11 @@ static bool capture(void *context, const void *data, size_t n) {
 }
 void run_tool(Call *c, Output *out) {
 #ifdef CLASSIC_MCP
+    if (c->id == T_Network) {
+        assert(kit_live());
+        network_info(out);
+        return;
+    }
     if (c->id == T_WaitVolume) {
         assert(kit_live());
         wait_for_volume(c, out);
@@ -105,6 +111,89 @@ uint32_t activity_clock(void) {
 
 static const LogRow *latest(void) {
     return activity_row(log_stats.count - 1);
+}
+
+/* Use the production JSON-RPC dispatch and result encoder with a synthetic
+   Open Transport interface. Only the guest tests call the real providers. */
+static Interface iface;
+static bool connected;
+static int32_t dhcp_error;
+static unsigned queries;
+static DHCPOption message_type, identifier, resolvers;
+
+bool active_interface(Interface *dest) {
+    *dest = iface;
+    return connected;
+}
+void OTInetHostToString(uint32_t ip, char *s) {
+    snprintf(s, 16, "%u.%u.%u.%u", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
+}
+int32_t OTInetGetDHCPConfigInfo(DHCPOption *dest, uint32_t size, int32_t index, int32_t tag) {
+    assert(size == sizeof *dest && index == -1 && (tag == 53 || tag == 54 || tag == 6));
+    ++queries;
+    *dest = tag == 53 ? message_type : tag == 54 ? identifier : resolvers;
+    return dhcp_error;
+}
+static void read_network(unsigned expected, const char *result) {
+    queries = 0;
+    assert(post("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\","
+                "\"params\":{\"name\":\"get_network_info\",\"arguments\":{}}}", LEGACY) == 200);
+    assert(queries == expected && strstr(sink, result) && latest()->kind == LogToolBase + T_Network);
+    yyjson_doc *doc = yyjson_read(sink, used, 0);
+    assert(doc && yyjson_obj_get(yyjson_doc_get_root(doc), "result"));
+    yyjson_doc_free(doc);
+    assert(!strstr(sink, SAMPLE_TOKEN));
+}
+static void test_network(void) {
+    const uint8_t mac[] = {0x02, 0x01, 0xab, 0xc0, 0, 0xff};
+    iface = (Interface){.address = 0x0a00020f, .mask = 0xffffff00, .broadcast = 0x0a0002ff,
+                        .gateway = 0x0a000202, .dns = 0x0a00020a, .mtu = 1500,
+                        .hardware = mac, .hardwareLength = 6};
+    connected = false;
+    read_network(0, "\"isError\":true");
+    assert(!strstr(sink, "10.0.2.") && latest()->result == LogError);
+    connected = true;
+    message_type = (DHCPOption){53, 1, {5}};
+    identifier = (DHCPOption){54, 4, {10, 0, 2, 2}};
+    resolvers = (DHCPOption){6, 8, {10, 0, 2, 3, 10, 0, 2, 4}};
+    read_network(3, "\"dhcpEnabled\":true");
+    assert(strstr(sink, "\"ipAddress\":\"10.0.2.15\"") && latest()->result == LogOK);
+    assert(strstr(sink, "\"subnetMask\":\"255.255.255.0\""));
+    assert(strstr(sink, "\"broadcastAddress\":\"10.0.2.255\""));
+    assert(strstr(sink, "\"gateway\":\"10.0.2.2\"") && strstr(sink, "\"mtu\":1500"));
+    assert(strstr(sink, "\"macAddress\":\"02:01:AB:C0:00:FF\""));
+    assert(strstr(sink, "\"dnsServers\":[\"10.0.2.10\"]"));
+    assert(strstr(sink, "\"dhcpServer\":\"10.0.2.2\""));
+    assert(strstr(sink, "\"dhcpDnsServers\":[\"10.0.2.3\",\"10.0.2.4\"]"));
+    iface.hardwareLength = 8;
+    identifier.tag = 1;
+    resolvers.length = 7;
+    read_network(3, "\"macAddress\":null");
+    assert(strstr(sink, "\"dhcpDnsServers\":null") && strstr(sink, "\"dhcpServer\":null"));
+    iface.hardwareLength = 6;
+    iface.hardware = NULL;
+    iface.gateway = iface.dns = iface.broadcast = iface.mtu = 0;
+    dhcp_error = -3221;
+    read_network(1, "\"dhcpEnabled\":false");
+    assert(strstr(sink, "\"gateway\":null") && strstr(sink, "\"dnsServers\":null") &&
+           strstr(sink, "\"broadcastAddress\":null") && strstr(sink, "\"mtu\":null") &&
+           strstr(sink, "\"macAddress\":null"));
+    dhcp_error = -3160;
+    read_network(1, "\"dhcpEnabled\":null");
+    dhcp_error = 0;
+    message_type.length = 0;
+    read_network(1, "\"dhcpEnabled\":null");
+    message_type.length = 1;
+    message_type.value[0] = 2; /* An offer alone cannot establish DHCP configuration. */
+    read_network(1, "\"dhcpEnabled\":null");
+    message_type.value[0] = 5;
+    resolvers.length = 252;
+    memset(resolvers.value, 1, 252);
+    read_network(3, "\"dhcpDnsServers\":[\"1.1.1.1\"");
+    resolvers.length = 255;
+    read_network(3, "\"dhcpDnsServers\":null");
+    puts("PASS 9 network cases: inactive interface, DHCP, overrides, manual and unknown status, "
+         "unavailable fields, malformed options and maximum DNS list");
 }
 
 #include "bridge.h"
@@ -231,7 +320,7 @@ static void test_activity(void) {
     assert(post(PING, LEGACY) == 200);
     assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
            latest()->bytes == strlen(PING));
-    puts("PASS 10,000 exchanges, 64-row index cache, all 39 names, source IP, clock, errors, "
+    puts("PASS 10,000 exchanges, 64-row index cache, all 40 names, source IP, clock, errors, "
          "private names and mid-call clear");
 }
 
@@ -530,6 +619,8 @@ int main(void) {
 #endif
     const char *invalid[][2] = {
 #ifdef CLASSIC_MCP
+        {"get_network_info", "{\"host\":\"10.0.2.2\"}"},
+        {"get_network_info", "{\"target\":\"other\"}"},
         {"wait_for_volume", "{}"},
         {"wait_for_volume", "{\"name\":\"\"}"},
         {"wait_for_volume", "{\"name\":\":\"}"},
@@ -582,7 +673,7 @@ int main(void) {
     yyjson_val *result = yyjson_obj_get(yyjson_doc_get_root(catalog), "result");
     yyjson_val *listing = yyjson_obj_get(result, "tools");
 #ifdef CLASSIC_MCP
-    assert(T_System == 37 && T_WaitVolume == 38 && ToolCount == 39);
+    assert(T_System == 37 && T_WaitVolume == 38 && T_Network == 39 && ToolCount == 40);
 #else
     assert(ToolCount == 38);
 #endif
@@ -597,6 +688,7 @@ int main(void) {
 #ifdef CLASSIC_MCP
     assert(log_stats.count == valid_count + sizeof invalid / sizeof invalid[0] + 1 &&
            latest()->kind == LogList && latest()->result == LogOK);
+    test_network();
     test_volume();
     test_activity();
     test_bodies();

@@ -100,6 +100,7 @@ try {
       case 'status':
         console.log(await rpc('query-status'));
         console.log(await rpc('human-monitor-command',{'command-line':'info usernet'}));
+        if(classic)console.log(await rpc('human-monitor-command',{'command-line':'info network'}));
         break;
       case 'screen':
         await pause(400);

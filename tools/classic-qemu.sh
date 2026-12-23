@@ -22,10 +22,10 @@ case "$mode" in
     2|3) subnets=${1:-2} ;;
     paste) subnets=2 ;;
     upgrade|upgrade-startup|suite)
-        # Only the previously verified, unprovisioned 0.4.3 MacBinary.
-        prior=${CLASSIC_MCP_PREVIOUS:?Supply the absolute path of the verified 0.4.3 MacBinary}
+        # Only the previously verified, unprovisioned 0.4.4 MacBinary.
+        prior=${CLASSIC_MCP_PREVIOUS:?Supply the absolute path of the verified 0.4.4 MacBinary}
         test -f "$prior" && test ! -L "$prior"
-        test "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" = 692b9e5017d384add05114c64ad4b4cb7391e0ccf9284dfef2b32ad56198431b
+        test "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" = 10259de8563ef842e8b7c0283c7d99c2b98fcf7c643e05f50a6789e60197c32e
         case "$1" in
             suite) subnets="2 2 3" ;;
             upgrade-startup) subnets="2 2 2" ;;

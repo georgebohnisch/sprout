@@ -302,6 +302,9 @@ void run_tool(Call *c, Output *o) {
     switch (c->id) {
 #ifdef KIT_HTTPS
 #ifdef CLASSIC_MCP
+    case T_Network:
+        network_info(o);
+        return;
     case T_WaitVolume:
         wait_for_volume(c, o);
         return;

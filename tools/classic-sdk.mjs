@@ -23,11 +23,16 @@ try{
   const info=client.getServerVersion();
   assert.equal(info?.name,'ClassicMCP');
   assert.equal(info.title,'Classic MCP');
-  assert.equal(info.version,'0.4.4');
+  assert.equal(info.version,'0.4.5');
   const {tools}=await client.listTools();
-  assert.equal(tools.length,39);
-  assert.equal(new Set(tools.map(t=>t.name)).size,39);
+  assert.equal(tools.length,40);
+  assert.equal(new Set(tools.map(t=>t.name)).size,40);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
+  const network=tools.find(t=>t.name==='get_network_info');
+  assert.equal(network.annotations.readOnlyHint,true);
+  assert.equal(network.annotations.destructiveHint,false);
+  assert.deepEqual(Object.keys(network.inputSchema.properties),['target']);
+  assert.equal(network.inputSchema.additionalProperties,false);
   const volume=tools.find(t=>t.name==='wait_for_volume');
   assert.equal(volume.annotations.readOnlyHint,true);
   assert.equal(volume.annotations.destructiveHint,false);
@@ -42,5 +47,5 @@ try{
   assert.deepEqual(catalog.sort(),tools.map(t=>t.name).sort(),'README vs tools/list');
   const response=await client.callTool({name:'ping',arguments:{}});
   assert.equal(response.content[0].text,'pong');
-  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 39 tools and pong');
+  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 40 tools and pong');
 }finally{await client.close();}

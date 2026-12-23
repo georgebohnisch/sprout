@@ -22,5 +22,5 @@ check_variant secure-unit
 # point runs both variants after the Classic MCP build unpacks that library.
 test "${1:-}" = --classic || exit 0
 mono=scratch/classic/monocypher-4.0.3/src
-check_variant classic-activity-unit -DCLASSIC_MCP -Itests/volume native/classic/volume.c -Inative/classic -I"$mono" native/classic/activity.c \
+check_variant classic-activity-unit -DCLASSIC_MCP -Itests/volume native/classic/network.c native/classic/volume.c -Inative/classic -I"$mono" native/classic/activity.c \
     -DLOG_FILE_MAX=60000 native/classic/journal.c tests/journal_io.c native/classic/auth.c "$mono/monocypher.c"

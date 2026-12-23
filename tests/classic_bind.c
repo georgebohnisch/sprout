@@ -47,9 +47,17 @@ int main(void) {
     stop_listener();
     options.port = 65535;
     assert(!start_listener() && attempts == 5 && address_current());
+    Interface snapshot = {0};
+    assert(active_interface(&snapshot) && snapshot.address == current.address &&
+           snapshot.mask == current.mask);
+    current.mask = 0xffff0000;
+    assert(!active_interface(&snapshot));
+    current.mask = 0xffffff00;
     current.address++;
-    assert(!address_current());
+    assert(!address_current() && !active_interface(&snapshot));
+    current.address--;
     stop_listener();
+    assert(!active_interface(&snapshot));
     current.address = 0x08080808;
     assert(start_listener() != 0 && attempts == 5);
     stop_listener();
