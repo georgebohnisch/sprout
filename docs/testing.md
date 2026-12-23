@@ -1,4 +1,6 @@
-# Verification
+# Paired ClassicMCP verification
+
+These results cover the paired prototype. The separate [native OS 9 lab](native-lab.md) has its own tests and isolation requirements.
 
 ## Physical Mac
 
@@ -13,7 +15,7 @@ These are selected hardware tests. The full tool suite, resource-fork round trip
 
 ## Run the host tests
 
-Install the package into the local virtual environment as in the [build instructions](../README.md#build-and-pair).
+These historical tests target the paired version. Run `git show codex/archive-paired-python:README.md` for its original build and pairing instructions. For current guest tests see the [standalone server guide](classic-mcp.md#reproduce-the-qemu-test).
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
@@ -50,7 +52,7 @@ The second test drives the UI, changes the clipboard, writes test files and leav
 
 * QEMU 11.1.3, mac99 with PMU, sungem, 1024 × 768. A 64 MiB configuration stopped in OpenBIOS before loading the system. This is not a measured minimum RAM requirement for ClassicMCP.
 * Mac OS 9.2.1 passed the 30-tool suite at 96 MiB with virtual memory off, including on the updated build. The first boot at 96 MiB still had virtual memory enabled. The physical and logical memory readouts both reported 98,304 KiB after disabling it and cold booting a separate scratch copy.
-* The 512 MiB guest was used to exercise REALbasic. In `Window1.Open`, the controller entered `Me.Title = "Classic MCP"` and `MsgBox "Hello from Mac OS 9!"`, ran the project, dragged the dialog and captured the [result](realbasic.png).
+* The 512 MiB guest was used to exercise REALbasic. In `Window1.Open`, the controller entered `Me.Title = "Classic MCP"` and `MsgBox "Hello from Mac OS 9!"`, ran the project, dragged the dialog and captured the result.
 * Separate checks compared 8-, 16- and 32-bit modes against QEMU captures. Pixel differences on the sampled screens were within eight levels per channel after RGB555 conversion. The VM monitor was used for setup, local actions and independent verification. The MCP server has no VM monitor dependency.
 * Invalid pairing material was rejected. No connection was available before local approval or after Stop & Quit. After interrupting a staged overwrite at 32 KiB, the old file was intact and no staging file was left behind.
 * A 1 MiB random data upload and download matched byte-for-byte on the 96 MiB guest. The app reported 668 KiB of free heap both before and after. The guest requests a 768 KiB preferred and 512 KiB minimum SIZE resource. Actual process partition size varies with system configuration.

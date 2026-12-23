@@ -1,0 +1,232 @@
+// Minimal QMP test driver for the one private VM. Never used to serve MCP.
+import net from 'node:net';
+import {readFileSync, unlinkSync} from 'node:fs';
+import {once} from 'node:events';
+import assert from 'node:assert/strict';
+import {createInterface} from 'node:readline';
+import {setTimeout as pause} from 'node:timers/promises';
+import {relative} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const bench = process.env.NATIVE_BENCH === '1';
+const secure = process.env.NATIVE_SECURE === '1';
+const classic = process.env.NATIVE_CLASSIC === '1';
+const dir = classic ? 'classic' : secure ? 'secure' : bench ? 'bench' : 'native';
+// Keep the Unix socket path short even in a deeply nested scratch checkout.
+const path = fileURLToPath(new URL('../scratch/' + dir + '/lab.sock', import.meta.url));
+const socket = net.createConnection(relative(process.cwd(), path));
+socket.setTimeout(12000, () => socket.destroy(new Error('QMP timeout')));
+const replies = createInterface({input:socket})[Symbol.asyncIterator]();
+async function read() {
+  while (true) {
+    const line = await replies.next();
+    if (line.done) throw new Error('QMP closed');
+    const value = JSON.parse(line.value);
+    if (value.error) throw new Error(value.error.desc);
+    if (!value.event) return value;
+  }
+}
+async function rpc(execute, args={}) {
+  socket.write(JSON.stringify({execute,arguments:args})+'\n');
+  return (await read()).return;
+}
+async function key(...codes) {
+  await rpc('send-key', {keys:codes.map(data=>({type:'qcode',data})), 'hold-time':70});
+  await pause(170);
+}
+// Exercise the app's event pump during a partial read, before its 180-tick
+// deadline. QEMU itself keeps the forwarding socket until quit-vm.
+async function quitWhileReading(stopServer=false) {
+  const peer = net.createConnection({host:'127.0.0.1', port:stopServer?19862:19861});
+  let error, bytes = 0;
+  peer.on('error', err => { error = err; });
+  peer.on('data', data => { bytes += data.length; });
+  const closed = new Promise(resolve => peer.once('close', () => resolve(true)));
+  try {
+    await once(peer,'connect');
+    peer.write('POST /mcp HTTP/1.1\r\nHost: '+(stopServer?'10.0.2.15:19862':'127.0.0.1:19861')+'\r\n');
+    await pause(450);
+    assert.ok(!peer.destroyed, 'Start the demo first');
+    await key('meta_l',stopServer?'l':'q');
+    assert.ok(await Promise.race([closed, pause(1700, false, {ref:false})]), 'Still connected');
+    if (error && error.code !== 'ECONNRESET') throw error;
+    assert.equal(bytes, 0);
+    console.log('PASS',stopServer?'stop':'quit','during partial request, connection closed without a reply');
+  } finally {
+    peer.destroy();
+  }
+}
+try {
+  if (!(await read()).QMP) throw new Error('No QMP greeting');
+  await rpc('qmp_capabilities');
+  for (const action of process.argv.slice(2)) {
+    // Local mouse movement before the listener starts or while MenuSelect tracks.
+    if(classic && /^menu-[xy]--?\d{1,3}$/.test(action)){
+      const axis=action[5], delta=Number(action.slice(7));
+      assert.ok(Math.abs(delta)<=240);
+      for(let j=0;j<Math.abs(delta);j+=4){
+        await rpc('input-send-event',{events:[{type:'rel',data:{axis,value:Math.sign(delta)*Math.min(4,Math.abs(delta)-j)}}]});
+        await pause(26);
+      }
+      continue;
+    }
+    if (classic && /^port-[0-9a-z]{0,7}$/.test(action)) {
+      await key('meta_l','p'); // select the native Port field
+      if(action.length===5)await key('backspace');
+      for(const ch of action.slice(5))await key(ch);
+      continue;
+    }
+    switch (action) {
+      case 'stop-during-read':assert.ok(classic);await quitWhileReading(true);break;
+      case 'click': case 'double-click':
+        assert.ok(classic);
+        for(let i=0;i<(action==='click'?1:2);i++){
+          for(const down of [true,false]){
+            await rpc('input-send-event',{events:[{type:'btn',data:{button:'left',down}}]});
+            await pause(100);
+          }
+        }
+        await pause(580);
+        break;
+      case 'next-page': assert.ok(classic);await key('right');await pause(200);break;
+      case 'previous-page': assert.ok(classic);await key('left');await pause(200);break;
+      case 'hold-mouse': case 'release-mouse':
+        assert.ok(classic);
+        await rpc('input-send-event',{events:[{type:'btn',data:{button:'left',down:action==='hold-mouse'}}]});
+        await pause(380);
+        break;
+      case 'copy-url-shortcut': assert.ok(classic);await key('meta_l','c');await pause(650);break;
+      case 'copy-detail': assert.ok(classic);await key('meta_l','a');await key('meta_l','c');break;
+      case 'status':
+        console.log(await rpc('query-status'));
+        console.log(await rpc('human-monitor-command',{'command-line':'info usernet'}));
+        break;
+      case 'screen':
+        await pause(400);
+        await rpc('screendump',{filename:dir + '/check.png',format:'png'});
+        break;
+      case 'return': await key('ret'); break;
+      case 'close-windows': await key('meta_l','alt','w'); await pause(900); break;
+      case 'select-cd':
+        for (const c of ['m','c','p','spc','t']) await key(c);
+        break;
+      case 'open': await key('meta_l','o'); await pause(1000); break;
+      case 'select-app':
+        for (const c of 'nativelab') await key(c);
+        break;
+      case 'select-upgrade-folder':
+        assert.ok(classic);
+        for(const c of 'mcplab42')await key(c);
+        break;
+      case 'select-classic': case 'select-earlier':
+        assert.ok(classic);
+        for (const c of action==='select-classic'?'classic':'earlier') await key(c);
+        break;
+      case 'export-certificate': assert.ok(classic);await key('meta_l','e');await pause(700);break;
+      case 'preferences': case 'toggle-startup': case 'close-preferences':
+        assert.ok(classic);
+        if(action==='preferences')await key('meta_l','comma');
+        if(action==='toggle-startup')await key('spc');
+        if(action==='close-preferences')await key('ret');
+        break;
+      case 'status-window': case 'show-log': case 'close-log': case 'clear-log':
+        assert.ok(classic);
+        await key('meta_l',{'status-window':'1','show-log':'2','close-log':'w','clear-log':'k'}[action]);
+        break;
+      case 'oldest': case 'newest':
+        assert.ok(classic);
+        await key(action==='oldest'?'home':'end');
+        break;
+      case 'toggle-https':case 'toggle-bearer':case 'stop-server':case 'new-token':
+        assert.ok(classic);
+        await key('meta_l',{'toggle-https':'t','toggle-bearer':'b','stop-server':'s','new-token':'g'}[action]);
+        await pause(650);break;
+      case 'toggle-server':
+        assert.ok(classic);
+        await key('meta_l','l');
+        await pause(1000);
+        break;
+      case 'choose-simpletext':
+        assert.ok(classic);for(const c of 'simple')await key(c);
+        await key('ret');await pause(1600);break;
+      case 'copy-setup':
+        assert.ok(classic);
+        await key('meta_l','n');await pause(800);
+        for(const digit of (await import('node:crypto')).randomBytes(256).toString('hex')){
+          await rpc('send-key',{keys:[{type:'qcode',data:digit}],'hold-time':45});
+          await pause(100);
+        }
+        await key('meta_l','a');await key('meta_l','c');await pause(350);
+        await key('meta_l','q');await pause(500);await key('meta_l','d');await pause(1000);
+        break;
+      case 'paste-setup':assert.ok(classic);await key('meta_l','v');await pause(500);break;
+      case 'sample-text':assert.ok(classic);for(const c of 'example')await key(c);break;
+      case 'cancel-preferences':assert.ok(classic);await key('esc');break;
+      case 'setup-keys': case 'set-token': {
+        assert.ok(classic);
+        const {profile,readPrivate}=await import('./classic-profile.mjs');
+        const {randomBytes}=await import('node:crypto');
+        const {writeFileSync}=await import('node:fs');
+        const {join}=await import('node:path');
+        const dir=profile(true);
+        let value;
+        if(action==='setup-keys')value=randomBytes(256).toString('hex');
+        else {
+          try{value=readPrivate(dir,'fixture.key').toString();}
+          catch(e){
+            if(e.code!=='ENOENT')throw e;
+            value=randomBytes(16).toString('hex');
+            writeFileSync(join(dir,'fixture.key'),value,{flag:'wx',mode:0o600});
+          }
+          await key('tab');
+        }
+        for(const digit of value) {
+          await rpc('send-key',{keys:[{type:'qcode',data:digit}],'hold-time':45});
+          await pause(100);
+        }
+        await key('ret');await pause(1400);
+        break;
+      }
+      case 'select-secure':
+        assert.ok(secure);
+        for (const c of 'securemac') await key(c);
+        break;
+      case 'allow':
+        assert.ok(secure);
+        assert.ok((await rpc('query-block')).some(b => b.device === 'keys' && !b.inserted),
+          'Detach the temporary key disc before approval');
+        await key('a');
+        await pause(900);
+        break;
+      case 'detach-keys': {
+        assert.ok(secure);
+        const keys = async () => (await rpc('query-block')).find(b => b.device === 'keys');
+        const b = await keys();
+        assert.ok(b?.tray_open && !b.locked && b.inserted, 'Wait for guest ejection');
+        await rpc('blockdev-remove-medium', {id:b.qdev});
+        assert.ok(!(await keys()).inserted);
+        const live = new URL('../scratch/secure/live', import.meta.url);
+        const run = readFileSync(live,'utf8').trim();
+        assert.match(run, /^run-[a-zA-Z0-9]{8}$/);
+        unlinkSync(new URL(run+'/private.iso', live));
+        console.log('PASS key medium removed from QEMU and unlinked');
+        break;
+      }
+      case 'media':
+        for (const b of await rpc('query-block')) console.log(b.device, b.inserted?'present':'empty');
+        break;
+      case 'select-bench':
+        assert.ok(bench);
+        for (const c of 'toolbench') await key(c);
+        break;
+      case 'run-offline': assert.ok(bench); await key('r'); break;
+      case 'quit-during-read': assert.ok(!bench && !secure); await quitWhileReading(); break;
+      case 'quit-app': await key('meta_l','q'); await pause(900); break;
+      case 'power-key': await key('power'); break;
+      case 'quit-vm': await rpc('quit'); break;
+      default: throw new Error('Unknown lab action '+action);
+    }
+  }
+} finally {
+  socket.destroy();
+}
