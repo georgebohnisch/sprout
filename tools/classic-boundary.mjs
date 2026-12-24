@@ -78,6 +78,10 @@ if(process.argv[2]==='closed'){
       const [denied,reused]=await probe(tls,{},list,agent);
       assert.equal(reused,true);assert.equal(denied,401);
     }finally{agent.destroy();}
+    for(const name of ['list_extensions','list_control_panels','list_scripting_additions','list_fonts'])
+      await status(401,{},JSON.stringify({jsonrpc:'2.0',id:7,method:'tools/call',params:{name,arguments:{detailed:true}}}));
+    await pause(3300); // The four inventory requests plus the reused socket reach the retry limit.
+    console.log('PASS',mode,'all four inventory calls refused without a bearer token');
     console.log('PASS Host, Origin, duplicate, missing and wrong token, sensitive call, throttling and same-socket reauthorization');
   }else{
     await status(400,{authorization});

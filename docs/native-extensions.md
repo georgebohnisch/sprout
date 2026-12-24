@@ -1,6 +1,6 @@
 # Additional native tools for Mac OS 9
 
-[Classic MCP](classic-mcp.md) offers all 42 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The tools in this guide use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Classic MCP](classic-mcp.md) offers all 46 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The tools in this guide use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -13,6 +13,27 @@
 Title and process name matching is exact, case-insensitive and accent-sensitive. Waits default to 3,000 ms with a 10,000 ms maximum. Zero performs one sample. The Mac yields between samples and rechecks local approval. One cooperative Toolbox call or a foreground task that holds the CPU can delay a response. A timed-out wait returns `matched: false`, `timedOut: true` and elapsed guest milliseconds. A successful match includes owner, title, dialog flag and global bounds. Only one request executes at a time. Do the action that triggers a dialog **before** waiting for it.
 
 [Inspection](../native/secure/inspect.c) copies a bounded snapshot before yielding to another task. It checks at most 128 windows, 128 dialog items and 32 controls. Standard button, checkbox and radio labels are supported. Unknown definitions in ordinary windows return null type and label. Dialog text, editable values, custom items, private control data and background application windows are excluded. Check `limitations`, `omitted` and `truncated`. There is no accessibility tree for arbitrary custom drawing.
+
+## System inventory
+
+Use `list_extensions`, `list_control_panels`, `list_scripting_additions` or `list_fonts` with the same arguments. All four are read-only. They do not launch, load, enable or disable the listed items.
+
+| Arguments | What you get |
+| --- | --- |
+| `{}` | A compact first page with up to 32 names and their status. |
+| `{"name":"TCP/IP","detailed":true}` | The TCP/IP control panel and its file metadata when passed to `list_control_panels`. |
+| `{"name":"Geneva"}` | A family lookup with `list_fonts`. |
+| `{"offset":8,"limit":8,"detailed":true}` | Eight detailed matches starting at the ninth entry. |
+
+* Omit `name` to list everything. An exact match ignores case and respects accents. Use a file name without the path (1–31 Mac Roman bytes), or a font family name (1–255 bytes). A missing name returns an empty list. A supplied empty string is invalid.
+* Each result includes text and `structuredContent` with `total`, `offset`, `nextOffset` and `items`. Keep the same filter and pass `nextOffset` as `offset` until it is null. `limit` accepts 1–32. Each page reads the current catalog in native order. A change between calls can shift later pages.
+* `detailed` defaults to `false`. With `true`, each row adds `path`, `version`, `file_type`, `creator`, `dataBytes`, `resourceBytes`, `sizeBytes` and `alias`. The version is the short string from the file’s uncompressed `vers` resource 1. Missing values are null. A per-item read problem can add a numeric Mac OS `detailError` while keeping the rest of the row.
+
+**System folders.** The [native scanner](../native/classic/inventory_mac.c) uses [FindFolder](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-472.html) without creating folders. It enumerates top-level files in Extensions, Control Panels and Scripting Additions, skips reserved key names and never follows aliases or descends into subfolders. This can include supporting files. Extensions and control panels also include their respective Disabled folders after the active folder. Two copies of one name can both match. `enabled` describes the file’s location. Detailed rows report `loaded: true` only when the Process Manager identifies the same running file. Otherwise `loaded` is null because a startup extension may leave no running process.
+
+**Fonts.** The [Font Manager](https://leopard-adc.pepas.com/documentation/Carbon/Reference/Font_Manager/fm_reference.pdf#page=39) enumerates registered families, including system families and multiple families in one suitcase. Each row has `registered: true`. Details add `familyId`, `instances`, `bitmap` and `outline`. File metadata and version refer to one available container, which can be shared by several families. An unavailable Font Manager produces a tool error and leaves the other listings usable.
+
+**Cost.** The [pager](../native/classic/inventory.c) reuses the existing 32 KiB transfer buffer. Compact listings skip resource reads. Detailed requests inspect only matched rows on the requested page and [read at most 262 bytes](https://leopard-adc.pepas.com/documentation/mac/MoreToolbox/MoreToolbox-91.html) of each version resource. Scans yield to the Mac and check an eight-second time budget between Toolbox operations. Font scans guard against more than 4,096 families or 512 instances per family.
 
 ## AppleScript
 

@@ -44,7 +44,7 @@ assert resources["BNDL", 128] == bytes.fromhex(
     "4d63506b 0000 0001 49434e23 0000 0000 0080 46524546 0000 0000 0080")
 assert resources["FREF", 128] == b"APPL\0\0\0"
 assert ("cfrg", 0) in resources and ("SIZE", 65535) in resources
-assert b"Classic MCP 0.4.6" in resources["vers", 1]
+assert b"Classic MCP 0.4.7" in resources["vers", 1]
 print("PASS MacBinary CRC, original data fork, resource map, bundle, creator, FREF and version")
 
 family = resources["icns", 128]

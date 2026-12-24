@@ -15,7 +15,7 @@ const call=async (name,args={},error=false)=>{
 };
 try{
   const {tools}=await client.listTools();
-  assert.equal(tools.length,42);
+  assert.equal(tools.length,46);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
   const status='Classic MCP', history='Request Log';
   const controls=async title=>{
@@ -78,6 +78,7 @@ try{
   assert.equal(png.readUInt32BE(20),355);
   console.log('PASS synthetic clipboard, window controls, dialog timeout and guest PNG');
   if(process.argv.includes('--scripting'))await scripting();
+  if(process.argv.includes('--inventory'))await inventory();
   if(process.argv.includes('--workflow')){
     await workflow();
     await verifyMenus();
@@ -87,6 +88,101 @@ try{
   }
 }finally{await close();}
 
+
+// The English OS 9.2.1 lab has a known set of extensions, panels, additions
+// and suitcases. Check actual catalog names independently of the new routes.
+async function inventory(){
+  const root='Untitled:System Folder:';
+  async function listing(path){
+    const lines=[];
+    let offset=0;
+    do{
+      const page=(await call('list_folder',{path,offset})).trimEnd().split(/\r?\n/);
+      const next=page.at(-1).match(/^Next offset: (\d+)/);
+      if(next)page.pop();
+      lines.push(...page.filter(Boolean));
+      if(!next)break;
+      assert.ok(Number(next[1])>offset && Number(next[1])<1024);
+      offset=Number(next[1]);
+    }while(true);
+    return lines;
+  }
+  async function walk(tool,detailed){
+    const items=[];
+    let total;
+    do{
+      const args=items.length?{offset:items.length}:{};
+      if(detailed)args.detailed=true;
+      const page=await call(tool,args);
+      total??=page.total;
+      assert.ok(total>0 && total<1024);
+      assert.equal(page.total,total);
+      assert.equal(page.offset,items.length);
+      assert.equal(page.items.length,Math.min(32,total-items.length));
+      items.push(...page.items);
+      assert.equal(page.nextOffset,items.length<total?items.length:null);
+    }while(items.length<total);
+    return items;
+  }
+  const heap=async()=>Number((await call('heartbeat')).match(/free heap (\d+) KiB/)[1]);
+  const folders=await listing(root);
+  const before=await heap();
+  for(const [tool,folder,name,type] of [
+    ['list_extensions','Extensions','AppleScript','thng'],
+    ['list_control_panels','Control Panels','TCP/IP','cdev'],
+    ['list_scripting_additions','Scripting Additions','Standard Additions','osax'],
+    ['list_fonts','Fonts','Geneva','FFIL']
+  ]){
+    const font=tool==='list_fonts';
+    const brief=await walk(tool,false), full=await walk(tool,true);
+    assert.deepEqual(brief,full.map(r=>font?{name:r.name,registered:true}:{name:r.name,enabled:r.enabled}));
+    const sample=full.find(r=>r.name===name);
+    assert.ok(sample && sample.version && !sample.alias);
+    assert.equal(sample.file_type,type);
+    assert.ok(sample.path.endsWith(':'+folder+':'+name));
+    assert.ok(sample.resourceBytes>0 && sample.sizeBytes===sample.dataBytes+sample.resourceBytes);
+    const query={name:name.toLowerCase(),limit:1};
+    assert.deepEqual(await call(tool,{...query,detailed:true}),{total:1,offset:0,nextOffset:null,items:[sample]});
+    assert.deepEqual((await call(tool,{...query,detailed:false})).items,[brief.find(r=>r.name===name)]);
+    assert.deepEqual(await call(tool,{...query,offset:1}),{total:1,offset:1,nextOffset:null,items:[]});
+    assert.deepEqual(await call(tool,{name:'Missing MCP item'}),{total:0,offset:0,nextOffset:null,items:[]});
+    for(const args of [{name:''},{detailed:'yes'}])
+      await assert.rejects(client.callTool({name:tool,arguments:args}),{code:-32602});
+    if(font){
+      assert.ok(sample.familyId===3 && sample.bitmap && sample.outline && sample.instances>1);
+      const ornaments=full.find(r=>r.name==='Hoefler Text Ornaments');
+      assert.ok(ornaments.path.endsWith(':Fonts:Hoefler Text'));
+      assert.equal(ornaments.path,full.find(r=>r.name==='Hoefler Text').path);
+    }else{
+      const files=(await listing(root+folder+':')).filter(l=>!l.endsWith('\tfolder')).map(l=>l.split('\t')[0]);
+      assert.deepEqual(full.filter(r=>r.enabled).map(r=>r.name).sort(),files.sort());
+      assert.equal(sample.loaded,null);
+      if(tool==='list_extensions')assert.ok(full.some(r=>r.loaded===true));
+    }
+    console.log('PASS inventory',tool,full.length,'items, paging, match, metadata, missing and invalid inputs');
+  }
+  const after=await heap();
+  assert.ok(after>=before-16,'Unexpected heap loss during inventory');
+  assert.deepEqual(await listing(root),folders,'Inventory must not create missing System folders');
+  // Only write inert text in disabled folders on this disposable guest.
+  for(const [tool,folder] of [['list_extensions','Extensions'],['list_control_panels','Control Panels']]){
+    const disabled=folder+' (Disabled)', path=root+disabled;
+    if(!folders.includes(disabled+':\tfolder'))await call('create_folder',{path});
+    const name='MCP Café "'+Date.now().toString(36)+'"', text='Inert test document';
+    await call('write_text',{path:path+':'+name,text});
+    const result=await call(tool,{name:name.toLowerCase(),detailed:true});
+    assert.equal(result.total,1);
+    const [row]=result.items;
+    assert.ok(row.name===name && row.path.endsWith(':'+disabled+':'+name));
+    assert.equal(row.enabled,false);
+    assert.equal(row.loaded,null);
+    assert.equal(row.version,null);
+    assert.equal(row.sizeBytes,text.length);
+    assert.equal(row.resourceBytes,0);
+    assert.equal((await call(tool,{name:name.replace('é','e')})).total,0);
+  }
+  console.log('PASS inventory disabled fixtures, Mac Roman, no resource fork, heap KiB',before,'->',after);
+}
 
 // English Mac OS 9.2.1 fixture. Scripts use synthetic values and a read-only
 // Finder version query. No Script Editor, source file or helper is involved.
@@ -145,6 +241,7 @@ async function scripting() {
 // files inside the overlay, which QEMU discards on exit.
 async function workflow(){
   await scripting();
+  await inventory();
   const editor='SimpleText';
   assert.match(await call('list_targets'),/local: pong/);
   const disks=await call('get_volumes');

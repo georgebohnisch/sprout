@@ -6,13 +6,14 @@
 #include <string.h>
 static bool verified, consent, revoke;
 static int invoked;
-static char sink[24576];
+static char sink[32768];
 static size_t used;
 static Exchange x;
 #ifdef CLASSIC_MCP
 #include "classic.h"
 #include "lan.h"
 #include "terminology.h"
+#include "inventory.h"
 /* One 'aete' suite with an odd-length field, quoted text, a command,
    a class, a property, an element, comparison and enumeration. */
 static const uint8_t dictionary[] =
@@ -62,6 +63,11 @@ static bool capture(void *context, const void *data, size_t n) {
 }
 void run_tool(Call *c, Output *out) {
 #ifdef CLASSIC_MCP
+    if (inventory_tool(c->id)) {
+        static Inventory page;
+        list_inventory(c, out, &page);
+        return;
+    }
     if (c->id == T_Dictionary) {
         assert(kit_live());
         terminology(dictionary, dictionary_size, c->n[Offset], c->n[Limit], out);
@@ -320,6 +326,79 @@ static void test_dictionary(void) {
     puts("PASS 8193-byte source rejected and action connection released");
 }
 
+/* Feed the real inventory pager and encoder with synthetic matches.
+   The QEMU tests use the actual Folder Manager and Font Manager. */
+static int details_read;
+static int scan_error;
+int32_t scan_inventory(Inventory *p) {
+    assert(kit_live() && inventory_tool(p->call->id));
+    if (scan_error)
+        return scan_error;
+    for (int i = 0; i < 65; ++i) {
+        unsigned char name[64];
+        name[0] = snprintf((char *)name + 1, 63, "Fixture %02d", i);
+        InventoryItem *row = inventory_match(p, name, i < 32);
+        if (!row || !p->call->n[Detailed])
+            continue;
+        ++details_read;
+        row->file = true;
+        row->data = 122;
+        row->resources = 898;
+        memcpy(row->type, "INIT", 4);
+        memcpy(row->creator, "Q\"T\\", 4);
+        strcpy(row->version, "2.0");
+        row->running = i == 0;
+        row->family = 99;
+        row->instances = 2;
+        row->bitmap = true;
+        if (i == 64)
+            row->error = -54;
+    }
+    return 0;
+}
+
+static void sample_inventory(enum ToolID id, const char *args, int details, const char *expected) {
+    char body[512];
+    snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\","
+             "\"params\":{\"name\":\"%s\",\"arguments\":%s}}", tools[id].name, args);
+    details_read = 0;
+    assert(post(body, LEGACY) == 200 && details_read == details && strstr(sink, expected));
+    assert(latest()->kind == LogToolBase + id && latest()->result == (scan_error ? LogError : LogOK));
+    assert((strstr(sink, "\"version\":") != NULL) == (details > 0));
+    yyjson_doc *doc = yyjson_read(sink, used, 0);
+    assert(doc);
+    yyjson_doc_free(doc);
+}
+
+static void test_inventory(void) {
+    _Static_assert(sizeof(Inventory) <= KitBlock, "Inventory must fit the transfer buffer");
+    uint8_t vers[262] = {1, 0, 0x80, 0, 0, 0, 3, '1', '.', '0'};
+    char text[256];
+    for (size_t n = 0; n < 10; ++n)
+        assert(!inventory_version(vers, n, text));
+    assert(inventory_version(vers, 10, text) && !strcmp(text, "1.0"));
+    vers[6] = 255;
+    assert(!inventory_version(vers, sizeof vers, text)); /* Embedded zero */
+    memset(vers + 7, 'x', 255);
+    assert(inventory_version(vers, sizeof vers, text) && strlen(text) == 255);
+    for (int i = T_Extensions; i <= T_Fonts; ++i) {
+        sample_inventory(i, "{}", 0, "\"total\":65,\"offset\":0,\"nextOffset\":32");
+        sample_inventory(i, "{\"offset\":32,\"limit\":2,\"detailed\":true}", 2,
+                         i == T_Fonts ? "\"familyId\":99" : "\"enabled\":false");
+        assert(strstr(sink, "\"sizeBytes\":1020") && strstr(sink, "\"nextOffset\":34"));
+        sample_inventory(i, "{\"name\":\"fixture 00\",\"detailed\":true}", 1,
+                         i == T_Fonts ? "\"bitmap\":true" : "\"loaded\":true");
+        assert(strstr(sink, "\"total\":1") && strstr(sink, "\"nextOffset\":null"));
+        sample_inventory(i, "{\"offset\":64,\"detailed\":true}", 1, "\"detailError\":-54");
+        sample_inventory(i, "{\"name\":\"Fixture\",\"detailed\":true}", 0, "\"items\":[]");
+        sample_inventory(i, "{\"offset\":2147483647}", 0, "\"items\":[]");
+        scan_error = -36;
+        sample_inventory(i, "{}", 0, "Mac OS error -36");
+        scan_error = 0;
+    }
+    puts("PASS 28 inventory cases, 13 version record checks, exact names, pages, lazy details and errors");
+}
+
 static void test_activity(void) {
     const uint32_t ip = 0xc0a85622;
     activity_clear();
@@ -375,7 +454,7 @@ static void test_activity(void) {
     assert(post(PING, LEGACY) == 200);
     assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
            latest()->bytes == strlen(PING));
-    puts("PASS 10,000 exchanges, 64-row index cache, all 42 names, source IP, clock, errors, "
+    puts("PASS 10,000 exchanges, 64-row index cache, all 46 names, source IP, clock, errors, "
          "private names and mid-call clear");
 }
 
@@ -674,6 +753,23 @@ int main(void) {
 #endif
     const char *invalid[][2] = {
 #ifdef CLASSIC_MCP
+        {"list_extensions", "{\"name\":\"\"}"},
+        {"list_extensions", "{\"name\":\"01234567890123456789012345678901\"}"},
+        {"list_extensions", "{\"name\":\"Bad:Path\"}"},
+        {"list_extensions", "{\"name\":\"A\\u0000B\"}"},
+        {"list_extensions", "{\"detailed\":1}"},
+        {"list_control_panels", "{\"detailed\":\"true\"}"},
+        {"list_control_panels", "{\"name\":false}"},
+        {"list_control_panels", "{\"offset\":-1}"},
+        {"list_control_panels", "{\"limit\":0}"},
+        {"list_scripting_additions", "{\"limit\":33}"},
+        {"list_scripting_additions", "{\"name\":\"\\n\"}"},
+        {"list_scripting_additions", "{\"detailed\":null}"},
+        {"list_scripting_additions", "{\"target\":\"other\"}"},
+        {"list_fonts", "{\"name\":\"\\u2603\"}"},
+        {"list_fonts", "{\"detailed\":{}}"},
+        {"list_fonts", "{\"path\":\"Disk:Fonts:\"}"},
+        {"list_fonts", "{\"limit\":1.25}"},
         {"execute_applescript", "{}"},
         {"execute_applescript", "{\"source\":\"\"}"},
         {"execute_applescript", "{\"source\":\"  \\n\\t\"}"},
@@ -745,7 +841,8 @@ int main(void) {
     yyjson_val *listing = yyjson_obj_get(result, "tools");
 #ifdef CLASSIC_MCP
     assert(T_System == 37 && T_WaitVolume == 38 && T_Network == 39 &&
-           T_ExecuteScript == 40 && T_Dictionary == 41 && ToolCount == 42);
+           T_ExecuteScript == 40 && T_Dictionary == 41 && T_Extensions == 42 &&
+           T_ControlPanels == 43 && T_ScriptingAdditions == 44 && T_Fonts == 45 && ToolCount == 46);
 #else
     assert(ToolCount == 38);
 #endif
@@ -763,6 +860,7 @@ int main(void) {
     test_network();
     test_volume();
     test_dictionary();
+    test_inventory();
     test_activity();
     test_bodies();
     test_diagnostics();

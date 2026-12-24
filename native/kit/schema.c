@@ -156,6 +156,13 @@ const Tool tools[ToolCount] = {
                       "Page through entries with nextOffset.",
                       READ,
                       {-Path, -App, -Offset, -Limit}},
+#define INVENTORY(subject) subject " Optional name is exact, ignoring case. Set detailed for metadata. " \
+                            "Continue with nextOffset.", READ, {-Name, -Detailed, -Offset, -Limit}
+    [T_Extensions] = {"list_extensions", INVENTORY("List enabled and disabled Extensions folder files.")},
+    [T_ControlPanels] = {"list_control_panels", INVENTORY("List enabled and disabled Control Panels files.")},
+    [T_ScriptingAdditions] = {"list_scripting_additions", INVENTORY("List installed Scripting Additions files.")},
+    [T_Fonts] = {"list_fonts", INVENTORY("List registered font families. Details include a representative font file.")},
+#undef INVENTORY
 #endif
 #endif
 };
@@ -166,7 +173,7 @@ static const char *names[FieldCount] = {
     "filename",   "macbinary", "file_type", "data",      "total",  "target", "owner",       "title",
     "timeout_ms", "pattern",   "extension", "max_depth", "limit",  "source", "destination", "new_name",
 #ifdef CLASSIC_MCP
-    "state", "previous_names", "source",
+    "state", "previous_names", "source", "detailed",
 #endif
 };
 #define STR "\"type\":\"string\""
@@ -176,7 +183,11 @@ static const char *schema(enum ToolID t, int f) {
     switch (f) {
 #ifdef CLASSIC_MCP
 #define VOLUME_NAME STR ",\"minLength\":1,\"maxLength\":32,\"pattern\":\"^[^:\\\\x00-\\\\x1f\\\\x7f]{1,31}:?$\""
+    case Detailed:
+        return BOOL ",\"default\":false";
     case Name:
+        if (inventory_tool(t) && t != T_Fonts)
+            return STR ",\"minLength\":1,\"maxLength\":31,\"pattern\":\"^[^:\\\\x00-\\\\x1f\\\\x7f]+$\"";
         return t == T_WaitVolume ? VOLUME_NAME : STR ",\"minLength\":1,\"maxLength\":255";
     case ScriptSource:
         return STR ",\"minLength\":1,\"maxLength\":8192";
@@ -197,6 +208,10 @@ static const char *schema(enum ToolID t, int f) {
 #endif
         return INT ",\"minimum\":0,\"maximum\":10000,\"default\":3000";
     case Limit:
+#ifdef CLASSIC_MCP
+        if (inventory_tool(t))
+            return INT ",\"minimum\":1,\"maximum\":32,\"default\":32";
+#endif
         return INT ",\"minimum\":1,\"maximum\":64,\"default\":32";
     case Depth:
         return INT ",\"minimum\":0,\"maximum\":4,\"default\":0";
@@ -300,6 +315,14 @@ static int compare_ascii(const char *p, const char *lower, size_t n) {
     }
     return 0;
 }
+bool private_leaf(const char *p, size_t n) {
+    return (n == 8 && !compare_ascii(p, "run keys", n)) ||
+           (n == 11 && !compare_ascii(p, "classic key", n)) ||
+           (n == 12 && !compare_ascii(p, "mcp identity", n)) ||
+           (n >= 8 && !compare_ascii(p, "mcp tls ", 8)) ||
+           (n == 8 && !compare_ascii(p, "host.key", n)) ||
+           (n == 16 && !compare_ascii(p, "pairing code.txt", n));
+}
 static bool path_ok(char *s, enum ToolID id) {
     if (!strchr(s, ':') || *s == ':' || strstr(s, "::"))
         return false;
@@ -323,12 +346,7 @@ static bool path_ok(char *s, enum ToolID id) {
         for (size_t i = 0; i < n; i++)
             if ((uint8_t)p[i] < 32)
                 return false;
-        if ((n == 8 && !compare_ascii(p, "run keys", n)) ||
-            (n == 11 && !compare_ascii(p, "classic key", n)) ||
-            (n == 12 && !compare_ascii(p, "mcp identity", n)) ||
-            (n >= 8 && !compare_ascii(p, "mcp tls ", 8)) ||
-            (n == 8 && !compare_ascii(p, "host.key", n)) ||
-            (n == 16 && !compare_ascii(p, "pairing code.txt", n)))
+        if (private_leaf(p, n))
             return false;
         p += n;
         if (*p)
@@ -355,6 +373,12 @@ static bool volume_name(yyjson_val *v) {
 #endif
 static bool value(Call *c, int f, yyjson_val *v) {
 #ifdef CLASSIC_MCP
+    if (f == Detailed) {
+        if (!yyjson_is_bool(v))
+            return false;
+        c->n[f] = yyjson_get_bool(v);
+        return true;
+    }
     if (f == PreviousNames) {
         if (!yyjson_arr_size(v) || yyjson_arr_size(v) > MaxVolumes)
             return false;
@@ -422,6 +446,14 @@ static bool value(Call *c, int f, yyjson_val *v) {
         return false;
     n = strlen(s);
 #ifdef CLASSIC_MCP
+    if (f == Name && inventory_tool(c->id)) {
+        if (!n || n > (c->id == T_Fonts ? 255u : 31u))
+            return false;
+        for (size_t i = 0; i < n; ++i)
+            if ((uint8_t)s[i] < 32 || s[i] == 127 || (s[i] == ':' && c->id != T_Fonts))
+                return false;
+        return true;
+    }
     if (f == ScriptSource)
         return n && n <= 8192 && s[strspn(s, " \t\r")];
 #endif
@@ -502,6 +534,8 @@ static bool arguments(Call *c, yyjson_val *args) {
             return false;
 #ifdef KIT_HTTPS
 #ifdef CLASSIC_MCP
+    if (inventory_tool(c->id))
+        return c->n[Limit] <= MaxInventory;
     if (c->id == T_Dictionary)
         return c->present[Path] != c->present[App];
     if (c->id == T_ExecuteScript)

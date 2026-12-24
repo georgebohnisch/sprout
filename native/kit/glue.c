@@ -8,6 +8,8 @@
 #include <ctype.h>
 
 #ifdef CLASSIC_MCP
+#include "../classic/inventory.h"
+_Static_assert(sizeof(Inventory) <= KitBlock, "Inventory must fit the existing transfer buffer");
 /* Use the PowerPC InterfaceLib routine instead of a low-memory load. */
 #undef GetMBarHeight
 extern pascal int16_t GetMBarHeight(void);
@@ -16,7 +18,12 @@ extern pascal int16_t GetMBarHeight(void);
 _Static_assert((int)kChunk == (int)KitBlock, "fork block size mismatch");
 static struct {
     Output *out;
-    uint8_t data[KitBlock + 1];
+    union {
+        uint8_t data[KitBlock + 1];
+#ifdef CLASSIC_MCP
+        Inventory inventory; /* Single synchronous call, mutually exclusive with transfers. */
+#endif
+    };
     size_t size;
     bool image, error, complete, started;
 } response;
@@ -302,6 +309,12 @@ void run_tool(Call *c, Output *o) {
     switch (c->id) {
 #ifdef KIT_HTTPS
 #ifdef CLASSIC_MCP
+    case T_Extensions:
+    case T_ControlPanels:
+    case T_ScriptingAdditions:
+    case T_Fonts:
+        list_inventory(c, o, &response.inventory);
+        return;
     case T_ExecuteScript:
         execute_applescript(c, o);
         return;

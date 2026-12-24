@@ -1,6 +1,6 @@
 # <img src="assets/fruit/bondi-blue-32.png" alt="" width="32" height="32"> Classic MCP
 
-Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **42 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
+Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **46 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
 
 [Install](#install) · [Connect](#connect-a-local-client) · [Tools](#tools) · [Build](#build-from-source) · [Test](#tests) · [Detailed guide](docs/classic-mcp.md)
 
@@ -10,10 +10,10 @@ Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](htt
 
 ## Install
 
-1. Use the key-free **`ClassicMCP-0.4.6.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
+1. Use the key-free **`ClassicMCP-0.4.7.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Classic MCP**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
-4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Existing default-port settings, trust and request history carry forward. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading-to-046).
+4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Existing default-port settings, trust and request history carry forward. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading-to-047).
 
 **Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. Earlier native builds ran on a physical Mac OS 9.2.1 iMac. The current build still needs a hardware pass. Mac OS 8 compatibility is unverified. There is no 68K build.
 
@@ -97,6 +97,17 @@ The short names below match `tools/list`. The [native descriptors](native/kit/sc
 | `get_clipboard` | Read up to 32 KiB of plain TEXT scrap. |
 | `set_clipboard` | Replace the clipboard with Mac Roman text. |
 
+### System inventory
+
+| Tool | Purpose |
+| --- | --- |
+| `list_extensions` | List files in the enabled and disabled Extensions folders. |
+| `list_control_panels` | List files in both Control Panels folders. |
+| `list_scripting_additions` | List files in Scripting Additions. |
+| `list_fonts` | List registered font families and inspect their font files. |
+
+All four accept `{}` for a compact list, an optional exact `name` (ignoring case) and `detailed` (default `false`). For example, call `list_control_panels` with `{"name":"TCP/IP","detailed":true}`. Pass `nextOffset` as `offset` until it is null. [Details and limits](docs/native-extensions.md#system-inventory).
+
 ### Applications
 
 | Tool | Purpose |
@@ -143,7 +154,7 @@ Local MCP client → HTTP/1.1 POST /mcp → Classic MCP on PowerPC
                                            └── Mac Toolbox and Finder
 ```
 
-The application is C with Rez resources. [AppleScript](native/classic/script.c) uses the installed Open Scripting Architecture component. [Dictionary lookup](native/classic/dictionary.c) reads static `aete` resources without launching the application. [Open Transport](native/transport.c) binds one private interface. [HTTP parsing](native/http.c) checks the authority, origin and credentials before [MCP dispatch](native/rpc.c). [Native tools](native/kit) use the same [Toolbox primitives](guest) as the original paired implementation. The event loop yields to Mac OS. It handles one request at a time, streams PNG rows and processes transfers in blocks. Request Detail reads a page at a time from disk.
+The application is C with Rez resources. [System inventory](native/classic/inventory_mac.c) uses the Folder, Resource, Process and Font Managers. [AppleScript](native/classic/script.c) uses the installed Open Scripting Architecture component. [Dictionary lookup](native/classic/dictionary.c) reads static `aete` resources without launching the application. [Open Transport](native/transport.c) binds one private interface. [HTTP parsing](native/http.c) checks the authority, origin and credentials before [MCP dispatch](native/rpc.c). [Native tools](native/kit) use the same [Toolbox primitives](guest) as the original paired implementation. The event loop yields to Mac OS. It handles one request at a time, streams PNG rows and processes transfers in blocks. Request Detail reads a page at a time from disk.
 
 The [PowerPC build](native/secure/CMakeLists.txt) links yyjson for JSON, zlib for PNG, Mbed TLS and TF-PSA-Crypto for HTTPS, and Monocypher for credential checks and memory wiping. The host uses Python and Pillow to compile the [Bondi Blue icon](assets/fruit) at its two original sizes. Python and Node are also used for tests. Neither runs in the server.
 
@@ -184,7 +195,7 @@ tools/kit-test.sh
 "$TEST_PYTHON" -IB tests/classic_icons.py
 ```
 
-Host tests cover AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python unit suite covers the historical paired implementation. QEMU exercises the guest UI, all 42 native tools in four transport and authentication combinations, startup and persistent state. The lab requires an independent certificate fingerprint check. A [separate volume test](docs/classic-mcp.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
+Host tests cover inventory paging, filtering, version parsing, AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python unit suite covers the historical paired implementation. QEMU exercises the guest UI, all 46 native tools in four transport and authentication combinations, startup and persistent state. The lab requires an independent certificate fingerprint check. A [separate volume test](docs/classic-mcp.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
 
 ## Troubleshooting
 

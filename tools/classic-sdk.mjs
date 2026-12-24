@@ -23,11 +23,22 @@ try{
   const info=client.getServerVersion();
   assert.equal(info?.name,'ClassicMCP');
   assert.equal(info.title,'Classic MCP');
-  assert.equal(info.version,'0.4.6');
+  assert.equal(info.version,'0.4.7');
   const {tools}=await client.listTools();
-  assert.equal(tools.length,42);
-  assert.equal(new Set(tools.map(t=>t.name)).size,42);
+  assert.equal(tools.length,46);
+  assert.equal(new Set(tools.map(t=>t.name)).size,46);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
+  for(const name of ['list_extensions','list_control_panels','list_scripting_additions','list_fonts']){
+    const tool=tools.find(t=>t.name===name);
+    assert.ok(tool.annotations.readOnlyHint && !tool.annotations.destructiveHint);
+    const schema=tool.inputSchema;
+    assert.deepEqual(schema.required,[]);
+    assert.deepEqual(Object.keys(schema.properties),['name','detailed','offset','limit','target']);
+    assert.equal(schema.additionalProperties,false);
+    assert.deepEqual(schema.properties.detailed,{type:'boolean',default:false});
+    assert.equal(schema.properties.name.maxLength,name==='list_fonts'?255:31);
+    assert.equal(schema.properties.limit.maximum,32);
+  }
   const script=tools.find(t=>t.name==='execute_applescript');
   assert.equal(script.annotations.destructiveHint,true);
   assert.equal(script.annotations.readOnlyHint,false);
@@ -56,5 +67,5 @@ try{
   assert.deepEqual(catalog.sort(),tools.map(t=>t.name).sort(),'README vs tools/list');
   const response=await client.callTool({name:'ping',arguments:{}});
   assert.equal(response.content[0].text,'pong');
-  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 42 tools and pong');
+  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 46 tools and pong');
 }finally{await client.close();}

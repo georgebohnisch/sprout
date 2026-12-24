@@ -26,7 +26,7 @@ if(raw.readUInt16BE(124)!==crc)throw new Error('MacBinary header CRC mismatch');
 const data=raw.subarray(128,128+dataSize);
 const resource=raw.subarray(forkStart,forkStart+forkSize);
 if(!data.equals(readFileSync(join(scratch,'ClassicMCP.APPL'))))throw new Error('MacBinary mismatch');
-if(!resource.includes('About Classic MCP') || !resource.includes('Classic MCP 0.4.6') ||
+if(!resource.includes('About Classic MCP') || !resource.includes('Classic MCP 0.4.7') ||
     !resource.includes('vers') || !data.includes('"title":"Classic MCP"') ||
     !data.includes('"name":"ClassicMCP"') || /pink[- ]?mcp/i.test(raw.toString('latin1')))
   throw new Error('Incorrect application or resource labels');
@@ -37,7 +37,7 @@ const ascii=path=>{
 };
 const zlibLicense='binutils/zlib/LICENSE';
 const files=[
-  ['ClassicMCP-0.4.6.bin',raw],
+  ['ClassicMCP-0.4.7.bin',raw],
   ['Update Notes',ascii('classic-update.txt'),'TEXTttxt'],
   ['Read Me',ascii('classic-readme.txt'),'TEXTttxt'],
   ['Notices',Buffer.concat([ascii('../docs/credits.md'),ascii('../docs/yyjson-LICENSE.txt'),

@@ -69,6 +69,10 @@ enum ToolID {
     T_Network,
     T_ExecuteScript, /* Append only. Tool numbers are stored in the on-disk journal. */
     T_Dictionary,
+    T_Extensions,
+    T_ControlPanels,
+    T_ScriptingAdditions,
+    T_Fonts,
 #endif
 #endif
     ToolCount
@@ -118,6 +122,7 @@ enum Field {
     VolumeState,
     PreviousNames,
     ScriptSource,
+    Detailed,
 #endif
     FieldCount
 };
@@ -141,7 +146,10 @@ typedef struct {
 } Call;
 
 #ifdef CLASSIC_MCP
-enum { MaxVolumes = 128 };
+enum { MaxVolumes = 128, MaxInventory = 32 };
+static inline bool inventory_tool(enum ToolID t) {
+    return t >= T_Extensions && t <= T_Fonts;
+}
 void wait_for_volume(Call *, Output *);
 void network_info(Output *);
 void execute_applescript(Call *, Output *);
@@ -155,6 +163,7 @@ bool quote_mac(Output *, const void *, size_t);
 void text_result(Output *, const void *, size_t, bool);
 void error_result(Output *, const char *);
 bool to_mac(char *, size_t);
+bool private_leaf(const char *, size_t);
 bool key_codes(const char *, const char *, int *, int *);
 void run_tool(Call *, Output *);
 bool kit_live(void);
