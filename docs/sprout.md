@@ -17,13 +17,13 @@ Sprout is the new name for Classic MCP. The Mac application, Finder icon label a
 
 **From 0.4.8 or earlier.** Refresh the client catalog. Replace `heartbeat` and `get_about` with `get_status`. Remove `list_targets` and all `target` arguments. Each server controls its own Mac. Use `get_front_state` to inspect foreground UI and `screenshot` with `{"max_width":320,"color":"indexed"}` for a smaller image. Upload overwrites apply the incoming file type, creator and supported Finder flags. [Text edits](native-extensions.md#inspect-and-edit-classic-files) preserve existing metadata.
 
-**From 0.3 or earlier.** Use short tool names such as `ping` and `screenshot`. Remove the old `classic_mac_` prefix. Clients may still add a namespace such as `mcp__classic__ping`. Keep mutual TLS enrollment files with the [retired build](legacy-mtls-history.md). This app does not read them.
+**From 0.3 or earlier.** Use short tool names such as `ping` and `screenshot`. Remove the old `classic_mac_` prefix. Clients may still add a namespace such as `mcp__classic__ping`. Keep the old application’s `MCP Identity` and unlock code separate. Sprout does not use them.
 
 **Rolling back.** Before opening 0.5.0 or earlier, stop the server, uncheck **Start server on launch**, save and quit the newer copy. The option uses a new settings tag only when enabled. Older versions reject that tag. Turning the option off restores the earlier format. Before returning to a version older than 0.4.3, set the port to **19862** and click **OK** in the newer app. Older builds reject the custom port format. Back up the local journal before downgrading.
 
 ## First launch
 
-1. Copy Sprout to a local disk retaining both forks. Expand `Sprout-0.5.3.bin` with StuffIt Expander if necessary. Keep the [previous mTLS app](legacy-mtls-history.md), its `MCP Identity` and unlock code separate. This build uses its own preferences. An existing HTTPS + bearer profile from `9f4cfd7` keeps both protections.
+1. Copy Sprout to a local disk retaining both forks. Expand `Sprout-0.5.3.bin` with StuffIt Expander if necessary.
 2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings. No setup value or certificate is needed for the factory mode.
 3. Check that you are on a trusted private network, then click **Start Server** in the foreground status window. It starts immediately with the saved settings. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
@@ -41,9 +41,7 @@ Choose **Stop Server** before editing. Changes are staged. **OK** or Return save
 | On | Off | Verify the server and use its HTTPS URL. Every permitted peer can still control it. |
 | On | On | Verify the server and include a bearer header on each HTTPS request. |
 
-**Port.** Stop the server. Click **Port** or press Command-P while Preferences is in front. Enter 1–65535 with decimal digits only, without a leading zero. Invalid input disables OK. The draft URL previews the change. Choose **OK**, start the server and update the client’s URL. The app requires the selected address and port and reports a bind error if they are unavailable. It never silently tries another port. Existing profiles load with **19862**. The port setting is separate from the certificate, startup alias and token. Changing it does not require new keys.
-
-The first native HTTPS experiment in `52da78f` used 19862, immediately following 19861 for the two-tool HTTP lab. A source comment calls out separation from the original paired program (19849). No rationale for those exact digits is recorded. The current app uses the selected port for either transport.
+**Port.** Stop the server. Click **Port** or press Command-P while Preferences is in front. Enter 1–65535 with decimal digits only, without a leading zero. Invalid input disables OK. The draft URL previews the change. Choose **OK**, start the server and update the client’s URL. The app requires the selected address and port and reports a bind error if they are unavailable. It never silently tries another port. HTTP and HTTPS use the same port setting, which defaults to **19862**. Changing it does not require new keys.
 
 **Bearer tokens.** Check **Require bearer token**. **Change** or Tab accepts exactly 32 hexadecimal digits. For example, privately generate a unique value using `openssl rand -hex 16` on a trusted machine. Paste with Command-V or type it. A valid paste clears the classic Clipboard. **New Token** generates a replacement using the app’s provisioned random source and prompts for initial setup if needed. Use **Show** while stopped to read it privately. It is masked on deactivation. Unchecking the option retains the last saved token. Rotate any token used over HTTP. Send `Authorization: Bearer <token>` on **every** request in token mode, including discovery. Never put credentials in a URL. The HTTP option lacks the transport protection required by [RFC 6750 section 5.3](https://www.rfc-editor.org/rfc/rfc6750#section-5.3).
 
@@ -70,14 +68,6 @@ Choose **Apple → About Sprout…** or press **Command-I** with Sprout in front
 
 ![About Sprout on Mac OS 9.2.1](sprout-about.png)
 
-### Interface references
-
-The status panel and separate log follow the compact server windows in the user's OS 9 reference. Preferences uses real Window, Control and Menu Manager objects, native checkbox and button definitions, a system font for headings, Geneva for notes and Monaco for exact values. The masked field, rules, labels and default ring use QuickDraw. [Apple’s Appearance Manager guidance](https://dev.os9.ca/techpubs/new/ProgWithAppearanceMgr/Appearance.8.html), [Platinum layout measurements](https://macrewind.com/techpubs/mac-os-8-human-interface-guidelines/control-layout-guidelines/) and [button behavior](https://dev.os9.ca/techpubs/mac/HIGuidelines/HIGuidelines-146.html) informed the implementation. The default and cancel buttons are 58 by 20 pixels with a 12-pixel gap.
-
-Period comparisons included [Finder Preferences](https://vintageapple.org/macbooks/pdf/Mac_OS_9_The_Complete_Reference_2000.pdf#page=99), [Internet Explorer 5 on Mac](https://help.juno.com/support/browser/msie52-start.html) and [Sherlock 2](https://vintageapple.org/macbooks/pdf/Mac_OS_9__Book_2000.pdf#page=193). Sprout has few enough settings for four short, labeled groups in one 426 × 388 content area. All fit at 640 × 480. Platform checks used **Mac OS 9.2.1** in QEMU. The earlier Mac OS 8 interface references do not establish Mac OS 8 binary compatibility or theme support.
-
-For About Sprout, we compared **About This Computer** in Finder and **About SimpleText** in SimpleText 1.4 on Mac OS 9.2.1. The dialog uses the same 32-pixel icon as Finder, a small Geneva caption and the standard [About box](https://dev.os9.ca/techpubs/mac/HIGuidelines/HIGuidelines-98.html) OK button. The [extended dialog resource](https://dev.os9.ca/techpubs/new/DialogMgr8Ref/DialogMgrRef.9.html) sets `kDialogFlagsUseThemeBackground` so the Dialog Manager draws the current system background and keeps the icon in color.
-
 ### Switching applications and using menus
 
 After `activate_app`, the server checks the front process before returning success. If a connection drops, check `get_front_window` on a new connection before issuing another action. A missing application gives a Mac OS error. When a document may still be opening, use `wait_for_window` with an owner, title and timeout.
@@ -102,7 +92,7 @@ This requires the foreground app to allow system tasks. It cannot recover a hung
 
 The 320 × 86 panel shows **Server Running** with a green lamp or **Server Stopped** with a red lamp. The lamp indicates listener state only. The status window displays the MCP URL as plain text. The two buttons control the log window and listener. Open **Edit → Preferences…** or press Command-comma for connection settings. Edit → Copy or Command-C copies the address while that window is in front. Command-L toggles the listener. There is no session expiry. Individual requests, idle sockets, incomplete uploads and waits remain bounded. Request and error counts restart when you quit.
 
-Sprout installs a native menu bar with an Apple menu, File, Edit and Window. Mac OS supplies Help and the Application menu. [AppendResMenu](https://macrewind.com/techpubs/mac-toolbox/appendresmenu/) populates the Apple menu with this Mac's Apple Menu Items. The earlier build inserted only three application menus and omitted the Apple menu. The OS 9 desktop still draws the actual list of running apps. An MCP menu query may return blank labels for dynamically drawn Apple Menu Items. To verify them, open the Apple menu locally, launch Calculator and quit it. With SimpleText also open, switch between Finder, Sprout and SimpleText using the menu at the right edge.
+An MCP menu query may return blank labels for dynamically drawn Apple Menu Items. Check the Apple menu locally if a label is missing.
 
 ![Client IP, method or tool, result and log controls](classic-log.png)
 
@@ -328,40 +318,3 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 On disposable Mac OS 9.2.1 guests, the rename passed all 57 tools over HTTP and HTTPS, each with and without a bearer token. The three-boot test read a 0.4.9 journal, verified certificate export and trust, started Sprout through an alias on port 60443, disabled startup and reconnected on a second subnet.
 
 After the About layout changed, the final package passed the 57-tool HTTP workflow again. Both the Apple menu and Command-I opened the window. The MCP client received a ping reply, inspected the controls and captured the dialog while it remained open. OK, Return and Escape dismissed it. These checks used QEMU with restricted loopback forwarding. This build has not been tested on a physical Mac.
-
-### Classic MCP 0.5.2
-
-The tested `ClassicMCP-0.5.2.bin` is 735,232 bytes with SHA-256 `76faa3b6d4b7754d8967d30a43cf91a4aef943ff17b173b1fb20ae17df75d97e`. Verification used disposable Mac OS 9.2.1 in QEMU and loopback-only forwarding. Physical hardware remains untested for this version.
-
-- **GameBox Classic 1.1.0.** The [identifier prompt regression](#test-a-blocking-gamebox-alert) passed over HTTP and HTTPS, each with and without a bearer token. A new MCP connection discovered all tools while the prompt remained open. Full and cropped screenshots, mouse movement, clicking No and pressing Return on the cancellation alert worked. A screenshot without the required token received HTTP 401. The idle-connection variant also passed over HTTP and authenticated HTTPS.
-- **Keyboard on the original prompt.** In a separate test, Return chose Yes. GameBox changed the disposable application's creator from `????` to `JELY` and launched it. Escape did not dismiss the prompt during development.
-- **Normal service.** The SDK workflow passed all 57 tools over default HTTP and HTTPS with a bearer token. The 1.5-second threshold lets SimpleText's Save dialog continue to use normal window inspection.
-- **Host and package.** 27 native and compatibility checks, 18 Python tests and three package checks passed. Finder on the guest hard disk displayed Sprout at 32 pixels and the application menu displayed the 16-pixel drawing. Tests checked both forks, the icon masks and the full-color pixels.
-
-### Classic MCP 0.5.1
-
-The key-free `ClassicMCP-0.5.1.bin` tested in QEMU is 734,720 bytes. SHA-256 `cdc4f8927711166be3d396d9288bd1adf24c3bf6df10e5e50ed58db85c4aca2a`. The data and resource forks contain 721,860 and 12,589 bytes respectively. The tests used a disposable Mac OS 9.2.1 guest with 96 MiB of RAM and loopback-only forwarding. A physical 0.5.1 retest is still pending.
-
-- **Host and package.** 27 native and compatibility test groups, 18 Python tests and three package checks passed. The profile tests cover both launch choices with HTTP and HTTPS, with and without a bearer token, at the default port, a custom port and both port limits.
-- **Tool workflows.** The [SDK workflow](../tools/classic-ui-test.mjs) verified and called all 57 tools in each of the four connection modes. It also checked the foreground process immediately after SimpleText exited.
-- **Queued activation.** On 0.5.0 a short title-bar hold let the request through. A hold longer than the one-second idle window reproduced a lost reply. In 0.5.1 the server reads pending data before declaring the connection idle. The same activation reached Finder on the reused connection, and a genuinely idle socket still expired. No action was replayed. The precise timing of the original iMac disconnect remains unknown.
-- **File waits.** Nested missing parents matched `absent`, timed out for `exists` and `stable`, and matched `exists` after creation. A missing volume, a file used as a parent, and a directory used as the final file still returned errors.
-- **Startup.** The [three-boot suite](../tools/classic-suite.sh) checked Cancel, explicit Stop, manual relaunch without an alias and the 0.4.9 journal upgrade. On the second boot Finder launched Classic MCP and the SDK connected to HTTPS with a bearer token on port 60443 before any Start command. The default port stayed closed. With both options disabled, the third boot reached Finder alone on a different subnet. Manual launch stayed stopped until Start. The saved certificate, token and port still worked after the address change.
-
-### Classic MCP 0.5.0
-
-The key-free `ClassicMCP-0.5.0.bin` tested here is 730,624 bytes. SHA-256 `6c6755d2b44937c7ef9daf1d75b1819afb50057e9c4c5e073eb32234b7522dd1`. The application’s 717,758-byte data fork and 12,589-byte resource fork matched a separate clean build byte for byte. The file dates and corresponding MacBinary CRC can differ between builds.
-
-| PowerPC build measurement | 0.4.9 | 0.5.0 |
-| --- | ---: | ---: |
-| Static zero-initialized storage (BSS) | 377,780 B | 279,468 B |
-| MacBinary package | 734,720 B | 730,624 B |
-
-The linker's BSS reduction is 98,312 bytes. [One workspace](../native/kit/workspace.h) serves one tool at a time. Operations that overlap in lifetime, including JSON parsing, journal staging and PNG compression, still have separate storage. The Finder memory partition remains 1,024 KiB minimum and 1,536 KiB preferred. These are build measurements. Performance on a physical iMac remains unmeasured for this release.
-
-- **Host checks.** The native and compatibility scripts reported 26 passing groups, including 57 tool schemas, 110 invalid argument cases, 10,000 log exchanges and interrupted writes. Three package checks verified the Finder resources, fork layout and MacBinary CRC. All 18 Python tests passed.
-- **Upgrade and startup.** The three-boot QEMU run used Mac OS 9.2.1, a read-only base and a disposable overlay. It verified 0.4.9 journal continuity, failed-request details, a 49,152-byte body across 24 pages, startup alias removal, port 60443, certificate trust and changing subnets. This run preceded the final consolidation of input argument parsing and cooperative waits.
-- **Final package in QEMU.** The [live media suite](#test-a-live-eject-and-remount) ran the packaged app over HTTP and HTTPS, each with and without bearer authentication. The SDK matched all 57 names to the README and invoked every tool successfully in each mode. The test ejected and remounted a disposable CD during active waits, then checked that Stop Server interrupted a pending wait. The client rejected an untrusted CA and the wrong server name. QEMU allowed only loopback forwarding, with no host shares.
-- **Memory and transfer regressions.** In each mode, the guest reported the same free heap in KiB before and after 144 pings. The [file workflow](../tools/classic-ui-test.mjs) verified a 65,539-byte transfer, an exact 32,768-byte edit with a 32,769-byte resource fork, rejection of an oversized replacement, and byte-for-byte readback. A later 0.5.0 test on the physical iMac exercised all 57 tools over HTTP. It exposed a dropped activation reply after SimpleText exited and a missing-parent error in `wait_for_file`.
-
-See the [test history](verification-history.md) for package checksums and observations from 0.4.9 and earlier.

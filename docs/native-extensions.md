@@ -206,5 +206,3 @@ For example, this upload creates a four-byte data file in an existing folder.
 ## System information
 
 `get_system_info` takes no arguments. [System reporting](../native/secure/system.c) uses [Gestalt](https://www.ioi-xd.net/os9docs/Gestalt_8h.html) and QuickDraw. It reports Mac OS version, recognized PowerPC model, reported processor code and clock in hertz, physical and logical memory, available temporary memory, mounted disk capacity and free bytes, and active display geometry and depth. Volume indices replace disk names. The limits are 32 volumes and 16 display records. Missing measurements are null. In particular, `TempFreeMem` measures temporary allocation space, so `freePhysicalBytes` is null.
-
-The [earlier SecureMac results](verification-history.md#earlier-securemac-tests-in-the-disposable-vega-lab) document the original 38-tool experiment.
