@@ -38,7 +38,7 @@ static void about(void) {
            (unsigned long)(uint32_t)memory / 1024, (unsigned long)(uint32_t)logical / 1024,
            (long)TempFreeMem() / 1024);
 #ifdef CLASSIC_MCP
-    append("Front: %.*s, uptime %lu s, Classic MCP free heap %ld KiB\r", name[0], name + 1,
+    append("Front: %.*s, uptime %lu s, Sprout free heap %ld KiB\r", name[0], name + 1,
 #else
     append("Front: %.*s, uptime %lu s, ClassicMCP free heap %ld KiB\r", name[0], name + 1,
 #endif

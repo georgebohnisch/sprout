@@ -26,11 +26,11 @@ def u32(data, offset):
     return struct.unpack_from(">I", data, offset)[0]
 
 
-raw = Path("scratch/classic/ClassicMCP.bin").read_bytes()
-assert raw[1:13] == b"\x0bClassic MCP" and raw[65:73] == b"APPLMcPk"
+raw = Path("scratch/classic/Sprout.bin").read_bytes()
+assert raw[1:8] == b"\x06Sprout" and raw[65:73] == b"APPLMcPk"
 assert raw[73] & 0x20 and u16(raw, 124) == binascii.crc_hqx(raw[:124], 0)
 data, length = struct.unpack_from(">II", raw, 83)
-assert raw[128:128+data] == Path("scratch/classic/ClassicMCP.APPL").read_bytes()
+assert raw[128:128+data] == Path("scratch/classic/Sprout.APPL").read_bytes()
 start = 128 + ((data+127) // 128) * 128
 assert len(raw) == start + ((length+127) // 128) * 128
 fork = raw[start:start+length]
@@ -47,7 +47,13 @@ for i in range(u16(fork, types)+1):
         end = at+4+u32(fork, at)
         assert key not in resources and end <= table
         resources[key] = fork[at+4:end]
-assert resources["McPk", 0] == b"\x0bClassic MCP"
+assert b"Classic MCP" not in raw and b"ClassicMCP" not in raw
+assert b'"name":"Sprout","title":"Sprout"' in raw[128:128+data]
+assert b"About Sprout" in resources["MENU", 128]
+assert b"About Sprout" in resources["DLOG", 143]
+assert ("dctb", 143) in resources, "About needs a color port for the Finder icon"
+assert b"Sprout" in resources["cfrg", 0]
+assert resources["McPk", 0] == b"\x06Sprout"
 assert resources["BNDL", 128] == bytes.fromhex(
     "4d63506b 0000 0001 49434e23 0000 0000 0080 46524546 0000 0000 0080")
 assert resources["FREF", 128] == b"APPL\0\0\0"
@@ -58,8 +64,9 @@ major, minor, patch = version.split(".")
 assert len(minor) == len(patch) == 1
 vers = resources["vers", 1]
 assert vers[:2] == bytes([int(major, 16), int(minor + patch, 16)])
-assert ("Classic MCP " + version).encode("ascii") in vers
-print("PASS MacBinary CRC, original data fork, resource map, bundle, creator, FREF and version")
+assert ("Sprout " + version).encode("ascii") in vers
+assert ("Version " + version).encode("ascii") in resources["DITL", 143]
+print("PASS MacBinary CRC, data fork, bundle, creator, FREF, About color table and version")
 
 family = resources["icns", 128]
 assert family[:4] == b"icns" and len(family) == u32(family, 4)

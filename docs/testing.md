@@ -1,6 +1,6 @@
 # Historical paired prototype tests
 
-These results cover the paired prototype at `ee8f4a2`. See the [current QEMU instructions](classic-mcp.md#reproduce-the-qemu-test) and [release verification](classic-mcp.md#verification) for the standalone app.
+These results cover the paired prototype at `ee8f4a2`. See the [current QEMU instructions](sprout.md#reproduce-the-qemu-test) and [release verification](sprout.md#verification) for the standalone app.
 
 ## Physical Mac
 
@@ -15,7 +15,7 @@ These are selected hardware tests. The full tool suite, resource-fork round trip
 
 ## Run the host tests
 
-These historical tests target the paired version. Run `git show codex/archive-paired-python:README.md` for its original build and pairing instructions. For current guest tests see the [standalone server guide](classic-mcp.md#reproduce-the-qemu-test).
+These historical tests target the paired version. Run `git show codex/archive-paired-python:README.md` for its original build and pairing instructions. For current guest tests see the [standalone server guide](sprout.md#reproduce-the-qemu-test).
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -v

@@ -60,7 +60,7 @@ try{
   check(await call('wait_for_volume',{name:disc,timeout_ms:0}),'mounted');
   console.log('PASS get_volumes agrees before, while ejected and after reinsertion');
 
-  await call('activate_app',{name:'Classic MCP'});
+  await call('activate_app',{name:'Sprout'});
   await q('status-window');
   const start=Date.now();
   let stopping=false;

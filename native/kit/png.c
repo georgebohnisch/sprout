@@ -2,7 +2,7 @@
 #include <string.h>
 #include <zlib.h>
 
-/* Classic MCP supplies RGB555 scanlines. The older kit unpacks run-length
+/* Sprout supplies RGB555 scanlines. The older kit unpacks run-length
    packets into the same encoder. Each 4 KiB deflate block gets its own IDAT. */
 static struct {
     z_stream z;
@@ -121,7 +121,7 @@ static uint8_t expand(int v) {
     return (v << 3) | (v >> 2);
 }
 #ifdef CLASSIC_MCP
-/* Classic MCP can stream native scanlines directly. The earlier kit also
+/* Sprout can stream native scanlines directly. The earlier kit also
    accepts run-length packets through png_packet below. */
 void png_options(int mode) {
     /* capture_screen resets after every scan, including failed writes. */

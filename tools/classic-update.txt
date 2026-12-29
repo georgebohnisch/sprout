@@ -1,10 +1,10 @@
-Classic MCP @CLASSIC_VERSION@ - update notes
+Sprout @CLASSIC_VERSION@ - update notes
 
-Sprout is the new Finder icon. When an alert holds the foreground, Classic MCP can still serve screenshots, mouse moves, single clicks and individual keystrokes if Mac OS continues to schedule system tasks. Check the next screenshot before repeating any input. Other tools may report that Mac OS is busy.
+Classic MCP is now Sprout. The Finder application, About box and MCP server use the new name. Keep existing client URLs and trusted certificates. New certificate exports are named Sprout.pem. When an alert holds the foreground, Sprout can still serve screenshots, mouse moves, single clicks and individual keystrokes if Mac OS continues to schedule system tasks. Check the next screenshot before repeating any input. Other tools may report that Mac OS is busy.
 
-Updating from 0.4.9 through 0.5.1
+Updating from 0.4.9 through 0.5.2
 
-Turn off Launch at startup in the previous app and quit it. Expand the new MacBinary on the same Mac. Open Classic MCP and re-enable startup if desired. A saved Start server on launch choice is retained. The same 57 tools, settings, certificates, URL and request history are supported. No need to generate new keys for this update.
+Turn off Launch at startup in the previous app and quit it. Expand the new MacBinary on the same Mac. Open Sprout and re-enable startup if desired. A saved Start server on launch choice is retained. The same 57 tools, settings, certificates, URL and request history are supported. No need to generate new keys for this update.
 
 Updating from earlier versions
 

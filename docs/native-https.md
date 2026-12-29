@@ -1,6 +1,6 @@
 # Historical mutual TLS lab on Mac OS 9
 
-For the current application see [Classic MCP setup and client trust](classic-mcp.md#client-trust). The client certificate requirement here applies to the old test build.
+For the current application see [Sprout setup and client trust](sprout.md#client-trust). The client certificate requirement here applies to the old test build.
 
 This page records the first HTTPS milestone at `52da78f`. The [expanded build](native-extensions.md) now has 38 tools, with updated measurements and file, window and system operations. The setup and security requirements below apply to both builds.
 

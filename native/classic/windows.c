@@ -650,6 +650,32 @@ void refresh_windows(void) {
 /* Modeless Dialog Manager windows. A modal alert would run a nested event
    loop, leaving the network unserviced until a local user dismissed it. */
 static DialogPtr aboutDialog, clearDialog;
+static UserItemUPP aboutHeader;
+/* Draw from the same icon family Finder uses, at its native size. Leave
+   the version, description, credit and default button to the Dialog Manager. */
+static pascal void draw_about_header(DialogPtr dialog, short item) {
+    GrafPtr saved;
+    Rect bounds, icon;
+    short type;
+    Handle handle;
+    PenState pen;
+    RGBColor fore;
+    GetPort(&saved);
+    SetPort(dialog);
+    GetDialogItem(dialog, item, &type, &handle, &bounds);
+    GetPenState(&pen);
+    GetForeColor(&fore);
+    SetRect(&icon, bounds.left, bounds.top + 2, bounds.left + 32, bounds.top + 34);
+    PlotIconID(&icon, atNone, kTransformNone, 128);
+    RGBForeColor(&black);
+    font(geneva, 18, bold);
+    text(icon.right + 14, bounds.top + 16, "Sprout");
+    rule(bounds.left, bounds.right - 1, bounds.bottom - 2);
+    font(geneva, 12, 0);
+    RGBForeColor(&fore);
+    SetPenState(&pen);
+    SetPort(saved);
+}
 static bool is_notice(WindowPtr w) {
     return w && (w == aboutDialog || w == clearDialog);
 }
@@ -664,8 +690,27 @@ static void show_notice(bool clear) {
             return;
         }
         SetDialogDefaultItem(*slot, 1);
-        if (clear)
+        if (clear) {
             SetDialogCancelItem(*slot, 2);
+        } else {
+            Rect bounds;
+            short type;
+            Handle handle;
+            aboutHeader = NewUserItemUPP(draw_about_header);
+            if (!aboutHeader) {
+                DisposeDialog(*slot);
+                *slot = NULL;
+                SysBeep(1);
+                return;
+            }
+            GetDialogItem(*slot, 2, &type, &handle, &bounds);
+            SetDialogItem(*slot, 2, type, (Handle)aboutHeader, &bounds);
+            GrafPtr saved;
+            GetPort(&saved);
+            SetPort(*slot);
+            font(geneva, 12, 0);
+            SetPort(saved);
+        }
     }
     ShowWindow(*slot);
     SelectWindow(*slot);
@@ -1056,11 +1101,11 @@ static void pref_click(ControlHandle button) {
         else {
             int err = export_ca();
             if (err == dupFNErr)
-                strcpy(notice, "ClassicMCP.pem already exists.");
+                strcpy(notice, "Sprout.pem already exists.");
             else if (err)
                 snprintf(notice, sizeof notice, "Export failed (%d).", err);
             else
-                strcpy(notice, "ClassicMCP.pem saved to Desktop.");
+                strcpy(notice, "Sprout.pem saved to Desktop.");
         }
     } else if (draft.bearer && !seeding) {
         if (button == change) {
@@ -1560,7 +1605,7 @@ bool open_windows(void) {
     DisableItem(fileMenu, 1);
     DrawMenuBar();
     Rect bounds = {54, 16, 54 + MainHeight, 16 + MainWidth};
-    statusWindow = NewCWindow(NULL, &bounds, (Byte *)"\013Classic MCP", true, noGrowDocProc,
+    statusWindow = NewCWindow(NULL, &bounds, (Byte *)"\006Sprout", true, noGrowDocProc,
                               (WindowPtr)-1, false, 0);
     Rect logBounds = {198, 28, 198 + LogHeight, 28 + LogWidth};
     logWindow = NewCWindow(NULL, &logBounds, (Byte *)"\013Request Log", false, documentProc,
@@ -1643,6 +1688,8 @@ void close_windows(void) {
         DisposeDialog(clearDialog);
     if (aboutDialog)
         DisposeDialog(aboutDialog);
+    if (aboutHeader)
+        DisposeUserItemUPP(aboutHeader);
     release_body();
     DisposeWindow(inspector);
     TEDispose(portText);

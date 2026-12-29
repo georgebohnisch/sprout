@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 32 32">
+  <title>Sprout</title>
+  <!-- Display the original Finder icon at 4x with nearest-neighbor sampling. -->
+  <image width="32" height="32" style="image-rendering:pixelated" xlink:href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAABAklEQVR42u2X0RGEIAxE6cmeqMUWbIFa0lNu9CYYOTgJLPIjM/vhCNlHxBidww5OBA14O2/jrzwBASToH5A4R8yhAHswbZAEHmp+gdAguZSPMr88Yw2ir9EHr+pQJsaPj6HpLr3TvbIZI4bEWtfVBMLMBBERHaYhBA1xZ84/gSyp7oW4ABzvOrFZGqQbwBObBQGQ3ftGCQQMQE51zix3Dw5wVsD8bl+A4QDTDiFvW5QETo18YR6kDqSBdco1jJ4HLUTWYpSW5C6Aqd8C3edZv4Iapj0Du7GowqyUjXYAt5x6MAOxIVk8Rz3ZkMSWbF/cq9aWbHpTGgEKOxq1Dvq7Xb3uA6tYQ3gSGtfxAAAAAElFTkSuQmCC"/>
+</svg>

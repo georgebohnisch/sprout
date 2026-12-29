@@ -14,7 +14,7 @@ qemu-img info --output=json os9.qcow2 | jq -e '
 ' >/dev/null
 
 export HOME="$PWD/classic"
-test -f classic/ClassicMCP.bin
+test -f classic/Sprout.bin
 test ! -e classic/lab.sock && test ! -e classic/live || { echo 'Check existing lab first' >&2; exit 1; }
 mode=${1:-2}
 case "$mode" in
@@ -71,7 +71,7 @@ for subnet in $subnets; do
         dd if=/dev/zero of="$run/app.iso" bs=1048576 count=2 2>/dev/null
         hformat -l 'MCP TLS' "$run/app.iso"
         trap humount EXIT
-        hcopy -m classic/ClassicMCP.bin :
+        hcopy -m classic/Sprout.bin :
         if [ "$mode" = suite ] || [ "$mode" = upgrade ] || [ "$mode" = upgrade-startup ]; then
             hcopy -m "$prior" :Earlier
         fi
@@ -102,7 +102,7 @@ for subnet in $subnets; do
         # one of the two at a time, and neither while stopped.
         extra=",hostfwd=tcp:127.0.0.1:60443-10.0.$subnet.15:60443"
     fi
-    qemu-system-ppc -name ClassicMCP-Test -M mac99,via=pmu -m 96 \
+    qemu-system-ppc -name Sprout-Test -M mac99,via=pmu -m 96 \
         -boot c -rtc base="$clock" $snapshot \
         -drive file="$disk",format=qcow2,media=disk \
         -drive file="$run/app.iso",format=raw,id=cd,if=ide,index=2,media=cdrom,readonly=on \

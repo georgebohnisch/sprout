@@ -21,7 +21,7 @@ include("${ROOT}/native/kit/common.cmake")
 option(CLASSIC_MCP "Build the provisioned private LAN endpoint" OFF)
 if(CLASSIC_MCP)
     target_compile_definitions(tls PUBLIC CLASSIC_MCP=1)
-    set(APP ClassicMCP)
+    set(APP Sprout)
     set(MONO "${ROOT}/scratch/classic/monocypher-4.0.3/src")
     set(START ../classic/confirm.r ../classic/network.c ../classic/volume.c
         ../classic/script.c ../classic/dictionary.c ../classic/terminology.c

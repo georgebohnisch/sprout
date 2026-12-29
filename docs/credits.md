@@ -8,9 +8,9 @@ Reference material for the Mac APIs includes [Open Transport](https://dev.os9.ca
 
 ## Native application and tests
 
-Classic MCP and the earlier NativeLab use [yyjson 0.11.1](https://github.com/ibireme/yyjson/tree/0.11.1) under the [MIT license](yyjson-LICENSE.txt). The build verifies the source archive before extraction. The SDKs under test are the [TypeScript client](https://github.com/modelcontextprotocol/typescript-sdk) and [Python client](https://github.com/modelcontextprotocol/python-sdk).
+Sprout and the earlier NativeLab use [yyjson 0.11.1](https://github.com/ibireme/yyjson/tree/0.11.1) under the [MIT license](yyjson-LICENSE.txt). The build verifies the source archive before extraction. The SDKs under test are the [TypeScript client](https://github.com/modelcontextprotocol/typescript-sdk) and [Python client](https://github.com/modelcontextprotocol/python-sdk).
 
-Classic MCP and the earlier ToolBench link unmodified [zlib 1.3.1 from the pinned Retro68 source tree](https://github.com/autc04/Retro68/tree/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib), by Jean-loup Gailly and Mark Adler. See its [license](https://github.com/autc04/Retro68/blob/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib/LICENSE). The app uses zlib for PNG output.
+Sprout and the earlier ToolBench link unmodified [zlib 1.3.1 from the pinned Retro68 source tree](https://github.com/autc04/Retro68/tree/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib), by Jean-loup Gailly and Mark Adler. See its [license](https://github.com/autc04/Retro68/blob/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib/LICENSE). The app uses zlib for PNG output.
 
 The HTTPS build uses [Mbed TLS 4.1.2](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2) and its bundled TF-PSA-Crypto library. The package includes the Mbed TLS and TF PSA license files alongside the notices for yyjson, zlib, Aura and Monocypher.
 
@@ -44,7 +44,7 @@ SOFTWARE.
 
 ## Monocypher
 
-Classic MCP and the paired guest link [Monocypher 4.0.3](https://monocypher.org/download/). The following notice accompanies the application.
+Sprout and the paired guest link [Monocypher 4.0.3](https://monocypher.org/download/). The following notice accompanies the application.
 
 ```text
 Copyright (c) 2017-2023, Loup Vaillant

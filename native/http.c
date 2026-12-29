@@ -210,7 +210,7 @@ int response_headers(const Exchange *x, int status, char *buf, size_t size) {
 #ifdef CLASSIC_MCP
     case 401:
         reason = "Unauthorized";
-        extra = "WWW-Authenticate: Bearer realm=\"Classic MCP\"\r\n";
+        extra = "WWW-Authenticate: Bearer realm=\"Sprout\"\r\n";
         break;
     case 429:
         reason = "Too Many Requests";

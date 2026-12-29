@@ -6,7 +6,7 @@ const header = readFileSync(new URL('../native/classic/version.h', import.meta.u
 const version = header.match(/^#define CLASSIC_VERSION "(\d+\.\d+\.\d+)"$/m);
 if (!version) throw new Error('Invalid CLASSIC_VERSION in version.h');
 export const appVersion = version[1];
-export const packageName = `ClassicMCP-${appVersion}.bin`;
+export const packageName = `Sprout-${appVersion}.bin`;
 
 // Compare actual discovery to the documented short names. Older apps can
 // still receive a connectivity check before the operator updates them.

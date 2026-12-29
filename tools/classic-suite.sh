@@ -18,7 +18,7 @@ volume=false
 case "$1" in volume|volume-trust) volume=true ;; esac
 mode() {
     export CLASSIC_MCP_LAB_MODE="$1"
-    node tools/classic-mcp.mjs check --lab
+    node tools/sprout.mjs check --lab
     node tools/classic-sdk.mjs
     boundary live
     if "$volume"; then node tools/classic-volume-test.mjs; fi
@@ -47,7 +47,7 @@ done
 case "$1" in
     volume)
         boundary closed
-        q close-windows select-cd open select-classic open
+        q close-windows select-cd open select-sprout open
         boundary closed
         q toggle-server
         mode http
@@ -62,7 +62,7 @@ case "$1" in
         lab install
         q status-window quit-app close-windows select-upgrade-folder open screen
         cp scratch/classic/check.png scratch/classic/finder-large.png
-        q select-classic open preferences
+        q select-sprout open preferences
         for value in '' 0 80a 65536; do
             q "port-$value" return toggle-server
             boundary closed
@@ -79,7 +79,7 @@ case "$1" in
         lab auto-off
         q stop-server click close-preferences
         boundary closed
-        q status-window quit-app select-classic open
+        q status-window quit-app select-sprout open
         lab off
         q preferences
         lab auto-on
@@ -152,7 +152,7 @@ case "$1" in
             echo 'PASS automatic HTTPS + bearer at boot and both startup choices disabled'
         else
             boundary closed
-            q close-windows select-upgrade-folder open select-classic open
+            q close-windows select-upgrade-folder open select-sprout open
             boundary closed
             q toggle-server
             boundary live 10.0.3.15

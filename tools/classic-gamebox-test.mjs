@@ -19,7 +19,7 @@ async function call(name,args={},error=false) {
 }
 
 // Compare small, stable RGB patches, excluding the cursor, clock and desktop.
-// Classic MCP emits unfiltered, 8-bit RGB scanlines in the default PNG.
+// Sprout emits unfiltered, 8-bit RGB scanlines in the default PNG.
 const region={x:265,y:112,width:494,height:252};
 async function screen(args=region) {
   const image=await call('screenshot',args);

@@ -23,7 +23,7 @@ resource 'MENU' (128) {
     allEnabled, enabled;
     apple;
     {
-        "About Classic MCP\0xC9", noIcon, "I", noMark, plain;
+        "About Sprout\0xC9", noIcon, "I", noMark, plain;
         "-", noIcon, noKey, noMark, plain;
     }
 };
@@ -67,18 +67,22 @@ resource 'MBAR' (128) {
     { 128, 129, 131, 130 };
 };
 resource 'DLOG' (143) {
-    {50, 80, 165, 416}, noGrowDocProc, invisible, goAway, 0, 143,
-    "About Classic MCP", alertPositionMainScreen
+    {50, 80, 192, 396}, noGrowDocProc, invisible, goAway, 0, 143,
+    "About Sprout", alertPositionMainScreen
 };
+/* An empty color table selects a color port with system defaults. */
+data 'dctb' (143) { $"0000 0000 0000 FFFF" };
 resource 'DITL' (143) {
     {
-        {78, 238, 98, 318}, Button { enabled, "OK" };
-        {16, 18, 36, 318}, StaticText { disabled, "Classic MCP " CLASSIC_VERSION };
-        {42, 18, 64, 318}, StaticText { disabled, "MCP server for PowerPC Macintosh" };
+        {104, 228, 124, 298}, Button { enabled, "OK" };
+        {16, 18, 66, 298}, UserItem { disabled };
+        {36, 64, 56, 298}, StaticText { disabled, "Version " CLASSIC_VERSION };
+        {76, 18, 96, 298}, StaticText { disabled, "Model Context Protocol server for Mac OS 9" };
+        {106, 18, 126, 216}, StaticText { disabled, "By George B\0x9Ahnisch" };
     }
 };
 
 /* Version shown in Finder Get Info. */
 resource 'vers' (1, purgeable) {
-    0x00, CLASSIC_VERSION_BCD, release, 0, verUS, CLASSIC_VERSION, "Classic MCP " CLASSIC_VERSION
+    0x00, CLASSIC_VERSION_BCD, release, 0, verUS, CLASSIC_VERSION, "Sprout " CLASSIC_VERSION
 };

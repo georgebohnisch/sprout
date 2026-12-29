@@ -11,7 +11,7 @@ import {execFileSync} from 'node:child_process';
 const node=(...args)=>execFileSync(process.execPath,args,{stdio:'inherit',env:{...process.env,NATIVE_CLASSIC:'1'}});
 const q=(...actions)=>node('tools/native-qmp.mjs', ...actions);
 const closed=()=>node('tools/classic-boundary.mjs','closed');
-const open=()=>node('tools/classic-mcp.mjs','check','--lab');
+const open=()=>node('tools/sprout.mjs','check','--lab');
 const guest=async callback=>{
   const {client,close}=await connect(labProfile(),'127.0.0.1',true);
   const call=async (name,args={})=>{
@@ -48,12 +48,12 @@ const inspect=async(data,code=200)=>{
 const example={jsonrpc:"2.0",id:76,method:"tools/call",params:{name:"screenshot",arguments:{x:22,y:43,width:40,height:20,step:2}}};
 const clipboard=async()=>{q("copy-detail");await pause(500);let s;await guest(async call=>s=await call("get_clipboard"));return s;};
 const inspectControls=async enabled=>guest(async call=>{
-  const controls=await call("get_window_controls",{title:"Request Detail",owner:"Classic MCP"});
+  const controls=await call("get_window_controls",{title:"Request Detail",owner:"Sprout"});
   assert.ok(controls.matched && controls.controls.some(c=>c.label==="Copy All" && c.enabled===enabled));
 });
 const showLog=()=>q('close-log','show-log');
 const checkLog=async()=>guest(async call=>{
-  const win=await call('get_window_controls',{owner:'Classic MCP',title:'Request Log'});
+  const win=await call('get_window_controls',{owner:'Sprout',title:'Request Log'});
   assert.ok(win.matched);
   assert.deepEqual(win.controls.filter(c=>c.type==='button').map(c=>c.label).sort(),['Clear Log','View Request']);
   assert.ok(!win.controls.some(c=>c.label==='Capture Bodies'));
@@ -67,22 +67,30 @@ const toggle=async()=>{
   });
   await visible(false);
   // These formerly ran a nested modal event loop, blocking the next request.
-  for(const [action,title,label] of [['about','About Classic MCP','OK'],['clear-log','Clear Log','Cancel']]){
+  for(const [action,title,label] of [['about','About Sprout','OK'],['clear-log','Clear Log','Cancel']]){
     q(action);
     await guest(async call=>{
       assert.equal(await call('ping'),'pong');
-      const state=await call('get_front_state',{owner:'Classic MCP',title});
+      const state=await call('get_front_state',{owner:'Sprout',title});
       assert.ok(state.dialog && state.controls.some(b=>b.label===label));
-      assert.ok(state.text.includes(action==='about'?`Classic MCP ${appVersion}`:'cannot undo'));
+      if(action==='about'){
+        assert.ok(state.text.includes(`Version ${appVersion}`));
+        assert.ok(state.text.includes('Model Context Protocol server for Mac OS 9'));
+        const shot=await call('screenshot',{window:true,owner:state.owner,title});
+        assert.equal(shot.width,state.bounds.right-state.bounds.left);
+        assert.equal(shot.height,state.bounds.bottom-state.bounds.top);
+      }else assert.ok(state.text.includes('cannot undo'));
       const b=state.controls.find(c=>c.label===label).bounds;
       await call('mouse_move',{x:(b.left+b.right)>>1,y:(b.top+b.bottom)>>1});
       q('click');
-      assert.equal((await call('get_front_state')).title,'Classic MCP');
+      assert.equal((await call('get_front_state')).title,'Sprout');
     });
   }
+  q('about','return');
+  await guest(async call=>assert.equal((await call('get_front_state')).title,'Sprout'));
   q('preferences','command-s');
   await guest(async call=>{
-    const state=await call('get_front_state',{owner:'Classic MCP'});
+    const state=await call('get_front_state',{owner:'Sprout'});
     const launch=state.controls.find(c=>c.label==='Launch at startup');
     assert.ok(launch && launch.type==='checkbox');
     assert.equal(launch.value,0);
@@ -113,7 +121,7 @@ const firstRow=async()=>{
 };
 const restart=async()=>{
   q('quit-app');closed();
-  q('select-classic','open');closed();q('toggle-server');
+  q('select-sprout','open');closed();q('toggle-server');
   await pause(750);open();
 };
 const retained=async()=>{
@@ -193,7 +201,7 @@ const firstDiagnostic=async body=>{
   q('double-click');
   let error;
   await guest(async call=>{
-    const r=await call('get_window_controls',{title:'Request Detail',owner:'Classic MCP'});
+    const r=await call('get_window_controls',{title:'Request Detail',owner:'Sprout'});
     assert.ok(r.matched);
     const copy=r.controls.find(c=>c.label==='Copy Error'&&c.enabled);
     assert.ok(copy);

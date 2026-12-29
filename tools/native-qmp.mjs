@@ -119,9 +119,9 @@ try {
         assert.ok(classic);
         for(const c of 'mcplab42')await key(c);
         break;
-      case 'select-classic': case 'select-earlier':
+      case 'select-sprout': case 'select-earlier':
         assert.ok(classic);
-        for (const c of action==='select-classic'?'classic':'earlier') await key(c);
+        for (const c of action==='select-sprout'?'sprout':'earlier') await key(c);
         break;
       case 'about': case 'replace-certificate': case 'command-s':
         assert.ok(classic);

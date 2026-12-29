@@ -1,5 +1,6 @@
 """Offline consistency checks for the native release and its local guides."""
 
+import base64
 import re
 import unittest
 from pathlib import Path
@@ -7,7 +8,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
-GUIDE = ROOT / "docs/classic-mcp.md"
+GUIDE = ROOT / "docs/sprout.md"
 
 
 def prose(path):
@@ -34,11 +35,21 @@ class DocumentationTests(unittest.TestCase):
                         }
                         self.assertIn(unquote(url.fragment), anchors)
 
+    def test_sprout_header(self):
+        readme = README.read_text()
+        self.assertIn('src="assets/sprout/readme.svg"', readme)
+        self.assertNotRegex(readme, r"(?i)classic[ -]?mcp")
+        # The README magnifies the Finder icon. Keep the same drawing at both sizes.
+        svg = (ROOT / "assets/sprout/readme.svg").read_text()
+        encoded = re.search(r'data:image/png;base64,([^"]+)', svg)[1]
+        self.assertEqual(base64.b64decode(encoded, validate=True),
+                         (ROOT / "assets/sprout/mark-32.png").read_bytes())
+
     def test_package_and_upgrade(self):
         header = (ROOT / "native/classic/version.h").read_text()
         version = re.search(r'^#define CLASSIC_VERSION "([\d.]+)"$', header, re.M)[1]
         for page in (README, GUIDE):
-            self.assertIn(f"ClassicMCP-{version}.bin", prose(page))
+            self.assertIn(f"Sprout-{version}.bin", prose(page))
         launcher = (ROOT / "tools/classic-qemu.sh").read_text()
         previous = re.search(r"verified ([\d.]+) MacBinary", launcher)[1]
         digest = re.search(r" = ([a-f0-9]{64})", launcher)[1]

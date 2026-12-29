@@ -1,6 +1,6 @@
-# Classic MCP tool reference
+# Sprout tool reference
 
-[Classic MCP](classic-mcp.md) offers [57 tools](../README.md#tools) while the server is running. Each connection URL identifies a single Mac. Omit `target`. `get_status` combines the former `heartbeat` and `get_about` reports. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Sprout](sprout.md) offers [57 tools](../README.md#tools) while the server is running. Each connection URL identifies a single Mac. Omit `target`. `get_status` combines the former `heartbeat` and `get_about` reports. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -16,7 +16,7 @@ Title and process name matching is exact, case-insensitive and accent-sensitive.
 
 ## Automation and development
 
-Call `get_front_state` to inspect the foreground in one round trip. For a small screenshot, try `{"max_width":320,"color":"indexed"}`. Use [the upgrade notes](classic-mcp.md#upgrading) when moving from a client with the earlier catalog.
+Call `get_front_state` to inspect the foreground in one round trip. For a small screenshot, try `{"max_width":320,"color":"indexed"}`. Use [the upgrade notes](sprout.md#upgrading) when moving from a client with the earlier catalog.
 
 ### Work with the foreground application
 
@@ -65,9 +65,9 @@ Existing `screenshot` calls still return a PNG image as the first content block.
 | Tool | Example arguments | Behavior |
 | --- | --- | --- |
 | `get_file_info` | `{"path":"Disk:Code:Main.txt"}` | Type, creator, Finder flags, lock and alias status, catalog IDs, fork lengths and raw classic timestamps in seconds since 1904. |
-| `get_application_info` | `{"path":"Disk:Apps:Classic MCP"}` | The same metadata for an APPL file, plus version, architecture and memory sizes. No launch. |
-| `list_resources` | `{"path":"Disk:Apps:Classic MCP","resource_type":"vers"}` | Filter by optional four-character type. Use `offset` and `limit` (1–32, default 32), following `nextOffset` until null. |
-| `get_resource` | `{"path":"Disk:Apps:Classic MCP","resource_type":"SIZE","id":-1}` | Signed resource ID from −32768 to 32767. Base64 on-disk bytes with `compressed`, `total`, `nextOffset` and `eof`. Byte `length` defaults to 16 KiB with a 32 KiB maximum. |
+| `get_application_info` | `{"path":"Disk:Apps:Sprout"}` | The same metadata for an APPL file, plus version, architecture and memory sizes. No launch. |
+| `list_resources` | `{"path":"Disk:Apps:Sprout","resource_type":"vers"}` | Filter by optional four-character type. Use `offset` and `limit` (1–32, default 32), following `nextOffset` until null. |
+| `get_resource` | `{"path":"Disk:Apps:Sprout","resource_type":"SIZE","id":-1}` | Signed resource ID from −32768 to 32767. Base64 on-disk bytes with `compressed`, `total`, `nextOffset` and `eof`. Byte `length` defaults to 16 KiB with a 32 KiB maximum. |
 | `edit_text` | `{"path":"Disk:Code:Main.txt","old_text":"Dim i As Integer","new_text":"Dim count As Integer"}` | One exact, case-sensitive literal replacement. Include context for uniqueness. Use an empty replacement to remove the matched text. |
 | `compare_files` | `{"source":"Disk:Code:Main.txt","destination":"Disk:Backup:Main.txt"}` | Compare each fork byte for byte with two 16 KiB buffers. Returns `dataEqual`, `resourceEqual` and combined `equal`. Finder metadata is excluded. Comparison is limited to 128 MiB per same-sized fork. |
 
@@ -144,13 +144,13 @@ Call `get_network_info` with `{}` to inspect the current TCP/IP connection on th
 | `dhcpEnabled` | `true` for a cached DHCP acknowledgment, `false` when Open Transport reports a configured interface without DHCP or BOOTP, otherwise `null`. |
 | `dhcpServer`, `dhcpDnsServers` | DHCP server identifier and ordered DNS addresses offered in the acknowledgment. Manual settings may differ. |
 
-Unknown fields are `null`. For example, a DHCP server can be present without providing a router or DNS. The tool never substitutes the DHCP server for the gateway. It fails if the live address and mask no longer match the listener. It cannot discover a Mac at a new address after disconnection. See [DHCP and local scope](classic-mcp.md#dhcp-and-local-scope).
+Unknown fields are `null`. For example, a DHCP server can be present without providing a router or DNS. The tool never substitutes the DHCP server for the gateway. It fails if the live address and mask no longer match the listener. It cannot discover a Mac at a new address after disconnection. See [DHCP and local scope](sprout.md#dhcp-and-local-scope).
 
 The [implementation](../native/classic/network.c) reads [Open Transport's interface record](https://ioi-xd.net/os9docs/OpenTransportProviders_8h_source.html) and uses [Apple's cached DHCP option API](https://leopard-adc.pepas.com/qa/nw/nw61.html) for [options 53, 54 and 6](https://www.rfc-editor.org/rfc/rfc2132.html). It reuses one 257-byte buffer and reads at most 63 DNS addresses. It opens no new sockets or saved network profiles. The reply contains local IP and hardware identifiers. Share it only with trusted clients.
 
 ## Waiting for a volume
 
-Classic MCP 0.4.4 adds `wait_for_volume`. It observes the Mac's mounted volumes. It never inserts, ejects or mounts media itself. Use the label shown in Finder, with or without the trailing colon. Matching ignores case and respects accents.
+`wait_for_volume` observes the Mac's mounted volumes. It never inserts, ejects or mounts media itself. Use the label shown in Finder, with or without the trailing colon. Matching ignores case and respects accents.
 
 | Goal | Arguments to `wait_for_volume` |
 | --- | --- |
@@ -201,7 +201,7 @@ For example, this upload creates a four-byte data file in an existing folder.
 {"path":"Untitled:Work:Demo","filename":"demo.raw","macbinary":false,"data":"AAEC/w=="}
 ```
 
-[The transfer implementation](../native/kit/transfer.c) permits one pending upload per app. A new offset-zero upload discards any pending upload. An inactive upload expires after about two minutes. Allow disk space for the temporary stream, staged file and logged base64 bodies. If a reply is lost, inspect the destination before restarting with overwrite disabled. Accepted payloads remain in the [local request log](classic-mcp.md#server-status-and-request-log).
+[The transfer implementation](../native/kit/transfer.c) permits one pending upload per app. A new offset-zero upload discards any pending upload. An inactive upload expires after about two minutes. Allow disk space for the temporary stream, staged file and logged base64 bodies. If a reply is lost, inspect the destination before restarting with overwrite disabled. Accepted payloads remain in the [local request log](sprout.md#server-status-and-request-log).
 
 ## System information
 

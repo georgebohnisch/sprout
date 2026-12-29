@@ -15,7 +15,7 @@ enum {
     MaxAliasFork = 32768,
     OwnerID = 128
 };
-static const unsigned char standardName[] = "\023Classic MCP Startup";
+static const unsigned char standardName[] = "\016Sprout Startup";
 
 typedef struct {
     uint32_t format;
@@ -212,7 +212,7 @@ static OSErr install(State *s) {
     err = dupFNErr;
     for (int i = 0; i < 8 && err == dupFNErr; i++) {
         char leaf[32];
-        temp.name[0] = snprintf(leaf, sizeof leaf, "ClassicMCP-%08lx-%d", (unsigned long)TickCount(), i);
+        temp.name[0] = snprintf(leaf, sizeof leaf, "Sprout-%08lx-%d", (unsigned long)TickCount(), i);
         memcpy(temp.name + 1, leaf, temp.name[0]);
         err = FSpCreate(&temp, 'McPk', 'adrp', 0);
     }

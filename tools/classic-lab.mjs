@@ -18,11 +18,11 @@ try {
   assert.equal(await call('ping'),'pong');
   const action=process.argv[2];
   if(action==='install'){
-    const path=folder+':Classic MCP';
+    const path=folder+':Sprout';
     await call('create_folder',{path:folder});
-    await call('copy_file',{source:'MCP TLS:Classic MCP',destination:path});
-    const app=readFileSync('scratch/classic/ClassicMCP.bin');
-    const rows=await call('search_files',{path:folder+':',name:'Classic MCP',creator:'McPk',file_type:'APPL'});
+    await call('copy_file',{source:'MCP TLS:Sprout',destination:path});
+    const app=readFileSync('scratch/classic/Sprout.bin');
+    const rows=await call('search_files',{path:folder+':',name:'Sprout',creator:'McPk',file_type:'APPL'});
     assert.equal(rows.files.length,1);
     const file=rows.files[0];
     assert.ok(file.finderFlags&0x2000);
@@ -36,12 +36,12 @@ try {
     assert.equal(files.length,action==='on'?1:0);
     if(files.length){
       const file=files[0];
-      assert.match(file.path,/:Classic MCP Startup$/);
+      assert.match(file.path,/:Sprout Startup$/);
       assert.ok(file.resourceBytes>0 && file.dataBytes===0 && (file.finderFlags&0x8000));
     }
     console.log('PASS Startup Items alias',action);
   }else if(action==='auto-on'||action==='auto-off'){
-    const page=await call('get_window_controls',{owner:'Classic MCP',title:'Preferences'});
+    const page=await call('get_window_controls',{owner:'Sprout',title:'Preferences'});
     const box=page.controls.find(c=>c.type==='checkbox' && c.label==='Start server on launch');
     assert.ok(box?.visible && !box.enabled,'Startup options are read-only while serving');
     assert.equal(box.value,action==='auto-on'?1:0);
@@ -59,8 +59,8 @@ try {
     assert.equal(modeOptions(true).mode,'http');
     assert.equal(port,'19862');
     const prefs=action==='preferences';
-    const title=prefs?'Preferences':'Classic MCP';
-    const front=await call('get_window_controls',{owner:'Classic MCP',title});
+    const title=prefs?'Preferences':'Sprout';
+    const front=await call('get_window_controls',{owner:'Sprout',title});
     assert.ok(front.matched && front.title===title);
     const bounds=prefs?{x:94,y:36,width:439,height:417}:{x:10,y:32,width:333,height:115};
     const result=await client.callTool({name:'screenshot',arguments:bounds});

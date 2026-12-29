@@ -21,9 +21,9 @@ const call=async (name,args={},error=false)=>{
 try{
   const {tools}=await client.listTools();
   checkCatalog(tools);
-  const status='Classic MCP', history='Request Log';
+  const status='Sprout', history='Request Log';
   const controls=async title=>{
-    const page=await call('get_window_controls',{owner:'Classic MCP',title});
+    const page=await call('get_window_controls',{owner:'Sprout',title});
     assert.ok(page.matched && page.title===title);
     assert.ok(page.bounds.right<=640 && page.bounds.bottom<=480);
     return page.controls;
@@ -39,7 +39,7 @@ try{
     const menus=(await call('list_menus')).trim().split(/\r?\n/);
     assert.deepEqual(menus.slice(0,4),['Apple','File','Edit','Window']);
     assert.ok(menus.includes('Help'));
-    assert.match(await call('get_menu_items',{menu:'Apple'}),/^About Classic MCP/);
+    assert.match(await call('get_menu_items',{menu:'Apple'}),/^About Sprout/);
   };
   await verifyMenus();
   let buttons=await controls(status);
@@ -64,7 +64,7 @@ try{
   console.log('PASS compact status, Hide / Show Log and serving with the log closed');
   const heap=s=>Number(s.match(/free heap (\d+) KiB/)[1]);
   const before=await call('get_status');
-  assert.ok(before.includes('Front: Classic MCP'));
+  assert.ok(before.includes('Front: Sprout'));
   for(let i=0;i<144;i++)assert.equal(await call('ping'),'pong');
   const after=await call('get_status');
   console.log('PASS 144 pings across connection renewals, reported heap KiB',heap(before),'->',heap(after));
@@ -72,7 +72,7 @@ try{
   const secret='Disposable-clipboard-fixture';
   await call('set_clipboard',{text:secret});
   assert.equal(await call('get_clipboard'),secret);
-  assert.ok((await call('wait_for_window',{owner:'Classic MCP',title:status,timeout_ms:500})).matched);
+  assert.ok((await call('wait_for_window',{owner:'Sprout',title:status,timeout_ms:500})).matched);
   assert.ok((await call('wait_for_dialog',{title:'Disposable missing dialog',timeout_ms:300},true)).timedOut);
   await controls(status);
   assert.match(await call('get_status'),/Mac OS 9/);
@@ -99,7 +99,7 @@ try{
 async function queuedActivation(){
   const q=(action)=>promisify(execFile)(process.execPath,['tools/native-qmp.mjs',action],
     {env:{...process.env,NATIVE_CLASSIC:'1'}});
-  const name='Classic MCP';
+  const name='Sprout';
   const {bounds}=await call('get_front_state',{owner:name,title:name});
   await call('mouse_move',{x:bounds.left+108,y:bounds.top+10});
   assert.equal(await call('ping'),'pong');
@@ -117,7 +117,7 @@ async function queuedActivation(){
   assert.equal(exchanges.at(-1).reused,true);
   assert.match(await call('get_front_window'),/^Front application: Finder\n/);
   assert.equal(await call('activate_app',{name}),'OK');
-  assert.match(await call('get_front_window'),/^Front application: Classic MCP\n/);
+  assert.match(await call('get_front_window'),/^Front application: Sprout\n/);
   await pause(1500);
   assert.equal(await call('ping'),'pong');
   assert.equal(exchanges.at(-1).reused,false,'A truly idle socket should still expire');
@@ -161,7 +161,7 @@ function verifyPng(response, depth, format) {
 }
 
 async function visual(){
-  const owner='Classic MCP', title=owner;
+  const owner='Sprout', title=owner;
   const guard={owner,title};
   const page=await call('get_window_controls',guard);
   const {bounds}=page.controls.find(b=>b.label==='Hide Log');
@@ -258,8 +258,8 @@ async function overwriteMetadata(){
 }
 async function development(){
   await overwriteMetadata();
-  const path='MCP TLS:Classic MCP';
-  const bin=readFileSync('scratch/classic/ClassicMCP.bin');
+  const path='MCP TLS:Sprout';
+  const bin=readFileSync('scratch/classic/Sprout.bin');
   const file=await call('get_file_info',{path});
   assert.equal(file.file_type,'APPL');
   assert.equal(file.creator,'McPk');
@@ -306,10 +306,10 @@ async function development(){
   const size=await resource('SIZE',-1);
   assert.equal(size.readUInt32BE(2),app.preferredBytes);
   assert.equal(size.readUInt32BE(6),app.minimumBytes);
-  assert.ok((await resource('vers',1)).includes(`Classic MCP ${appVersion}`));
+  assert.ok((await resource('vers',1)).includes(`Sprout ${appVersion}`));
   await call('get_resource',{path,resource_type:'SIZE',id:99},true);
   await call('get_resource',{path,resource_type:'SIZE',id:-1,offset:11},true);
-  await call('edit_text',{path,old_text:'Classic',new_text:'No'},true);
+  await call('edit_text',{path,old_text:'Sprout',new_text:'No'},true);
   console.log('PASS Finder info, PowerPC, SIZE, version, resource listing and raw pages, missing/invalid ranges');
 }
 
@@ -530,7 +530,7 @@ async function scripting() {
                     && e.parameters.includes('using')));
   assert.ok(entries.some(e=>e.kind==='class' && e.name==='file' && e.properties.includes('creator type')));
   assert.deepEqual((await dictionary({path,offset:a.total})).entries,[]);
-  assert.match(await dictionary({app:'Classic MCP'},true),/No static AppleScript dictionary/);
+  assert.match(await dictionary({app:'Sprout'},true),/No static AppleScript dictionary/);
   assert.match(await dictionary({app:'Absent Script Fixture'},true),/not running/);
   assert.match(await dictionary({path:'Untitled:Absent Script Fixture'},true),/-43/);
   const raw=await client.callTool({name:'get_script_dictionary',arguments:{path,limit:1}});
@@ -544,7 +544,7 @@ async function scripting() {
   console.log('PASS Finder 26 commands / 94 classes, path and process, text, paging, absent app and aete, heap KiB',before,'->',after);
 }
 
-// Only the restricted Classic MCP snapshot has this disposable profile. Leave
+// Only the restricted Sprout snapshot has this disposable profile. Leave
 // files inside the overlay, which QEMU discards on exit.
 async function workflow(){
   await visual();
@@ -573,7 +573,7 @@ async function workflow(){
   assert.ok(info.displays.some(d=>d.main && d.width>=640 && d.height>=480));
   const dir='Untitled:Log Test '+Date.now().toString(36);
   const leaf='Log Test.txt', file=dir+':'+leaf;
-  const text='Classic MCP sample', changed='Tool names only';
+  const text='Sprout sample', changed='Tool names only';
   await call('create_folder',{path:dir});
   await call('write_text',{path:file,text});
   await call('write_text',{path:file,text:'No overwrite'},true);
@@ -678,8 +678,8 @@ async function workflow(){
   assert.ok((await call('wait_for_process',{name:editor,state:'exited',timeout_ms:4000})).matched);
   console.log('PASS process start, blocked quit, save message with document name, named Cancel and exit');
   assert.ok(!(await call('list_processes')).includes(editor));
-  assert.equal(await call('activate_app',{name:'Classic MCP'}),'OK');
-  assert.match(await call('get_front_window'),/^Front application: Classic MCP\n/);
+  assert.equal(await call('activate_app',{name:'Sprout'}),'OK');
+  assert.match(await call('get_front_window'),/^Front application: Sprout\n/);
   console.log('PASS serving in the background, editor launch, input, menus, modal quit prompt, cancel, save and verified exit');
   const folder=dir+':Copies', clone=folder+':'+leaf;
   const filename='sample.bin';

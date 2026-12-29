@@ -1,4 +1,4 @@
-/* One serial MCP endpoint. Only the Classic MCP build can select plain HTTP.
+/* One serial MCP endpoint. Only the Sprout build can select plain HTTP.
    The chosen connection type is fixed for the full local approval. */
 #include "secure.h"
 #include "identity.h"

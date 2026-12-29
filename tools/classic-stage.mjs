@@ -9,11 +9,11 @@ import {scratch} from './classic-profile.mjs';
 if(process.platform!=='darwin'||process.argv.length!==3||process.argv[2]!=='preview')
   throw new Error('On macOS use node tools/classic-stage.mjs preview');
 process.umask(0o077);
-const raw=readFileSync(join(scratch,'ClassicMCP.bin'));
+const raw=readFileSync(join(scratch,'Sprout.bin'));
 const dataSize=raw.readUInt32BE(83), forkSize=raw.readUInt32BE(87);
 const pad=n=>Math.ceil(n/128)*128;
 const forkStart=128+pad(dataSize);
-if(!(raw[73]&0x20) || raw[0] || raw[1]!==11 || raw.toString('ascii',2,13)!=='Classic MCP' ||
+if(!(raw[73]&0x20) || raw[0] || raw[1]!==6 || raw.toString('ascii',2,8)!=='Sprout' ||
     raw.toString('ascii',65,73)!=='APPLMcPk' || !dataSize || !forkSize ||
     raw.length!==forkStart+pad(forkSize))
   throw new Error('Expected a complete APPL/McPk MacBinary');
@@ -21,10 +21,10 @@ if(!(raw[73]&0x20) || raw[0] || raw[1]!==11 || raw.toString('ascii',2,13)!=='Cla
 if(raw.readUInt16BE(124)!==headerCRC(raw))throw new Error('MacBinary header CRC mismatch');
 const data=raw.subarray(128,128+dataSize);
 const resource=raw.subarray(forkStart,forkStart+forkSize);
-if(!data.equals(readFileSync(join(scratch,'ClassicMCP.APPL'))))throw new Error('MacBinary mismatch');
-if(!resource.includes('About Classic MCP') || !resource.includes(`Classic MCP ${appVersion}`) ||
-    !resource.includes('vers') || !data.includes('"title":"Classic MCP"') ||
-    !data.includes('"name":"ClassicMCP"') || /pink[- ]?mcp/i.test(raw.toString('latin1')))
+if(!data.equals(readFileSync(join(scratch,'Sprout.APPL'))))throw new Error('MacBinary mismatch');
+if(!resource.includes('About Sprout') || !resource.includes(`Sprout ${appVersion}`) ||
+    !resource.includes('vers') || !data.includes('"title":"Sprout"') ||
+    !data.includes('"name":"Sprout"') || /classic ?mcp|pink[- ]?mcp/i.test(raw.toString('latin1')))
   throw new Error('Incorrect application or resource labels');
 const ascii=path=>{
   const text=readFileSync(path.startsWith('/')?path:new URL(path,import.meta.url),'utf8')
@@ -42,7 +42,7 @@ const files=[
       '../../classic-mcp/scratch/Retro68/'+zlibLicense)]),'TEXTttxt'],
   ['Mbed TLS License',ascii('../scratch/mbedtls-4.1.2/LICENSE'),'TEXTttxt'],
   ['TF PSA License',ascii('../scratch/mbedtls-4.1.2/tf-psa-crypto/LICENSE'),'TEXTttxt'],
-  ['Classic MCP',data,'APPLMcPk'],
+  ['Sprout',data,'APPLMcPk'],
 ];
 const out=mkdtempSync(join(scratch,'preview-'));
 if(!lstatSync(out).isDirectory())throw new Error('Expected an ordinary folder');
@@ -51,13 +51,13 @@ for(const [name,bytes,codes] of files){
   const fork=path+'/..namedfork/rsrc';
   const attr='com.apple.FinderInfo';
   writeFileSync(path,bytes,{flag:'wx'});
-  if (name==='Classic MCP')writeFileSync(fork,resource);
-  if(codes)execFileSync('/usr/bin/xattr',['-wx',attr,Buffer.from(codes).toString('hex')+(name==='Classic MCP'?'20':'00')+'00'.repeat(23),path]);
+  if (name==='Sprout')writeFileSync(fork,resource);
+  if(codes)execFileSync('/usr/bin/xattr',['-wx',attr,Buffer.from(codes).toString('hex')+(name==='Sprout'?'20':'00')+'00'.repeat(23),path]);
   if(!lstatSync(path).isFile() || !readFileSync(path).equals(bytes))throw new Error('Data mismatch '+name);
-  if(name==='Classic MCP'&&!readFileSync(fork).equals(resource))throw new Error('Resource mismatch');
+  if(name==='Sprout'&&!readFileSync(fork).equals(resource))throw new Error('Resource mismatch');
   if(codes){
     const hex=execFileSync('/usr/bin/xattr',['-px',attr,path],{encoding:'utf8'}).replace(/\s/g,'');
-    if(name==='Classic MCP' && !(parseInt(hex.slice(16,18),16)&32))throw new Error('Missing Finder bundle flag');
+    if(name==='Sprout' && !(parseInt(hex.slice(16,18),16)&32))throw new Error('Missing Finder bundle flag');
     if(!hex.toLowerCase().startsWith(Buffer.from(codes).toString('hex')))throw new Error('Finder type mismatch');
   }
 }

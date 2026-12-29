@@ -69,7 +69,7 @@ if(process.argv[2]==='closed'){
     await status(401,{authorization:'Basic invalid'},sensitive.replace('screenshot','get_network_info'));
     const [code,,headers]=await probe(tls,{},list);
     assert.equal(code,401);
-    assert.equal(headers['www-authenticate'],'Bearer realm="Classic MCP"');
+    assert.equal(headers['www-authenticate'],'Bearer realm="Sprout"');
     await status(429,{authorization});
     await pause(3300);
     const agent=new Agent({keepAlive:true,maxSockets:1,maxCachedSessions:0});
@@ -84,7 +84,7 @@ if(process.argv[2]==='closed'){
     console.log('PASS',mode,'all four inventory calls refused without a bearer token');
     // Use harmless fixtures even if a request is unexpectedly accepted. Check a
     // valid ping after each group, below the five-failure throttle tested above.
-    const path='MCP TLS:Classic MCP';
+    const path='MCP TLS:Sprout';
     const requests=[
       ['get_front_state',{}],['get_dialog_text',{}],['get_menu_state',{menu:'File',item:'Quit'}],
       ['click_control',{label:'No Such Button'}],['wait_for_process',{name:'Finder',timeout_ms:0}],
@@ -133,7 +133,7 @@ if(process.argv[2]==='closed'){
     const resp=await call('get_status');
     assert.ok(!resp.isError && /Mac OS 9\.2\.1/.test(resp.content[0].text));
     if(encrypted){
-      const pem=await call('read_text',{path:'Untitled:Desktop Folder:ClassicMCP.pem'});
+      const pem=await call('read_text',{path:'Untitled:Desktop Folder:Sprout.pem'});
       assert.ok(!pem.isError);
       const text=pem.content[0].text.replace(/\r\n?/g,'\n');
       assert.ok(!text.includes('PRIVATE'));

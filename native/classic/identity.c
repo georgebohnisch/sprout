@@ -213,7 +213,7 @@ int export_ca(void) {
     FSSpec dest;
     if (!cleared || FindFolder(-32768, kDesktopFolderType, true, &disk, &desktop))
         return NoState;
-    int e = FSMakeFSSpec(disk, desktop, (Byte *)"\016ClassicMCP.pem", &dest);
+    int e = FSMakeFSSpec(disk, desktop, (Byte *)"\012Sprout.pem", &dest);
     if (e != fnfErr)
         return e ? e : dupFNErr;
     unsigned char pem[1300];
@@ -260,7 +260,7 @@ static int certificate(mbedtls_pk_context *root, bool ca, uint8_t *out, uint16_t
         serial[0] = (serial[0] & 0x3f) | 0x40;
         e = mbedtls_x509write_crt_set_serial_raw(&w, serial, sizeof serial);
     }
-    const char *issuerName = "CN=Classic MCP Local CA";
+    const char *issuerName = "CN=Sprout Local CA";
     char from[16], until[16];
     date_string(epoch - 86400, from);
     date_string(epoch + 365u * 86400, until);

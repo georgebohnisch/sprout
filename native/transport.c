@@ -61,7 +61,7 @@ enum { kListen = 1, kDisconnect = 16, kOrderly = 128, kFlow = -3161, kNoData = -
 
 #ifdef CLASSIC_MCP
 #ifndef KIT_HTTPS
-#error Classic MCP requires the full MCP transport build
+#error Sprout requires the full MCP transport build
 #endif
 static uint32_t bound_address, bound_mask;
 static char ip[32];

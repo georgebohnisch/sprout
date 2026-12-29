@@ -1,4 +1,4 @@
-# Classic MCP for Mac OS 9
+# Sprout for Mac OS 9
 
 One PowerPC application serves [57 native tools](native-extensions.md) directly to a local Streamable HTTP MCP client. It handles the network, JSON, screenshots, transfers and Toolbox calls. There is no Python bridge, shared directory, background helper, OAuth service or client certificate requirement.
 
@@ -6,10 +6,12 @@ One PowerPC application serves [57 native tools](native-extensions.md) directly 
 
 ## Upgrading
 
-**From 0.4.9 through 0.5.1.** All 57 tools, connection settings, certificates and the journal carry over. A saved **Start server on launch** choice in 0.5.1 still applies. Older installations and fresh installs start with that setting off.
+Sprout is the new name for Classic MCP. The Mac application, Finder icon label and MCP server information now say `Sprout`. Use that name in process and window filters. Existing client registration names and server URLs can stay the same. New public certificate exports are named `Sprout.pem`. Previously exported files and the issuer name on an existing certificate stay valid until expiry or replacement.
+
+**From Classic MCP 0.4.9 through 0.5.2.** All 57 tools, connection settings, certificates and the journal carry over. A saved **Start server on launch** choice in 0.5.1 or 0.5.2 still applies. Older installations and fresh installs start with that setting off.
 
 1. Disable **Launch at startup** in the previous copy, click **OK** and quit. Keep the old copy for rollback. Run one version at a time.
-2. Expand `ClassicMCP-0.5.2.bin` with StuffIt Expander on the same Mac. Open **Classic MCP** on the local hard disk. Its Finder creator is still `McPk`. Leave the preferences, HTTPS identity, token and logs in place. No migration or new keys are needed.
+2. Expand `Sprout-0.5.3.bin` with StuffIt Expander on the same Mac. Open **Sprout** on the local hard disk. Its Finder creator is still `McPk`. Leave the preferences, HTTPS identity, token and logs in place. No migration or new keys are needed.
 3. Check **Edit → Preferences…**. Re-enable **Launch at startup** if desired. An alias pointing at another copy disables the checkbox. Disable it in that copy first. If the old app is missing, inspect the alias in Finder before moving it out of Startup Items.
 4. If stopped, click **Start Server** locally when ready. The existing URL still works. The name `pink-mac.home.arpa` remains the certificate name for compatibility with existing DNS mappings. Previously trusted public certificates continue to work on the same installation.
 
@@ -21,7 +23,7 @@ One PowerPC application serves [57 native tools](native-extensions.md) directly 
 
 ## First launch
 
-1. Copy Classic MCP to a local disk retaining both forks. Expand `ClassicMCP-0.5.2.bin` with StuffIt Expander if necessary. Keep the [previous mTLS app](legacy-mtls-history.md), its `MCP Identity` and unlock code separate. This build uses its own preferences. An existing HTTPS + bearer profile from `9f4cfd7` keeps both protections.
+1. Copy Sprout to a local disk retaining both forks. Expand `Sprout-0.5.3.bin` with StuffIt Expander if necessary. Keep the [previous mTLS app](legacy-mtls-history.md), its `MCP Identity` and unlock code separate. This build uses its own preferences. An existing HTTPS + bearer profile from `9f4cfd7` keeps both protections.
 2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings. No setup value or certificate is needed for the factory mode.
 3. Check that you are on a trusted private network, then click **Start Server** in the foreground status window. It starts immediately with the saved settings. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
@@ -49,7 +51,7 @@ The first native HTTPS experiment in `52da78f` used 19862, immediately following
 
 1. Set the Mac’s date, time and time zone. Select **Use HTTPS** and **Set Up Keys…**. Generate 256 unique random bytes, for example with `openssl rand -hex 256` in a private terminal on a trusted modern computer. Transfer the 512 hex digits privately. Keep them out of chats, shared folders, logging and clipboard managers. Never reuse the value, a password or a sample.
 2. Type the digits or use **Edit → Paste**. A paste accepts whitespace and clears the classic Clipboard on success. Choose **Create Keys** or press Return. The app generates this installation’s issuer, server key and certificate on the Mac. Discard all copies of the initial value. Anyone who retained it may be able to reproduce the credentials.
-3. Choose **OK**. Reopen Preferences while stopped. **Export Certificate** (Command-E) creates `ClassicMCP.pem` on the Desktop and refuses to overwrite an existing file. It contains only the public CA. Transfer it to the client and [verify the fingerprint](#client-trust) against the local display before trusting it.
+3. Choose **OK**. Reopen Preferences while stopped. **Export Certificate** (Command-E) creates `Sprout.pem` on the Desktop and refuses to overwrite an existing file. It contains only the public CA. Transfer it to the client and [verify the fingerprint](#client-trust) against the local display before trusting it.
 4. The server uses TLS 1.3 at `https://pink-mac.home.arpa:19862/mcp`. Point that name at the IP address shown in Preferences. Only the chosen protocol listens. TLS failure never selects HTTP.
 
 **Launch at startup** tells Finder to open the application when the Mac starts. Space toggles the checkbox when no text field is active. By itself this leaves the server stopped.
@@ -58,23 +60,31 @@ The first native HTTPS experiment in `52da78f` used 19862, immediately following
 
 Use automatic start only on a trusted private LAN. Each launch uses the current eligible interface. If TCP/IP is unavailable, the port is busy or the saved configuration fails validation, the server stays stopped. Correct the problem and start it locally. Neither **Stop Server** nor a network change triggers an automatic restart.
 
-The [startup code](../native/classic/startup.c) uses the active System Folder’s Startup Items. It creates and resolves a [Finder application alias](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-459.html) in Temporary Items, then moves it into place. It checks ownership, catalog IDs, file type and target with a quick [Alias Manager search](https://leopard-adc.pepas.com/documentation/mac/pdf/Files/AliasManager.pdf). Conflicting files, duplicates and unresolved aliases are left alone. Inspection is bounded to 512 entries and 32 KiB per candidate resource fork. Turn startup off before replacing the application.
+The [startup code](../native/classic/startup.c) uses the active System Folder’s Startup Items. It creates a `Sprout Startup` item and resolves the [Finder application alias](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-459.html) in Temporary Items, then moves it into place. It checks ownership, catalog IDs, file type and target with a quick [Alias Manager search](https://leopard-adc.pepas.com/documentation/mac/pdf/Files/AliasManager.pdf). Conflicting files, duplicates and unresolved aliases are left alone. Inspection is bounded to 512 entries and 32 KiB per candidate resource fork. Turn startup off before replacing the application.
 
 **Shortcuts.** With Server Status in front, **File → Start Server** or **Stop Server** uses Command-L. Command-L can also stop a running server from Preferences. Command-S does nothing. Command-I shows About. Both About and Clear Log allow the server to keep responding. Return confirms the front dialog, Escape or closing cancels. In Preferences, Command-T switches transport, Command-B toggles bearer authentication, Command-P selects the port, Command-G generates a token, Command-E uses the primary certificate action and Command-R opens replacement setup. Stop the server before changing settings.
+
+### About Sprout
+
+Choose **Apple → About Sprout…** or press **Command-I** with Sprout in front. The version matches Finder’s Get Info and the version returned to MCP clients. The server keeps responding while the window is open. Click **OK** or press Return or Escape to close it.
+
+![About Sprout on Mac OS 9.2.1](sprout-about.png)
 
 ### Interface references
 
 The status panel and separate log follow the compact server windows in the user's OS 9 reference. Preferences uses real Window, Control and Menu Manager objects, native checkbox and button definitions, a system font for headings, Geneva for notes and Monaco for exact values. The masked field, rules, labels and default ring use QuickDraw. [Apple’s Appearance Manager guidance](https://dev.os9.ca/techpubs/new/ProgWithAppearanceMgr/Appearance.8.html), [Platinum layout measurements](https://macrewind.com/techpubs/mac-os-8-human-interface-guidelines/control-layout-guidelines/) and [button behavior](https://dev.os9.ca/techpubs/mac/HIGuidelines/HIGuidelines-146.html) informed the implementation. The default and cancel buttons are 58 by 20 pixels with a 12-pixel gap.
 
-Period comparisons included [Finder Preferences](https://vintageapple.org/macbooks/pdf/Mac_OS_9_The_Complete_Reference_2000.pdf#page=99), [Internet Explorer 5 on Mac](https://help.juno.com/support/browser/msie52-start.html) and [Sherlock 2](https://vintageapple.org/macbooks/pdf/Mac_OS_9__Book_2000.pdf#page=193). Classic MCP has few enough settings for four short, labeled groups in one 426 × 388 content area. All fit at 640 × 480. Platform checks used **Mac OS 9.2.1** in QEMU. The earlier Mac OS 8 interface references do not establish Mac OS 8 binary compatibility or theme support.
+Period comparisons included [Finder Preferences](https://vintageapple.org/macbooks/pdf/Mac_OS_9_The_Complete_Reference_2000.pdf#page=99), [Internet Explorer 5 on Mac](https://help.juno.com/support/browser/msie52-start.html) and [Sherlock 2](https://vintageapple.org/macbooks/pdf/Mac_OS_9__Book_2000.pdf#page=193). Sprout has few enough settings for four short, labeled groups in one 426 × 388 content area. All fit at 640 × 480. Platform checks used **Mac OS 9.2.1** in QEMU. The earlier Mac OS 8 interface references do not establish Mac OS 8 binary compatibility or theme support.
+
+For About Sprout, we compared **About This Computer** in Finder and **About SimpleText** in SimpleText 1.4 on Mac OS 9.2.1. The dialog uses the same 32-pixel icon as Finder, a small Geneva caption and the standard default button. Apple’s [About box guidance](https://dev.os9.ca/techpubs/mac/HIGuidelines/HIGuidelines-98.html) and [Dialog Manager reference](https://dev.os9.ca/techpubs/new/DialogMgr8Ref/DialogMgrRef.4.html) describe the menu placement and color port. The matching `dctb` resource keeps the icon in color.
 
 ### Switching applications and using menus
 
 After `activate_app`, the server checks the front process before returning success. If a connection drops, check `get_front_window` on a new connection before issuing another action. A missing application gives a Mac OS error. When a document may still be opening, use `wait_for_window` with an owner, title and timeout.
 
-A mouse click on a menu title can leave Mac OS 9 tracking that menu while other applications cannot respond. Classic MCP declines `click` in the menu bar. Use `get_menu_items`, then `menu_select` for a unique Command shortcut or `key_press` for the appropriate key combination. A menu that is already tracking may require a local Escape. Check the result before retrying a timed-out action.
+A mouse click on a menu title can leave Mac OS 9 tracking that menu while other applications cannot respond. Sprout declines `click` in the menu bar. Use `get_menu_items`, then `menu_select` for a unique Command shortcut or `key_press` for the appropriate key combination. A menu that is already tracking may require a local Escape. Check the result before retrying a timed-out action.
 
-An installer on physical hardware sometimes accepted a click before its next window or volume appeared. Another read could lose its socket during that transition. After a click, drag, key, typed text, menu command or application event, Classic MCP 0.4.3 and later send the result with `Connection: close`. Clients can use a fresh connection for the next observation. A lost reply leaves the action’s outcome unknown. After a mount or eject command, use [`wait_for_volume`](native-extensions.md#waiting-for-a-volume) before repeating input. For other actions, check `get_window_controls` or `screenshot`. These observations do not establish the cause of a particular disconnect.
+An installer on physical hardware sometimes accepted a click before its next window or volume appeared. Another read could lose its socket during that transition. After a click, drag, key, typed text, menu command or application event, Sprout 0.4.3 and later send the result with `Connection: close`. Clients can use a fresh connection for the next observation. A lost reply leaves the action’s outcome unknown. After a mount or eject command, use [`wait_for_volume`](native-extensions.md#waiting-for-a-volume) before repeating input. For other actions, check `get_window_controls` or `screenshot`. These observations do not establish the cause of a particular disconnect.
 
 `quit_app` and a quit sent by `send_appleevent` acknowledge sending an Apple event. The target can ignore the event, delay exit, or display a modal dialog. Check `wait_for_process` with `state` set to `exited`, `wait_for_dialog` and the screen. A restart-only dialog may require local intervention. There is no force-quit tool.
 
@@ -88,11 +98,11 @@ This requires the foreground app to allow system tasks. It cannot recover a hung
 
 ### Server Status and Request Log
 
-![Running HTTP on the isolated guest](classic-status.png)
+![Running HTTP on the isolated guest](sprout-status.png)
 
 The 320 × 86 panel shows **Server Running** with a green lamp or **Server Stopped** with a red lamp. The lamp indicates listener state only. The status window displays the MCP URL as plain text. The two buttons control the log window and listener. Open **Edit → Preferences…** or press Command-comma for connection settings. Edit → Copy or Command-C copies the address while that window is in front. Command-L toggles the listener. There is no session expiry. Individual requests, idle sockets, incomplete uploads and waits remain bounded. Request and error counts restart when you quit.
 
-Classic MCP installs a native menu bar with an Apple menu, File, Edit and Window. Mac OS supplies Help and the Application menu. [AppendResMenu](https://macrewind.com/techpubs/mac-toolbox/appendresmenu/) populates the Apple menu with this Mac's Apple Menu Items. The earlier build inserted only three application menus and omitted the Apple menu. The OS 9 desktop still draws the actual list of running apps. An MCP menu query may return blank labels for dynamically drawn Apple Menu Items. To verify them, open the Apple menu locally, launch Calculator and quit it. With SimpleText also open, switch between Finder, Classic MCP and SimpleText using the menu at the right edge.
+Sprout installs a native menu bar with an Apple menu, File, Edit and Window. Mac OS supplies Help and the Application menu. [AppendResMenu](https://macrewind.com/techpubs/mac-toolbox/appendresmenu/) populates the Apple menu with this Mac's Apple Menu Items. The earlier build inserted only three application menus and omitted the Apple menu. The OS 9 desktop still draws the actual list of running apps. An MCP menu query may return blank labels for dynamically drawn Apple Menu Items. To verify them, open the Apple menu locally, launch Calculator and quit it. With SimpleText also open, switch between Finder, Sprout and SimpleText using the menu at the right edge.
 
 ![Client IP, method or tool, result and log controls](classic-log.png)
 
@@ -103,7 +113,7 @@ Classic MCP installs a native menu bar with an Apple menu, File, Edit and Window
 
 ![The accepted request for a file that does not exist](classic-detail.png)
 
-Classic MCP automatically saves each accepted incoming JSON-RPC body, up to the existing 49,152-byte protocol limit, starting with the first request. This applies on a fresh install and on upgrade regardless of the old checkbox. The journal has no automatic expiry. **Clear Log** asks for confirmation and clears completed records. Quit keeps them. It does not erase the Clipboard, backups or unallocated disk space.
+Sprout automatically saves each accepted incoming JSON-RPC body, up to the existing 49,152-byte protocol limit, starting with the first request. This applies on a fresh install and on upgrade regardless of the old checkbox. The journal has no automatic expiry. **Clear Log** asks for confirmation and clears completed records. Quit keeps them. It does not erase the Clipboard, backups or unallocated disk space.
 
 **Privacy.** The journal contains unencrypted text and can include paths, uploads, typed input, clipboard contents and credentials supplied as application data. HTTP headers, rejected or malformed bodies, successful response data and the server's key material stay out of the log. If the configured bearer token appears literally in the body, the disk copy masks that exact string with asterisks. No general secret filtering is applied to user data. Protect the disk and restrict who can control the desktop.
 
@@ -131,40 +141,40 @@ Keep all clients and the Mac on the same trusted private subnet. Never publish t
 
 1. Compare the **certificate** SHA-256 fingerprint to both lines in the Mac's local Preferences window. Ignore colons and case. A hash of the text file itself will differ. Reject any mismatch, including when the file arrived via a trusted share. The commands below use [OpenSSL x509](https://docs.openssl.org/3.0/man1/openssl-x509/) or Node 22. Run one from the directory containing the exported PEM.
 2. Give the verified file to the individual client. Keep TLS validation on. A CA trusted by a whole OS or process can affect other connections too. Prefer an isolated client profile and protect the PEM from substitution.
-3. Map `pink-mac.home.arpa` to the IP displayed by Classic MCP in private DNS, or add a hosts entry on the client. For example, `192.168.1.42 pink-mac.home.arpa`. On macOS and Linux the file is `/etc/hosts`. On Windows it is `%SystemRoot%\System32\drivers\etc\hosts`. Use the real current address. Keep the URL `https://pink-mac.home.arpa:19862/mcp`. The certificate identifies this DNS name. TLS clients should use it even when the address changes. The name uses the [private home namespace](https://www.rfc-editor.org/rfc/rfc8375.html).
+3. Map `pink-mac.home.arpa` to the IP displayed by Sprout in private DNS, or add a hosts entry on the client. For example, `192.168.1.42 pink-mac.home.arpa`. On macOS and Linux the file is `/etc/hosts`. On Windows it is `%SystemRoot%\System32\drivers\etc\hosts`. Use the real current address. Keep the URL `https://pink-mac.home.arpa:19862/mcp`. The certificate identifies this DNS name. TLS clients should use it even when the address changes. The name uses the [private home namespace](https://www.rfc-editor.org/rfc/rfc8375.html).
 4. Enable certificate verification and use the same DNS name in the URL. If **Require bearer token** is checked, set the Authorization header on every request. With that option off, omit Authorization entirely. Unexpected, duplicated or malformed credentials fail.
 
 ```sh
 # macOS or Linux with OpenSSL
-openssl x509 -in ClassicMCP.pem -noout -fingerprint -sha256
+openssl x509 -in Sprout.pem -noout -fingerprint -sha256
 
 # Windows PowerShell, macOS or Linux with Node 22
-node -e "console.log(new (require('node:crypto').X509Certificate)(require('node:fs').readFileSync('ClassicMCP.pem')).fingerprint256)"
+node -e "console.log(new (require('node:crypto').X509Certificate)(require('node:fs').readFileSync('Sprout.pem')).fingerprint256)"
 ```
 
 ### Connection examples
 
 These are **local client** examples. A cloud-only connector cannot reach a private LAN address. The guest accepts native clients without an Origin header. Avoid browser connectors or public forwarding. MCP traffic can stay local while a client still sends results to its model provider. Consider what is visible on the Mac before giving an agent control.
 
-For the factory mode, substitute the actual HTTP URL in either client. In the Claude Code JSON below remove the `headers` property and the preceding comma. In the Codex command omit `--bearer-token-env-var CLASSIC_MCP_TOKEN`. No CA variables are needed for HTTP. In HTTPS mode without a token, keep CA trust and omit the token options. When connecting over HTTP with a token, use a disposable secret appropriate for an isolated lab.
+For the factory mode, substitute the actual HTTP URL in either client. In the Claude Code JSON below remove the `headers` property and the preceding comma. In the Codex command omit `--bearer-token-env-var SPROUT_TOKEN`. No CA variables are needed for HTTP. In HTTPS mode without a token, keep CA trust and omit the token options. When connecting over HTTP with a token, use a disposable secret appropriate for an isolated lab.
 
 ```sh
 # Example only. These commands would register the server in the chosen client.
-claude mcp add --transport http classic http://192.168.1.42:19862/mcp
-codex mcp add classic --url http://192.168.1.42:19862/mcp
+claude mcp add --transport http sprout http://192.168.1.42:19862/mcp
+codex mcp add sprout --url http://192.168.1.42:19862/mcp
 ```
 
 The following examples use **HTTPS with a token**. The [QEMU suite](#reproduce-the-qemu-test) connects with the TypeScript MCP SDK. The CLI commands are setup examples. No desktop settings are needed for the tests.
 
-**Claude Code.** The [MCP configuration guide](https://code.claude.com/docs/en/mcp) covers HTTP servers, header values and environment expansion. For [custom CA trust](https://code.claude.com/docs/en/network-config) set `NODE_EXTRA_CA_CERTS` before launching the client. Supply `CLASSIC_MCP_TOKEN` via a private prompt or password manager in that same environment. In a trusted project's `.mcp.json`, merge the `classic` entry with any existing `mcpServers`. The environment reference keeps the token out of the JSON file. Review the trust of the project and tools before enabling them.
+**Claude Code.** The [MCP configuration guide](https://code.claude.com/docs/en/mcp) covers HTTP servers, header values and environment expansion. For [custom CA trust](https://code.claude.com/docs/en/network-config) set `NODE_EXTRA_CA_CERTS` before launching the client. Supply `SPROUT_TOKEN` via a private prompt or password manager in that same environment. In a trusted project's `.mcp.json`, merge the `sprout` entry with any existing `mcpServers`. The environment reference keeps the token out of the JSON file. Review the trust of the project and tools before enabling them.
 
 ```json
 {
   "mcpServers": {
-    "classic": {
+    "sprout": {
       "type": "http",
       "url": "https://pink-mac.home.arpa:19862/mcp",
-      "headers": { "Authorization": "Bearer ${CLASSIC_MCP_TOKEN}" }
+      "headers": { "Authorization": "Bearer ${SPROUT_TOKEN}" }
     }
   }
 }
@@ -174,19 +184,19 @@ The following examples use **HTTPS with a token**. The [QEMU suite](#reproduce-t
 
 ```sh
 # macOS / Linux example, for a future local client shell
-export NODE_EXTRA_CA_CERTS="$PWD/ClassicMCP.pem"   # Claude Code or Node
-export CODEX_CA_CERTIFICATE="$PWD/ClassicMCP.pem"  # Codex
-# Load CLASSIC_MCP_TOKEN privately first. This command registers a server.
-codex mcp add classic --url https://pink-mac.home.arpa:19862/mcp --bearer-token-env-var CLASSIC_MCP_TOKEN
+export NODE_EXTRA_CA_CERTS="$PWD/Sprout.pem"   # Claude Code or Node
+export CODEX_CA_CERTIFICATE="$PWD/Sprout.pem"  # Codex
+# Load SPROUT_TOKEN privately first. This command registers a server.
+codex mcp add sprout --url https://pink-mac.home.arpa:19862/mcp --bearer-token-env-var SPROUT_TOKEN
 ```
 
 ```powershell
 # Windows PowerShell environment for the chosen client
-$env:NODE_EXTRA_CA_CERTS = (Resolve-Path .\ClassicMCP.pem).Path
-$env:CODEX_CA_CERTIFICATE = (Resolve-Path .\ClassicMCP.pem).Path
+$env:NODE_EXTRA_CA_CERTS = (Resolve-Path .\Sprout.pem).Path
+$env:CODEX_CA_CERTIFICATE = (Resolve-Path .\Sprout.pem).Path
 ```
 
-The optional one-shot diagnostic client supports four explicit modes. For example, run `node tools/classic-mcp.mjs check 192.168.1.42 http` for a new installation. Replace the IP and final argument to match the Mac. Select `http-bearer`, `https` or `https-bearer` as appropriate. Supply `CLASSIC_MCP_CA_FILE` for HTTPS and `CLASSIC_MCP_TOKEN` privately for bearer mode. For a custom port prefix the command with `CLASSIC_MCP_PORT=60443` (substitute the saved port). Omitting the mode outside QEMU retains the previous diagnostic default of `https-bearer`. It never retries under a different security policy.
+The optional one-shot diagnostic client supports four explicit modes. For example, run `node tools/sprout.mjs check 192.168.1.42 http` for a new installation. Replace the IP and final argument to match the Mac. Select `http-bearer`, `https` or `https-bearer` as appropriate. Supply `SPROUT_CA_FILE` for HTTPS and `SPROUT_TOKEN` privately for bearer mode. For a custom port prefix the command with `SPROUT_PORT=60443` (substitute the saved port). Omitting the mode outside QEMU retains the previous diagnostic default of `https-bearer`. It never retries under a different security policy. The previous `CLASSIC_MCP_TOKEN`, `CLASSIC_MCP_CA_FILE` and `CLASSIC_MCP_PORT` names still work with the diagnostic client.
 
 ### DHCP and local scope
 
@@ -194,7 +204,7 @@ While connected, call [`get_network_info`](native-extensions.md#network-informat
 
 The app uses [Open Transport interface settings](https://dev.os9.ca/techpubs/mac/OpenTransport/OpenTransport-140.html) to bind one [private IPv4](https://www.rfc-editor.org/rfc/rfc1918#section-3) address on the selected TCP port (default 19862). It allows peers in the connected subnet, restricted further to the same /24. A missing or malformed netmask, public address, self, subnet broadcast or network address fails closed. The server rejects Origin headers, unexpected Host values and common proxy forwarding headers. An HTTP Host must match the bound address or the fixed server name with the exact port. Clients may omit only the standard port for the selected scheme (HTTP 80 or HTTPS 443). See the [MCP Streamable HTTP security considerations](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Local networks and IP filters alone do not establish client identity.
 
-While running, Classic MCP checks the interface about once a second and before authorizing requests. An address change, netmask change or lookup failure stops the server. Check that you trust the new network before choosing **Start Server** locally. If the address was temporarily unavailable when Classic MCP stopped, open Preferences to read the new address. The status URL updates on Start. Update an HTTP client’s IP URL or update the HTTPS name in private DNS or the client’s hosts file. The certificate and token can stay the same. This prototype has a single fixed DNS name. It cannot distinguish trusted devices from other machines on the same LAN, or reliably identify a forwarding device that rewrites source addresses. Never forward this port.
+While running, Sprout checks the interface about once a second and before authorizing requests. An address change, netmask change or lookup failure stops the server. Check that you trust the new network before choosing **Start Server** locally. If the address was temporarily unavailable when Sprout stopped, open Preferences to read the new address. The status URL updates on Start. Update an HTTP client’s IP URL or update the HTTPS name in private DNS or the client’s hosts file. The certificate and token can stay the same. This prototype has a single fixed DNS name. It cannot distinguish trusted devices from other machines on the same LAN, or reliably identify a forwarding device that rewrites source addresses. Never forward this port.
 
 ## Storage and recovery
 
@@ -244,13 +254,13 @@ When the first phase **finishes**, read the two public fingerprint lines from th
 
 ```sh
 tools/classic-suite.sh trust "$FP"
-# Wait for Finder to launch Classic MCP and show Server Running.
+# Wait for Finder to launch Sprout and show Server Running.
 tools/classic-suite.sh second
 # Wait for Finder alone on the third boot, on the new subnet.
 tools/classic-suite.sh third
 ```
 
-The trust phase repeats the workflows over HTTPS with and without a bearer token. It enables both startup options and checks that only the custom port responds. The second boot connects without a Start command, checks HTTPS, bearer authentication, the alias and the copied URL, then disables both options. On the third boot verify that Finder is frontmost and Classic MCP is absent. The test starts the local copy manually after the IP change and checks the original trust, bearer, port and absence of the alias. It then switches the guest to HTTP at the default port, checks that the token is still required, turns it off and verifies the copied address. The first phase also saves the two synthetic documentation windows under `scratch/classic/guest-*.png`. Normal shutdown removes the temporary overlay, fixture token, CD and CA. Check that `scratch/classic/live` and `scratch/classic/lab.sock` are gone.
+The trust phase repeats the workflows over HTTPS with and without a bearer token. It enables both startup options and checks that only the custom port responds. The second boot connects without a Start command, checks HTTPS, bearer authentication, the alias and the copied URL, then disables both options. On the third boot verify that Finder is frontmost and Sprout is absent. The test starts the local copy manually after the IP change and checks the original trust, bearer, port and absence of the alias. It then switches the guest to HTTP at the default port, checks that the token is still required, turns it off and verifies the copied address. The first phase also saves the two synthetic documentation windows under `scratch/classic/guest-*.png`. Normal shutdown removes the temporary overlay, fixture token, CD and CA. Check that `scratch/classic/live` and `scratch/classic/lab.sock` are gone.
 
 ### Single-boot smoke test
 
@@ -258,7 +268,7 @@ Without the previous binary, run `tools/classic-qemu.sh 2`. In the second termin
 
 ```sh
 export CLASSIC_MCP_LAB_MODE=http
-node tools/native-qmp.mjs close-windows select-cd open select-classic open
+node tools/native-qmp.mjs close-windows select-cd open select-sprout open
 node tools/classic-boundary.mjs closed
 node tools/native-qmp.mjs toggle-server
 node tools/classic-sdk.mjs
@@ -290,10 +300,10 @@ The test uses RGB checksums of fixed English labels, so a different theme, font 
 
 Use a fresh `tools/classic-qemu.sh clock` run. The overlay boots with three emulated dates. No host clock setting changes. In a second terminal use `export NATIVE_CLASSIC=1 CLASSIC_MCP_LAB_MODE=http CLASSIC_MCP_PORT=19862` and `q() { node tools/native-qmp.mjs "$@"; }`. Wait for the Finder on each boot. On the first boot dismiss the completed disk check if present. Inspect `scratch/classic/check.png` after each screen command.
 
-1. In 2024, run `q close-windows select-cd open select-classic open preferences toggle-https export-certificate setup-keys close-preferences preferences screen`. Confirm expiry in 2025. Use `q cancel-preferences status-window quit-app power-key return` to reboot.
-2. In 2015, run `q close-windows select-cd open select-classic open toggle-server preferences export-certificate screen`. Expect an invalid clock and a disabled server. Check `node tools/classic-boundary.mjs closed`, then reboot the same way.
+1. In 2024, run `q close-windows select-cd open select-sprout open preferences toggle-https export-certificate setup-keys close-preferences preferences screen`. Confirm expiry in 2025. Use `q cancel-preferences status-window quit-app power-key return` to reboot.
+2. In 2015, run `q close-windows select-cd open select-sprout open toggle-server preferences export-certificate screen`. Expect an invalid clock and a disabled server. Check `node tools/classic-boundary.mjs closed`, then reboot the same way.
 3. With the current clock, repeat the launch and closed check. Expect expiry. Run `q replace-certificate setup-keys cancel-preferences toggle-server preferences screen` and verify cancellation restored the old expiry and the listener is still closed.
-4. Run `q replace-certificate setup-keys close-preferences status-window quit-app select-classic open preferences export-certificate screen`. The relaunched app must show a new expiration and fingerprint and remain stopped. Run `tools/classic-suite.sh clock-trust FINGERPRINT` using the 64 digits from that display. This checks the public root, requests the tool list over verified HTTPS, checks the exported certificate, and shuts the lab down.
+4. Run `q replace-certificate setup-keys close-preferences status-window quit-app select-sprout open preferences export-certificate screen`. The relaunched app must show a new expiration and fingerprint and remain stopped. Run `tools/classic-suite.sh clock-trust FINGERPRINT` using the 64 digits from that display. This checks the public root, requests the tool list over verified HTTPS, checks the exported certificate, and shuts the lab down.
 
 ### Test a live eject and remount
 
@@ -310,6 +320,14 @@ The [test](../tools/classic-volume-test.mjs) starts each MCP wait before driving
 For a quick default-HTTP run, use the single-boot smoke commands above with `tools/classic-qemu.sh volume` in terminal 1. In terminal 2, substitute `node tools/classic-volume-test.mjs` for `node tools/classic-ui-test.mjs --workflow`.
 
 ## Verification
+
+### Sprout 0.5.3
+
+`Sprout-0.5.3.bin` is 735,360 bytes. Its SHA-256 is `7866d75224fb2ff75321d02ae8a8c2c77d907c1e8b71b45e8efea1614a8b31db`. The PowerPC application keeps creator `McPk`. The package checks compare the Finder name, About menu, dialog, color table, version, icon family and both forks with the build.
+
+On disposable Mac OS 9.2.1 guests, the rename passed all 57 tools over HTTP and HTTPS, each with and without a bearer token. The three-boot test read a 0.4.9 journal, verified certificate export and trust, started Sprout through an alias on port 60443, disabled startup and reconnected on a second subnet.
+
+After the About layout changed, the final package passed the 57-tool HTTP workflow again. Both the Apple menu and Command-I opened the window. The MCP client received a ping reply, inspected the controls and captured the dialog while it remained open. OK, Return and Escape dismissed it. These checks used QEMU with restricted loopback forwarding. This build has not been tested on a physical Mac.
 
 ### Classic MCP 0.5.2
 

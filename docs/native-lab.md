@@ -1,6 +1,6 @@
 # Historical two-tool HTTP lab
 
-> This page describes the isolated first experiment. See [Classic MCP for Mac OS 9](classic-mcp.md) for the current standalone server and the [current test procedure](classic-mcp.md#reproduce-the-qemu-test).
+> This page describes the isolated first experiment. See [Sprout for Mac OS 9](sprout.md) for the current standalone server and the [current test procedure](sprout.md#reproduce-the-qemu-test).
 
 This page records the two-tool HTTP baseline at `b0a3b63`. The [native 30-tool port](native-tools.md) has since passed offline tests in a separate PowerPC app. The HTTP permission set remains unchanged. The [separate HTTPS lab](native-https.md) now supports authenticated access to the 30 native tools in QEMU.
 

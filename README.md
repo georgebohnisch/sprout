@@ -1,21 +1,28 @@
-# <img src="assets/sprout/mark-32.png" alt="" width="32" height="32"> Classic MCP
+<p align="center">
+  <img src="assets/sprout/readme.svg" width="128" height="128" alt="">
+</p>
 
-Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **57 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
+<h1 align="center">Sprout</h1>
 
-[Install](#install) · [Request log](#request-log) · [Connect](#connect-a-local-client) · [Tools](#tools) · [Build](#build-from-source) · [Test](#tests) · [Detailed guide](docs/classic-mcp.md)
+Sprout is a native [Model Context Protocol](https://modelcontextprotocol.io/) server for PowerPC Macs running Mac OS 9. Its **57 tools** let an MCP client see the screen, control the mouse and keyboard, launch applications, transfer files and run AppleScript. One Mac application handles everything over HTTP or HTTPS on your local network. No helper or shared folder is required.
 
-![Classic MCP running in an isolated Mac OS 9 guest](docs/classic-status.png)
+[Install](#install) · [Request log](#request-log) · [Connect](#connect-a-local-client) · [Tools](#tools) · [Build](#build-from-source) · [Test](#tests) · [Detailed guide](docs/sprout.md)
+
+![Sprout running in an isolated Mac OS 9 guest](docs/sprout-status.png)
 
 > **Private LAN only.** By default the application opens stopped and uses unencrypted HTTP without authentication. When the server is running, anyone on the allowed subnet can operate the Mac and run **AppleScript with your privileges**. Only use trusted clients on an isolated network. For private work, enable **HTTPS and a bearer token**.
 
 ## Install
 
-1. Use the key-free **`ClassicMCP-0.5.2.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
-2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
-3. Open **Classic MCP**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
-4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Upgrading from 0.4.9 through 0.5.1 keeps the port, token, HTTPS identity and request history. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading).
+**Upgrading?** Turn off **Launch at startup** in the previous copy and quit it first. Sprout keeps the connection settings, certificates and request history from versions 0.4.9 through 0.5.2. Re-enable startup in Sprout if desired. [Upgrade and rollback notes](docs/sprout.md#upgrading)
 
-**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. All 57 tools ran on a physical Mac OS 9.2.1 iMac with 0.5.0. The modal dialog changes in 0.5.2 still need a hardware pass. Mac OS 8 compatibility is unverified. There is no 68K build.
+1. Use **`Sprout-0.5.3.bin`** from a verified build or [build the MacBinary package](#build-from-source).
+2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
+3. Open **Sprout**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
+
+To check which version is running, choose [**About Sprout…**](docs/sprout.md#about-sprout) from the Apple menu or press Command-I.
+
+**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. All 57 tools ran on a physical Mac OS 9.2.1 iMac with 0.5.0. Sprout 0.5.3 has not yet been tested on physical hardware. Mac OS 8 compatibility is unverified. There is no 68K build.
 
 ## Preferences
 
@@ -28,12 +35,12 @@ Stop the server before editing. **OK** saves, **Cancel** discards edits. Start a
 | Port | 19862 | Enter 1–65535 in decimal. A busy port fails visibly. Update your client to match. |
 | Use HTTPS | Off | Set up a per-installation identity, export the public CA and verify its displayed fingerprint. Only the selected transport listens. |
 | Require bearer token | Off | Supply a unique 32-digit hexadecimal token or generate one after key setup. Use the Authorization header on every request. HTTP exposes tokens to observers. |
-| Launch at startup | Off | Puts an alias in Startup Items so Finder opens Classic MCP when the Mac starts. |
-| Start server on launch | Off | Starts listening with the saved settings each time Classic MCP opens. |
+| Launch at startup | Off | Puts an alias in Startup Items so Finder opens Sprout when the Mac starts. |
+| Start server on launch | Off | Starts listening with the saved settings each time Sprout opens. |
 
-For hands-free startup, enable both options and click **OK**. Saving leaves the server stopped until you click **Start Server** or relaunch the app. If the network changes while Classic MCP is running, restart the server locally.
+For hands-free startup, enable both options and click **OK**. Saving leaves the server stopped until you click **Start Server** or relaunch the app. If the network changes while Sprout is running, restart the server locally.
 
-Preferences shows the certificate expiry date. To renew, choose **Replace Keys…**, supply fresh random input and click **OK**. Export the new public CA and [verify it on each client](docs/classic-mcp.md#client-trust). For a clock warning, correct the Mac’s date and time zone first and choose **Retry Clock**. Command-L starts or stops the server from Server Status. Command-S has no server action.
+Preferences shows the certificate expiry date. To renew, choose **Replace Keys…**, supply fresh random input and click **OK**. Export the new public CA and [verify it on each client](docs/sprout.md#client-trust). For a clock warning, correct the Mac’s date and time zone first and choose **Retry Clock**. Command-L starts or stops the server from Server Status. Command-S has no server action.
 
 ## Request log
 
@@ -41,22 +48,22 @@ Click **Show Log** or choose **Window → Request Log** (Command-2) to see the t
 
 ![Request Log with a failed read_text call selected above several successful requests](docs/classic-log.png)
 
-Double-click a row or select it and click **View Request** to open **Request Detail**. The selected `read_text` call failed because the file was missing. The viewer opens on the [error message](docs/classic-mcp.md#inspect-a-failure). Click **Request** to see the JSON-RPC body shown below, or **Error** to switch back.
+Double-click a row or select it and click **View Request** to open **Request Detail**. The selected `read_text` call failed because the file was missing. The viewer opens on the [error message](docs/sprout.md#inspect-a-failure). Click **Request** to see the JSON-RPC body shown below, or **Error** to switch back.
 
 ![Request Detail showing the JSON-RPC body and file path for the selected read_text call](docs/classic-detail.png)
 
-**Privacy.** Classic MCP saves accepted request bodies in plaintext on the Mac even when the log window is hidden. They can contain uploaded files, typed text and AppleScript source. Keep secrets out of scripts. Headers and rejected bodies are excluded. History survives quit until you confirm **Clear Log**. [Storage, privacy and recovery](docs/classic-mcp.md#server-status-and-request-log).
+**Privacy.** Sprout saves accepted request bodies in plaintext on the Mac even when the log window is hidden. They can contain uploaded files, typed text and AppleScript source. Keep secrets out of scripts. Headers and rejected bodies are excluded. History survives quit until you confirm **Clear Log**. [Storage, privacy and recovery](docs/sprout.md#server-status-and-request-log).
 
 ## Connect a local client
 
 Choose a client that can reach the Mac directly on the same subnet. For factory settings, replace the example documentation address below with the **displayed URL**. Run only the command for your client. These examples register a server in [Claude Code](https://code.claude.com/docs/en/mcp) or [Codex CLI](https://developers.openai.com/codex/mcp/).
 
 ```sh
-claude mcp add --transport http classic http://192.0.2.9:19862/mcp
-codex mcp add classic --url http://192.0.2.9:19862/mcp
+claude mcp add --transport http sprout http://192.0.2.9:19862/mcp
+codex mcp add sprout --url http://192.0.2.9:19862/mcp
 ```
 
-For HTTPS, follow [key setup and client trust](docs/classic-mcp.md#client-trust) before connecting. Use the displayed DNS name and verify the public CA independently. No client certificate is required. For bearer mode, supply the token privately. See [Claude Code JSON, Codex and Windows examples](docs/classic-mcp.md#connection-examples). Omit Authorization completely in anonymous mode.
+For HTTPS, export `Sprout.pem` in Preferences and follow [key setup and client trust](docs/sprout.md#client-trust) before connecting. Use the displayed DNS name and verify the public CA independently. No client certificate is required. For bearer mode, supply the token privately. See [Claude Code JSON, Codex and Windows examples](docs/sprout.md#connection-examples). Omit Authorization completely in anonymous mode.
 
 The QEMU tests use the official TypeScript MCP client. CLI examples describe configuration and do not establish desktop or cloud connector support. A cloud-only connector cannot directly reach this private listener.
 
@@ -178,19 +185,19 @@ After triggering a mount, call `wait_for_volume` with `{"name":"Game CD","timeou
 ## How it works
 
 ```text
-Local MCP client → HTTP/1.1 POST /mcp → Classic MCP on PowerPC
-                                           ├── Open Transport, optional TLS 1.3
-                                           ├── JSON-RPC, tool schemas, disk journal
-                                           └── Mac Toolbox and Finder
+Local MCP client → HTTP/1.1 POST /mcp → Sprout on PowerPC
+                                        ├── Open Transport, optional TLS 1.3
+                                        ├── JSON-RPC, tool schemas, disk journal
+                                        └── Mac Toolbox and Finder
 ```
 
 The application is C with Rez resources. [System inventory](native/classic/inventory_mac.c) uses the Folder, Resource, Process and Font Managers. [AppleScript](native/classic/script.c) uses the installed Open Scripting Architecture component. [Dictionary lookup](native/classic/dictionary.c) reads static `aete` resources without launching the application. [Open Transport](native/transport.c) binds one private interface. [HTTP parsing](native/http.c) checks the authority, origin and credentials before [MCP dispatch](native/rpc.c). [Native tools](native/kit) use the same [Toolbox primitives](guest) as the original paired implementation. The event loop handles one request at a time and yields to Mac OS. Screenshots stream to PNG one row at a time. File operations, screen capture, search and inventory use [one shared 32 KiB workspace](native/kit/workspace.h). This reduces static memory by 96 KiB compared with 0.4.9. The log keeps 64 index entries in memory and pages request details from disk.
 
-The [PowerPC build](native/secure/CMakeLists.txt) links yyjson for JSON, zlib for PNG, Mbed TLS and TF-PSA-Crypto for HTTPS, and Monocypher for credential checks and memory wiping. The host uses Python and Pillow to compile Sprout, the [32-pixel Finder icon](assets/sprout/mark-32.png) and [16-pixel menu icon](assets/sprout/mark-16.png). Each is drawn at its final size using the Macintosh system palette. Python and Node are also used for tests. Neither runs in the server.
+The [PowerPC build](native/secure/CMakeLists.txt) links yyjson for JSON, zlib for PNG, Mbed TLS and TF-PSA-Crypto for HTTPS, and Monocypher for credential checks and memory wiping. The host uses Python and Pillow to package the [32-pixel Finder icon](assets/sprout/mark-32.png) and [16-pixel menu icon](assets/sprout/mark-16.png). Each is drawn at its final size using the Macintosh system palette. Python and Node are also used for tests. Neither runs in the server.
 
 ## Build from source
 
-Use a modern macOS build machine with Xcode Command Line Tools, Git, CMake, Ninja, Node 22, Python 3.11+ and the [Retro68 build prerequisites](https://github.com/autc04/Retro68#building-from-source). The following commands run from the checkout root in a fresh workspace. The [toolchain script](tools/toolchain.sh) pins Retro68 and builds the PowerPC compiler and open Multiversal interfaces. The [application build](tools/classic-build.sh) verifies the source archive hashes.
+Use a modern macOS build machine with Xcode Command Line Tools, Git, CMake, Ninja, Node 22, Python 3.11+ and the [Retro68 build prerequisites](https://github.com/autc04/Retro68#building-from-source). Start with a fresh checkout of [georgebohnisch/sprout](https://github.com/georgebohnisch/sprout) and run the following commands from its root. The [toolchain script](tools/toolchain.sh) pins Retro68 and builds the PowerPC compiler and open Multiversal interfaces. The [application build](tools/classic-build.sh) verifies the source archive hashes.
 
 ```sh
 mkdir -p scratch
@@ -213,7 +220,7 @@ node tools/classic-stage.mjs preview
 
 ## Tests
 
-In the same build shell, install test dependencies in scratch. Run the host checks and optional [three-boot QEMU suite](docs/classic-mcp.md#reproduce-the-qemu-test) with a standalone clone of your own bootable Mac OS 9 disk. Keep images, keys and personal settings out of Git.
+In the same build shell, install test dependencies in scratch. Run the host checks and optional [three-boot QEMU suite](docs/sprout.md#reproduce-the-qemu-test) with a standalone clone of your own bootable Mac OS 9 disk. Keep images, keys and personal settings out of Git.
 
 ```sh
 export TEST_PYTHON="$ICON_PYTHON"
@@ -225,19 +232,19 @@ tools/kit-test.sh
 "$TEST_PYTHON" -IB tests/classic_icons.py
 ```
 
-Host tests cover resource map parsing, exact text edits, inventory paging, filtering, version parsing, AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python suite also checks this guide’s local links, the release version and the historical paired implementation. QEMU exercises the guest UI, all 57 native tools in four transport and authentication combinations, startup and persistent state. The three-boot suite needs the [pinned 0.4.9 package](docs/classic-mcp.md#terminal-1) for its upgrade check and an independent fingerprint check for HTTPS. The [single-boot smoke test](docs/classic-mcp.md#single-boot-smoke-test) needs only the new app. A [separate volume test](docs/classic-mcp.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
+Host tests cover resource map parsing, exact text edits, inventory paging, filtering, version parsing, AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python suite also checks this guide’s local links, the release version and the historical paired implementation. QEMU exercises the guest UI, all 57 native tools in four transport and authentication combinations, startup and persistent state. The three-boot suite needs the [pinned 0.4.9 package](docs/sprout.md#terminal-1) for its upgrade check and an independent fingerprint check for HTTPS. The [single-boot smoke test](docs/sprout.md#single-boot-smoke-test) needs only the new app. A [separate volume test](docs/sprout.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
 
 ## Troubleshooting
 
 - **No connection** — Check the green running indicator, selected port and exact URL. A network change stops the listener. The client must share the private subnet and the same /24. Start again locally and update the address or the private DNS mapping.
 - **401, 403 or TLS error** — Check the token setting, exact Host, Mac clock, DNS name and verified CA. Browser Origin and proxy headers are refused. Keep certificate verification enabled.
-- **A dialog is blocking other tools** — Try a full or cropped `screenshot`, `mouse_move`, a single `click` or `key_press`. Check the next screenshot before sending more input. [Modal dialog limits](docs/classic-mcp.md#when-an-alert-holds-the-event-loop)
+- **A dialog is blocking other tools** — Try a full or cropped `screenshot`, `mouse_move`, a single `click` or `key_press`. Check the next screenshot before sending more input. [Modal dialog limits](docs/sprout.md#when-an-alert-holds-the-event-loop)
 - **An action timed out** — Reconnect and inspect the window, process list or mounted volumes before trying again. A click may already have taken effect. A modal dialog can delay or block quit. Avoid replaying input automatically.
 - **Lost a reply during an upload** — Reconnect and inspect the destination with `get_file_info` before sending more data. Verify both forks if a file was published. If no file was published, restart the transfer from offset zero with overwrite disabled. Avoid blindly repeating a chunk.
 - **Missing icon** — Check that you expanded the MacBinary locally. Preserve both forks and the Finder bundle flag. Finder may cache an earlier icon.
 
 ## Project and credits
 
-Contributions should include a small repeatable regression, especially for UI timing, memory use or file forks. See [verification results](docs/classic-mcp.md#verification) and [third-party notices](docs/credits.md). No project-wide license has been declared. Confirm artwork and MCP mark permissions before public distribution.
+Contributions should include a small repeatable regression, especially for UI timing, memory use or file forks. See [verification results](docs/sprout.md#verification) and [third-party notices](docs/credits.md). No project-wide license has been declared. Confirm artwork permissions before public distribution.
 
 Inspired by the [AgentBridge](https://github.com/SeanFDZ/agentbridge) project.

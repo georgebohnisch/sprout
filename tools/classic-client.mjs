@@ -9,7 +9,7 @@ import {port,hostname,readPrivate} from './classic-profile.mjs';
 
 export function route(ip,lab=false) {
   if (!isIPv4(ip) || (lab ? ip!=='127.0.0.1' : !/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(ip)))
-    throw new Error(lab ? 'Lab is loopback only' : 'Use the private IPv4 address displayed by Classic MCP.');
+    throw new Error(lab ? 'Lab is loopback only' : 'Use the private IPv4 address displayed by Sprout.');
   return (name,options,callback) => {
     if (name!==hostname || options.family===6) return callback(new Error('Unexpected destination'));
     if(options.all) callback(null,[{address:ip,family:4}]);
@@ -18,8 +18,8 @@ export function route(ip,lab=false) {
 }
 
 export function identity(dir,ip,lab) {
-  const ca=lab ? readPrivate(dir,'ca.crt') : readFileSync(process.env.CLASSIC_MCP_CA_FILE ?? process.env.PINK_CA_FILE);
-  if(!ca.length) throw new Error('Missing Classic MCP public CA');
+  const ca=lab ? readPrivate(dir,'ca.crt') : readFileSync(process.env.SPROUT_CA_FILE ?? process.env.CLASSIC_MCP_CA_FILE ?? process.env.PINK_CA_FILE);
+  if(!ca.length) throw new Error('Missing Sprout public CA');
   return {
     lookup:route(ip,lab), servername:hostname, family:4, ca,
     minVersion:'TLSv1.3', rejectUnauthorized:true, ALPNProtocols:['http/1.1'],
@@ -27,7 +27,7 @@ export function identity(dir,ip,lab) {
 }
 
 export function bearer(dir,lab) {
-  const token=lab ? readPrivate(dir,'fixture.key').toString() : process.env.CLASSIC_MCP_TOKEN ?? process.env.PINK_TOKEN;
+  const token=lab ? readPrivate(dir,'fixture.key').toString() : process.env.SPROUT_TOKEN ?? process.env.CLASSIC_MCP_TOKEN ?? process.env.PINK_TOKEN;
   if(typeof token!=='string'||!/^[0-9a-fA-F]{32}$/.test(token))
     throw new Error('Provide the 32-digit token from Preferences');
   return 'Bearer '+token;
@@ -89,7 +89,7 @@ export async function connect(dir,ip,lab=false,choice,observe) {
       });
     },
   });
-  const client=new Client({name:'classic-mcp-check',version:'1.0.0'},
+  const client=new Client({name:'sprout-check',version:'1.0.0'},
     {versionNegotiation:{mode:'auto',probe:{timeoutMs:10000}}});
   const close=async()=>{try{await client.close();}finally{agent.destroy();}};
   try {

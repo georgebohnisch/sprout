@@ -13,7 +13,7 @@ dns.lookup=route('127.0.0.1',true);
 syncBuiltinESMExports();
 const require=createRequire(new URL('../scratch/sdk/package.json',import.meta.url));
 const {Client,StreamableHTTPClientTransport}=require('@modelcontextprotocol/client');
-const client=new Client({name:'classic-mcp-sdk',version:'1.0.0'},
+const client=new Client({name:'sprout-sdk',version:'1.0.0'},
   {versionNegotiation:{mode:'auto',probe:{timeoutMs:10000}}});
 const transport=new StreamableHTTPClientTransport(endpoint,{
   requestInit:{headers:token?{Authorization:bearer(dir,true)}:{},redirect:'error'}
@@ -21,8 +21,8 @@ const transport=new StreamableHTTPClientTransport(endpoint,{
 try{
   await client.connect(transport);
   const info=client.getServerVersion();
-  assert.equal(info?.name,'ClassicMCP');
-  assert.equal(info.title,'Classic MCP');
+  assert.equal(info?.name,'Sprout');
+  assert.equal(info.title,'Sprout');
   assert.equal(info.version,appVersion);
   const {tools}=await client.listTools();
   checkCatalog(tools);

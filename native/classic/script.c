@@ -1,5 +1,5 @@
 /* Classic non-Carbon OSA. Resolve AppleScriptLib only for this request so
-   disabling the AppleScript extension cannot stop Classic MCP launching.
+   disabling the AppleScript extension cannot stop Sprout launching.
    The Retro68 Multiverse headers provide CFM and Apple events, but not OSA.h. */
 #include "bridge.h"
 #include "kit.h"

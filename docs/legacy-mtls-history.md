@@ -1,6 +1,6 @@
 # Historical Classic MCP mutual TLS build
 
-This record describes commit `9b98bb4` and its predecessors. Use that revision for its scripts, enrollment and update instructions. For the current application see [Classic MCP for Mac OS 9](classic-mcp.md). Do not mix these credential formats.
+This record describes commit `9b98bb4` and its predecessors. Use that revision for its scripts, enrollment and update instructions. For the current application see [Sprout for Mac OS 9](sprout.md). Do not mix these credential formats.
 
 This was the hardware test build of the [38-tool server](native-extensions.md). One PowerPC application terminates TLS, speaks MCP and makes the Toolbox calls. The program on Vega is a direct MCP client. AFP is only used to deliver the app and its sealed enrollment. You can unmount it after copying.
 

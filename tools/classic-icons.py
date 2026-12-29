@@ -40,7 +40,7 @@ def element(kind, payload):
 def resources():
     from PIL import Image
     # Creator version zero. BNDL maps local icon 0 and FREF 0 to resource 128.
-    yield "McPk", 0, b"\x0bClassic MCP"
+    yield "McPk", 0, b"\x06Sprout"
     yield "BNDL", 128, struct.pack(">4sHH", b"McPk", 0, 1) + b"".join(
         struct.pack(">4sHHH", kind, 0, 0, 128) for kind in (b"ICN#", b"FREF"))
     yield "FREF", 128, b"APPL\0\0\0"
@@ -69,7 +69,7 @@ def resources():
 
 def mark_bundle():
     # Retro68's generic MacBinary writer does not set Finder's hasBundle bit.
-    path = Path("scratch/classic/ClassicMCP.bin")
+    path = Path("scratch/classic/Sprout.bin")
     raw = bytearray(path.read_bytes())
     if raw[65:73] != b"APPLMcPk" or int.from_bytes(raw[124:126], "big") != binascii.crc_hqx(raw[:124], 0):
         raise ValueError("Unexpected MacBinary header")
