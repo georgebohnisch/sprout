@@ -320,22 +320,6 @@ static bool parse(Request *r, uint8_t *data, int len) {
     return true;
 }
 
-bool string_arg(Request *r, int i, Str255 s) {
-    if (i >= r->count || r->len[i] > 255 || memchr(r->arg[i], 0, r->len[i]))
-        return false;
-    s[0] = r->len[i];
-    memcpy(s + 1, r->arg[i], s[0]);
-    return true;
-}
-
-int32_t num(Request *r, int i) {
-    int32_t value;
-    if (i >= r->count || r->len[i] != 4)
-        return -1;
-    memcpy(&value, r->arg[i], 4);
-    return value;
-}
-
 void network_step(void) {
     int32_t event = OTLook(listener);
     if (event == kDisconnect) {

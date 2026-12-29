@@ -29,7 +29,9 @@ static mbedtls_ssl_context ssl;
 static bool verified, streaming, ready, can_notify;
 static uint32_t started;
 static Exchange request;
+#ifndef CLASSIC_MCP
 int last_tls_error;
+#endif
 
 int secure_setup(void) {
     static const int suites[] = {MBEDTLS_TLS1_3_CHACHA20_POLY1305_SHA256, 0};
@@ -348,8 +350,9 @@ int https_serve(void *peer) {
 #ifdef CLASSIC_MCP
     if (err && remote_consent())
         activity_denied(LogTLS);
-#endif
+#else
     last_tls_error = err;
+#endif
     mbedtls_ssl_free(&ssl);
     return status;
 }

@@ -1,4 +1,4 @@
-#include "glue.h"
+#include "workspace.h"
 
 /* The exchange file on the Python host becomes an ordered stream of request
    payloads. A single chunk stays in the caller's buffer. Larger uploads use
@@ -17,7 +17,6 @@ static struct {
 #endif
     uint32_t at, data_left, resource_at, resource_left;
 } feed;
-static uint8_t block[KitBlock];
 
 void discard_upload(void) {
     if (stage.active) {
@@ -31,44 +30,38 @@ void expire_upload(void) {
     if (stage.active && (uint32_t)(TickCount() - stage.updated) >= 120u * 60u)
         discard_upload();
 }
+OSErr spec_for(const char *path, FSSpec *file) {
+    Str255 name;
+    str255(name, path);
+    return FSMakeFSSpec(0, 0, name, file);
+}
+
+OSErr read_exact(int16_t fd, void *dest, int32_t bytes) {
+    int32_t got = bytes;
+    OSErr err = bytes ? FSRead(fd, &got, dest) : noErr;
+    return err ? err : got == bytes ? noErr : eofErr;
+}
+
 static bool make_stage(Call *c, uint32_t total) {
-    Str255 path;
-    path[0] = strlen(c->s[Path]);
-    memcpy(path + 1, c->s[Path], path[0]);
     FSSpec dest;
-    OSErr err = FSMakeFSSpec(0, 0, path, &dest);
-    if (err && err != fnfErr)
+    OSErr err = spec_for(c->s[Path], &dest);
+    if ((err && err != fnfErr) || (!err && !c->n[Overwrite]))
         return false;
-    if (!err && !c->n[Overwrite])
+    if (stage_file(&dest, &stage.file, 'BINA', 'McKt'))
         return false;
-    stage.file = dest;
-    for (int attempt = 0; attempt < 16; attempt++) {
-        char leaf[32];
-        snprintf(leaf, sizeof leaf, "Kit-%08lx-%d", (unsigned long)TickCount(), attempt);
-        stage.file.name[0] = strlen(leaf);
-        memcpy(stage.file.name + 1, leaf, stage.file.name[0]);
-        if (EqualString(stage.file.name, dest.name, false, true))
-            continue;
-        err = FSpCreate(&stage.file, 'McKt', 'BINA', 0);
-        if (err == dupFNErr)
-            continue;
-        if (err)
-            return false;
-        if (FSpOpenDF(&stage.file, fsRdWrPerm, &stage.fd)) {
-            FSpDelete(&stage.file);
-            return false;
-        }
-        stage.active = true;
-        stage.total = total;
-        stage.binary = c->n[MacBinary];
-        stage.overwrite = c->n[Overwrite];
-        strcpy(stage.path, c->s[Path]);
-        strcpy(stage.label, c->s[Filename]);
-        strcpy(stage.kind, c->s[FileType]);
-        strcpy(stage.creator, c->s[Creator]);
-        return true;
+    if (FSpOpenDF(&stage.file, fsRdWrPerm, &stage.fd)) {
+        FSpDelete(&stage.file);
+        return false;
     }
-    return false;
+    stage.active = true;
+    stage.total = total;
+    stage.binary = c->n[MacBinary];
+    stage.overwrite = c->n[Overwrite];
+    strcpy(stage.path, c->s[Path]);
+    strcpy(stage.label, c->s[Filename]);
+    strcpy(stage.kind, c->s[FileType]);
+    strcpy(stage.creator, c->s[Creator]);
+    return true;
 }
 static bool matches(Call *c, uint32_t total) {
     return stage.active && stage.total == total && stage.next == c->n[Offset] &&
@@ -77,8 +70,7 @@ static bool matches(Call *c, uint32_t total) {
            !strcmp(stage.kind, c->s[FileType]) && !strcmp(stage.creator, c->s[Creator]);
 }
 static bool read_at(int16_t fd, uint32_t pos, uint8_t *dst, uint32_t n) {
-    int32_t size = n;
-    return !SetFPos(fd, fsFromStart, pos) && !FSRead(fd, &size, dst) && size == (int32_t)n;
+    return !SetFPos(fd, fsFromStart, pos) && !read_exact(fd, dst, n);
 }
 int receive_chunk(void **out) {
 #ifdef CLASSIC_MCP
@@ -96,9 +88,9 @@ int receive_chunk(void **out) {
     if (feed.memory)
         *out = feed.memory + feed.at;
     else {
-        if (!stage.active || !read_at(stage.fd, feed.at, block, n))
+        if (!stage.active || !read_at(stage.fd, feed.at, tool_work.data, n))
             return -1;
-        *out = block;
+        *out = tool_work.data;
     }
     *remaining -= n;
     feed.at += n;
@@ -134,8 +126,10 @@ static void upload(Call *c, Output *out) {
     bool plain = c->id == T_WriteText;
     bool binary = !plain && c->n[MacBinary];
     uint8_t *data = (uint8_t *)c->s[plain ? Text : Data];
-    size_t length = strlen((char *)data);
-    if (!plain && !decode64((char *)data, &length)) {
+    size_t length;
+    if (plain)
+        length = strlen((char *)data);
+    else if (!decode64((char *)data, &length)) {
         error_result(out, "Invalid base64 block");
         return;
     }
@@ -213,27 +207,19 @@ static bool fork_slice(FSSpec *file, bool rf, uint32_t start, uint32_t length, u
     if (hi <= lo)
         return true;
     int16_t fd;
-    int err = rf ? FSpOpenRF(file, fsRdPerm, &fd) : FSpOpenDF(file, fsRdPerm, &fd);
+    int err = open_fork(file, rf, fsRdPerm, &fd);
     if (err)
         return false;
-    bool ok = read_at(fd, lo - start, block + lo - a, hi - lo);
-    FSClose(fd);
-    return ok;
+    bool ok = read_at(fd, lo - start, tool_work.data + (lo - a), hi - lo);
+    return !FSClose(fd) && ok;
 }
 static void download(Call *c, Output *out) {
-    Str255 path;
-    path[0] = strlen(c->s[Path]);
-    memcpy(path + 1, c->s[Path], path[0]);
     FSSpec file;
-    int err = FSMakeFSSpec(0, 0, path, &file);
-    CInfoPBRec pb = {0};
+    CInfoPBRec pb;
     HFileInfo *info = &pb.hFileInfo;
-    if (!err) {
-        info->ioNamePtr = file.name;
-        info->ioVRefNum = file.vRefNum;
-        info->ioDirID = file.parID;
-        err = PBGetCatInfoSync(&pb);
-    }
+    int err = spec_for(c->s[Path], &file);
+    if (!err)
+        err = file_catalog(&file, &pb);
     if (err || (info->ioFlAttrib & 16)) {
         error_result(out, "File required");
         return;
@@ -260,21 +246,21 @@ static void download(Call *c, Output *out) {
     }
     if (b > total)
         b = total;
-    memset(block, 0, b - a);
+    memset(tool_work.data, 0, b - a);
     if (binary && a < 128) {
         uint8_t header[128];
         if (!macbinary_header(header, strrchr(c->s[Path], ':') + 1, &fi)) {
             error_result(out, "Invalid MacBinary filename");
             return;
         }
-        memcpy(block, header + a, (b < 128 ? b : 128) - a);
+        memcpy(tool_work.data, header + a, (b < 128 ? b : 128) - a);
     }
     if (!fork_slice(&file, false, start, fi.data, a, b) ||
         !fork_slice(&file, true, rf, fi.resources, a, b)) {
         error_result(out, "Could not read fork range");
         return;
     }
-    result(out, c, total, b, block, b - a);
+    result(out, c, total, b, tool_work.data, b - a);
 }
 void transfer(Call *c, Output *out) {
     if (c->id == T_Download)

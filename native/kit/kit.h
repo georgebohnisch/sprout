@@ -16,6 +16,10 @@ typedef struct {
     void *context;
     bool failed;
 } Output;
+
+static inline const char *json_bool(bool value) {
+    return value ? "true" : "false";
+}
 #ifndef KIT_HTTPS
 bool kit_remote(char *input, size_t length, Output *out);
 #endif
@@ -215,6 +219,8 @@ typedef struct {
 uint32_t pad128(uint32_t);
 bool macbinary_parse(const uint8_t *, uint32_t, ForkInfo *);
 bool macbinary_header(uint8_t *, const char *, const ForkInfo *);
+#ifndef CLASSIC_MCP
 bool png_packet(Output *, const uint8_t *, size_t, bool);
+#endif
 void png_reset(void);
 #endif

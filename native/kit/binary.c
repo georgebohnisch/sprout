@@ -50,9 +50,19 @@ bool base64_end(Encoder *e) {
     e->used = 0;
     return emit(e->out, out, 4);
 }
+static int digit64(unsigned char ch) {
+    if (ch >= 'A' && ch <= 'Z')
+        return ch - 'A';
+    if (ch >= 'a' && ch <= 'z')
+        return ch - 'a' + 26;
+    if (ch >= '0' && ch <= '9')
+        return ch - '0' + 52;
+    return ch == '+' ? 62 : ch == '/' ? 63 : -1;
+}
+
 bool decode64(char *s, size_t *size) {
     size_t n = strlen(s);
-    if (n % 4 || n > 43692)
+    if (n % 4 || n > 4 * ((KitBlock + 2) / 3))
         return false;
     uint8_t *d = (uint8_t *)s;
     for (size_t i = 0; i < n; i += 4) {
@@ -60,12 +70,13 @@ bool decode64(char *s, size_t *size) {
         if (pad && (i + 4 != n || s[i + 3] != '='))
             return false;
         uint32_t v = 0;
-        for (int j = 0; j < 4; j++) {
-            const char *p = strchr(alphabet, s[i + j]);
-            if (!p && j < 4 - pad)
+        for (int j = 0; j < 4 - pad; j++) {
+            int digit = digit64(s[i + j]);
+            if (digit < 0)
                 return false;
-            v = (v << 6) | (p ? (unsigned)(p - alphabet) : 0);
+            v = (v << 6) | (unsigned)digit;
         }
+        v <<= 6 * pad;
         if ((pad == 2 && (v & 65535)) || (pad == 1 && (v & 255)))
             return false;
         *d++ = v >> 16;

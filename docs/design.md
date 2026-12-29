@@ -1,4 +1,6 @@
-# Using Classic MCP
+# Historical paired prototype
+
+> This guide describes the Python host and PowerPC agent at `ee8f4a2`. For the standalone application see [Classic MCP](classic-mcp.md) and the [current catalog](../README.md#tools).
 
 The Python process runs on the operator’s computer. It translates MCP requests into small binary messages for a PowerPC application. The Mac runs no Python, HTTP service, shell, extension or shared folder watcher. Its listener, event loop and input operate inside the visible application.
 

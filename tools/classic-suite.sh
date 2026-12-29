@@ -5,7 +5,7 @@ umask 077
 cd "$(dirname "$0")/.."
 export NATIVE_CLASSIC=1 CLASSIC_MCP_PORT=19862 CLASSIC_MCP_LAB_MODE=http
 unset NODE_EXTRA_CA_CERTS
-run=$(node --input-type=module -e 'import {profile} from "./tools/classic-profile.mjs";console.log(profile(true))')
+run=$(node --input-type=module -e 'import {labProfile} from "./tools/classic-profile.mjs";console.log(labProfile())')
 q() { node tools/native-qmp.mjs "$@"; }
 boundary() { node tools/classic-boundary.mjs "$@"; }
 lab() { node tools/classic-lab.mjs "$@"; }

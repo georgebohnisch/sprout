@@ -16,8 +16,8 @@ if ! test -f "$archive"; then
     curl -fsSL https://codeload.github.com/ibireme/yyjson/tar.gz/refs/tags/0.11.1 -o "$archive.tmp"
     mv "$archive.tmp" "$archive"
 fi
-echo "610a38a5e59192063f5f581ce0c3c1869971c458ea11b58dfe00d1c8269e255d  $archive" | shasum -a 256 -c -
-tar -C scratch -xzf "$archive" yyjson-0.11.1/src/yyjson.c yyjson-0.11.1/src/yyjson.h yyjson-0.11.1/LICENSE
+. tools/native-deps.sh
+prepare_yyjson
 
 openssl rand -hex 32 > scratch/native/token.next
 sed 's/.*/#define LAB_TICKET "&"/' scratch/native/token.next > scratch/native/lab_ticket.h

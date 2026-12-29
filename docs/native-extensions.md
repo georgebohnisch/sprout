@@ -1,6 +1,6 @@
-# Additional native tools for Mac OS 9
+# Classic MCP tool reference
 
-[Classic MCP](classic-mcp.md) offers all 57 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The native app serves a single Mac at its connection URL. Omit `target`. `get_status` combines the former `heartbeat` and `get_about` reports. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Classic MCP](classic-mcp.md) offers [57 tools](../README.md#tools) after **Start Server**. Each connection URL identifies a single Mac. Omit `target`. `get_status` combines the former `heartbeat` and `get_about` reports. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -16,7 +16,7 @@ Title and process name matching is exact, case-insensitive and accent-sensitive.
 
 ## Automation and development
 
-Classic MCP 0.4.9 adds `get_front_state` and `max_width` to the automation and development tools introduced in 0.4.8. All operations use the same listener and local controls. Reconnect or refresh tool discovery after upgrading.
+Call `get_front_state` to inspect the foreground in one round trip. For a small screenshot, try `{"max_width":320,"color":"indexed"}`. Use [the upgrade notes](classic-mcp.md#upgrading) when moving from a client with the earlier catalog.
 
 ### Work with the foreground application
 
@@ -185,24 +185,26 @@ Both `get_volumes` and the wait skip offline entries in the [File Manager volume
 
 Search defaults to the immediate folder and 32 matches. `max_depth` ranges from 0 to 4 and `limit` from 1 to 64. Traversal stops at 512 catalog entries or about three seconds. Results include the path, type, creator, Finder flags and both fork lengths. Check `truncated` and narrow the search if needed. Only real subfolders are traversed. Aliases are not followed. Exact names, extensions and `*`/`?` globs fold ASCII case. Specify the extension without its dot. Four-byte type and creator codes are case-sensitive. A missing or unreadable scope returns an error.
 
-Copies use two 16 KiB buffers, with a 128 MiB combined fork limit. The app compares every byte of both staged forks against the source, rechecks file identity and size, and sets catalog dates, Finder information and extended metadata. Volume-local desktop comment and put-away IDs are cleared. The tool does not clone permission records or lock state. Keep the source stable while copying. Normal failures clean up the app-owned temporary file after checking its identity. An uncertain staging identity stops cleanup and reports an error. A crash can leave a temporary file. Same-volume move and rename keep the original file's catalog identity.
+Copies use one 32 KiB workspace. Verification splits it into two 16 KiB buffers. The combined fork limit is 128 MiB. The app compares every byte of both staged forks against the source, rechecks file identity and size, and sets catalog dates, Finder information and extended metadata. Volume-local desktop comment and put-away IDs are cleared. The tool does not clone permission records or lock state. Keep the source stable while copying. Normal failures clean up the app-owned temporary file after checking its identity. An uncertain staging identity stops cleanup and reports an error. A crash can leave a temporary file. Same-volume move and rename keep the original file's catalog identity.
+
+## File transfers
+
+`upload_file` and `download_file` transfer bytes directly in MCP messages. Give the full HFS `path` on the Mac and a `filename` label. The label never opens a file on the client. The default MacBinary format includes the header, data fork, padding and resource fork. Both forks together may total up to 128 MiB.
+
+- **Upload** standard base64 in `data` with at most 32,768 decoded bytes per call. Start at `offset: 0`. For multiple calls supply `total` in bytes before base64 encoding, including the MacBinary header and padding. Keep the destination, label, mode, metadata, overwrite choice and total identical. Continue at `structuredContent.nextOffset` until `eof`.
+- **Download** with optional byte `offset` and `length` (default 16,384, maximum 32,768). Decode `structuredContent.data`. Continue at `nextOffset` until `eof`. Keep the source unchanged throughout. Each call reads only its range.
+- **Raw data** uses `macbinary: false`. A raw download fails if a resource fork exists. A raw upload with `overwrite: true` replaces the file and removes its previous resource fork. Use `write_text` or `edit_text` to keep resources on an existing text document.
+
+For example, this upload creates a four-byte data file in an existing folder.
+
+```json
+{"path":"Untitled:Work:Demo","filename":"demo.raw","macbinary":false,"data":"AAEC/w=="}
+```
+
+[The transfer implementation](../native/kit/transfer.c) permits one pending upload per app. A new offset-zero upload discards any pending upload. An inactive upload expires after about two minutes. Allow disk space for the temporary stream, staged file and logged base64 bodies. If a reply is lost, inspect the destination before restarting with overwrite disabled. Accepted payloads remain in the [local request log](classic-mcp.md#server-status-and-request-log).
 
 ## System information
 
 `get_system_info` takes no arguments. [System reporting](../native/secure/system.c) uses [Gestalt](https://www.ioi-xd.net/os9docs/Gestalt_8h.html) and QuickDraw. It reports Mac OS version, recognized PowerPC model, reported processor code and clock in hertz, physical and logical memory, available temporary memory, mounted disk capacity and free bytes, and active display geometry and depth. Volume indices replace disk names. The limits are 32 volumes and 16 display records. Missing measurements are null. In particular, `TempFreeMem` measures temporary allocation space, so `freePhysicalBytes` is null.
 
-## Earlier SecureMac tests in the disposable Vega lab
-
-Follow [the HTTPS build and QEMU procedure](native-https.md#reproduce-on-vega) using the current checkout and the test-only `jsonschema` dependency. The `tools` run requires a fresh synthetic desktop, the expected untitled test disk and ToolTarget from the MCP TLS disc. It launches the fixture, toggles a real modeless dialog with Command-D, and checks actual results in both apps. For a wait-cancellation test, use `"$py" -IB tools/secure-test.py cancel` in place of `stop`. Both revoke approval and exit the guest application. Finish by shutting down the guest. The independent HTTP test is `node tools/native-wire.mjs --kit` against the [two-tool lab](native-lab.md#reproduce-the-test).
-
-| Check | Observed on December 22, 2026 |
-| --- | --- |
-| Build | `scratch/secure/SecureMac.bin`, 546,560 bytes. Data fork 545,900 bytes, resource fork 428 bytes. SHA-256 `b13cc400365304d3915804c541382782188ab69173acd265ddb0715d94436f6a`. |
-| Python MCP SDK | 38 unique tool schemas with JSON Schema checks. All 30 previous tools and eight additions passed on three consecutive runs with 92 calls each. |
-| Foreground | Checked the server's Stop & Quit button, owner mismatch, window poll, dialog timeout, matching title, checkbox, disabled and enabled buttons, bounds and dialog disappearance. Local Command-Q interrupted a ten-second wait without returning application data. |
-| Files | Found exact, wildcard, extension and type/creator matches. Exercised depth and result caps, missing scope, non-folder scope, read-only media, no-overwrite refusals for all three mutations and a refused cross-volume move. Compared MacBinary bytes with both forks before and after operations and verified unchanged sources. The separate 1,081,728-byte transfer measured 1,316 KiB/s up and 1,607 KiB/s down. |
-| System | OS 9.2.1, PowerPC G4 at 900,000,000 Hz **as reported by the emulator**, 96 MiB physical RAM, 1024 × 768 at 32 bits. Capacity and free byte values checked against the separate volume tool. |
-| TypeScript MCP SDK | Discovered 38 tools on revision 2026-07-28. Ran target, ping and about. Over 100 timed about calls, connection reuse gave 16.3 ms median and 71.7 ms p95. Fresh connections gave 83.5 ms median and 101.3 ms p95. Reported free heap was steady at 1,704 KiB during both samples. |
-| Access | No TLS handshake before approval, after quit or after relaunch with no key medium. Negative certificate, HTTP framing and transport checks passed. The two-tool HTTP guest refused all 36 other names under both revisions, 114 checks in total. Native sanitizer checks included 13 invalid extension arguments. The original 15 unit tests passed. |
-
-Measurements are specific to the isolated emulator. The lab restrictions and [deployment gaps](native-https.md#before-deployment) still apply. No physical device, desktop client registration, cloud connector or live user data was used.
+The [earlier SecureMac results](verification-history.md#earlier-securemac-tests-in-the-disposable-vega-lab) document the original 38-tool experiment.

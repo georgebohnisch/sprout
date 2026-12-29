@@ -1,6 +1,7 @@
 /* Finder launches this application normally. No command line, credentials or
    consent state are stored in Startup Items. Never follow a name to delete. */
 #include "startup.h"
+#include "bridge.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -28,13 +29,6 @@ typedef struct {
     FSSpec app, item;
     bool on;
 } State;
-static OSErr catalog(FSSpec *file, CInfoPBRec *pb) {
-    memset(pb, 0, sizeof *pb);
-    pb->hFileInfo.ioVRefNum = file->vRefNum;
-    pb->hFileInfo.ioDirID = file->parID;
-    pb->hFileInfo.ioNamePtr = file->name;
-    return PBGetCatInfoSync(pb);
-}
 static OSErr application(State *s) {
     ProcessSerialNumber psn;
     ProcessInfoRec app = {0};
@@ -48,7 +42,7 @@ static OSErr application(State *s) {
     if (err)
         return err;
     CInfoPBRec pb;
-    if ((err = catalog(&s->app, &pb)))
+    if ((err = file_catalog(&s->app, &pb)))
         return err;
     HFileInfo *file = &pb.hFileInfo;
     FInfo *finder = &file->ioFlFndrInfo;
@@ -60,7 +54,7 @@ static OSErr application(State *s) {
 }
 static bool our_app(State *s, FSSpec *target) {
     CInfoPBRec pb;
-    return target->vRefNum == s->app.vRefNum && !catalog(target, &pb) &&
+    return target->vRefNum == s->app.vRefNum && !file_catalog(target, &pb) &&
            !(pb.hFileInfo.ioFlAttrib & Folder) && pb.hFileInfo.ioDirID == s->appID &&
            pb.hFileInfo.ioFlFndrInfo.fdType == 'APPL' && pb.hFileInfo.ioFlFndrInfo.fdCreator == 'McPk';
 }
@@ -225,13 +219,13 @@ static OSErr install(State *s) {
     if (err)
         return err;
     CInfoPBRec pb;
-    if ((err = catalog(&temp, &pb)))
+    if ((err = file_catalog(&temp, &pb)))
         return err;
     HFileInfo *f = &pb.hFileInfo;
     Owner stamp = {'PM01', f->ioDirID, s->appID, f->ioFlCrDat};
     err = write_alias(s, &temp, stamp);
     if (!err)
-        err = catalog(&temp, &pb);
+        err = file_catalog(&temp, &pb);
     if (!err && f->ioDirID != stamp.aliasID)
         err = StartupChanged;
     if (!err)
@@ -245,20 +239,20 @@ static OSErr install(State *s) {
         move.ioNamePtr = temp.name;
         move.ioDirID = temp.parID;
         move.ioNewDirID = s->folder;
-        if (catalog(&temp, &pb) || f->ioDirID != stamp.aliasID)
+        if (file_catalog(&temp, &pb) || f->ioDirID != stamp.aliasID)
             err = StartupChanged;
         else
             err = PBCatMoveSync(&move);
     }
-    if (err && !catalog(&temp, &pb) && f->ioDirID == stamp.aliasID && !(f->ioFlAttrib & Folder))
+    if (err && !file_catalog(&temp, &pb) && f->ioDirID == stamp.aliasID && !(f->ioFlAttrib & Folder))
         FSpDelete(&temp);
     return err;
 }
 static OSErr remove_managed(State *s) {
     CInfoPBRec pb;
     HFileInfo *f = &pb.hFileInfo;
-    if (s->item.parID != s->folder || s->item.vRefNum != s->volume || catalog(&s->item, &pb) ||
-        f->ioDirID != s->aliasID || verify(s, &s->item, f) || catalog(&s->item, &pb) ||
+    if (s->item.parID != s->folder || s->item.vRefNum != s->volume || file_catalog(&s->item, &pb) ||
+        f->ioDirID != s->aliasID || verify(s, &s->item, f) || file_catalog(&s->item, &pb) ||
         f->ioDirID != s->aliasID || (f->ioFlAttrib & Folder) || f->ioFlFndrInfo.fdType != 'adrp' ||
         !(f->ioFlFndrInfo.fdFlags & AliasFlag))
         return StartupChanged;

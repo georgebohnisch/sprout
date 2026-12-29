@@ -107,7 +107,7 @@ static void entry(Reader *r, const uint8_t *suite, bool command) {
     if (show && r->plain && count > MaxMembers)
         puts_json(out, ", ...");
     if (show && !r->plain)
-        print_json(out, "],\"membersTruncated\":%s}", count > MaxMembers ? "true" : "false");
+        print_json(out, "],\"membersTruncated\":%s}", json_bool(count > MaxMembers));
     if (!command) {
         for (unsigned n = word(r); n && !r->bad; --n) {
             code(r); /* element class and supported key forms */

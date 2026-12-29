@@ -2,6 +2,8 @@
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
+# Historical paired Python host only. For the standalone PowerPC application
+# see README.md and native/classic/version.h.
 [project]
 name = "classic-mcp"
 version = "0.1.0"

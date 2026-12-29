@@ -1,35 +1,17 @@
-Classic MCP 0.4.9 - version change
+Classic MCP @CLASSIC_VERSION@ - update notes
 
-Quit the previous version first. Disable Launch at startup in that copy before changing applications. The new app recognizes existing settings, tokens, certificates and logs on the same Mac. Its creator and URL are unchanged. Enable startup on the new copy only if desired.
+This build uses about 96 KB less static memory. File copies, text editing, screenshots and other tools reuse working memory between requests. Uploads decode each base64 character directly.
 
-Refresh the tool list. Use get_status in place of heartbeat and get_about. Remove list_targets and omit target on all calls. Use get_front_state to inspect the app, window, menus, controls and dialog together. Use max_width for a smaller screenshot.
+Updating from 0.4.9
 
-The request log recovers an interrupted final write. About and Clear Log let the server continue answering. Command-L switches the server on or off from Server Status. Command-S no longer stops it. Upload overwrites apply the incoming Finder type, creator and supported flags.
+Turn off Launch at startup in the previous app and quit it. Expand the new MacBinary on the same Mac. Open Classic MCP and re-enable startup if desired. The server opens stopped. The same 57 tools, settings, certificates, URL and request history are supported. No need to generate new keys for this update.
 
-For a clock warning, check Date & Time and the time zone, then choose Retry Clock. To renew a certificate, choose Replace Keys while stopped. Use fresh random input and click OK. Remove old client trust, export the new CA and verify the new fingerprint.
+Updating from earlier versions
 
-Other tools include named control clicks, static dialog text, menu state, waiting for processes, files or screen changes, window and reduced-color screenshots, file and application info, resource reading, exact text edits and fork comparisons. Existing screenshot calls still return a PNG. Check the foreground app before sending input and verify the result before sending another click.
+Refresh your client's tools. Remove the classic_mac_ prefix, list_targets and all target arguments. Use get_status for heartbeat and get_about. Use get_front_state to check the foreground before sending input. Before going back to a build older than 0.4.3, set the port to 19862. Keep old MCP Identity files and unlock codes separate from this app.
 
-Previous additions include list_extensions, list_control_panels, list_scripting_additions and list_fonts. Supply name for an exact match or detailed for versions and file information. Folder placement indicates enabled status. It does not prove that a component loaded at startup.
+Command-L starts or stops the server from Server Status. Command-C copies the URL. The log stays hidden until you open it. Accepted request bodies, including files, text and scripts, are saved on local disk without encryption until you confirm Clear Log. Check free space.
 
-Refresh your client's tools to see execute_applescript and get_script_dictionary. Any connected client can run AppleScript as the user. Enable HTTPS and a bearer token and trust each client. Source is stored in the local request log. Avoid secrets in scripts.
+Only use a trusted, isolated network. Any client with access can run AppleScript with your privileges. Fresh settings allow any client on the permitted network over unencrypted HTTP. For private work use HTTPS with a bearer token. See Read Me for setup.
 
-Refresh your client's tools to see get_network_info. It reads the active TCP/IP interface and cached DHCP information on this Mac. Fields that are unavailable are reported as null.
-
-After requesting a mount or eject, use wait_for_volume to wait for the volume by name. For an unknown title, supply previous_names from get_volumes before the action. A timeout does not cancel or repeat the action.
-
-The Finder icon is Bondi Blue. To change ports, stop the server, open Edit > Preferences, enter a port from 1 to 65535 and choose OK. Start Server, then update your client URL. Before rolling back to a version older than 0.4.3, set the port back to 19862 with this version.
-
-Start Server leaves the log hidden until you open it with Show Log or Window > Request Log. Requests are still recorded. A quit_app reply acknowledges a request. An application may wait for you to save a document.
-
-Double-click a failed request for the reason. Copy Error copies the diagnostic. Choose Request to inspect the accepted JSON. Rejected input is discarded. Older rows can lack diagnostic text.
-
-Start Server starts immediately. The app opens stopped. Use Edit > Preferences or Command-comma for settings. The URL is plain text. Use Command-C in Server Status to copy it.
-
-Refresh your MCP client and change saved tool calls to short names such as ping and get_system_info. Old classic_mac_ names are no longer accepted by Classic MCP. Client namespaces are unchanged.
-
-The log automatically records accepted requests in plain text on local disk, even if capture was off in the previous version. Requests may include private files and text. Monitor disk space. Clear Log removes saved entries after confirmation. Quit retains them.
-
-Fresh settings are HTTP, no authentication and server stopped. Anyone on the permitted private LAN can control the Mac after Start Server. For private work enable HTTPS and a bearer token in Edit > Preferences. Existing HTTPS and bearer settings remain protected.
-
-Earlier MCP Identity files and unlock codes belong to a different build. Keep that application and all its files separate. Follow Read Me and docs/classic-mcp.md for setup.
+Check Date & Time and the time zone before using Retry Clock. To renew a certificate, use Replace Keys while stopped, supply fresh random input and choose OK. Replace old client trust only after checking the exported certificate against the new fingerprint.

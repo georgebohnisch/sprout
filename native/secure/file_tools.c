@@ -1,43 +1,20 @@
 #include "extra.h"
+#include "workspace.h"
 
-enum { Entries = 512, Results = 64, FolderFlag = 16, PathBytes = 256, BlockSize = 16384 };
-typedef struct {
-    char path[PathBytes];
-    FInfo finder;
-    int32_t data, resources;
-} Hit;
-static union {
-    Hit hits[Results];
-    struct {
-        uint8_t block[BlockSize], check[BlockSize];
-    } copy;
-} work;
+enum { Entries = 512, FolderFlag = 16, BlockSize = KitBlock / 2 };
 static struct {
     int scanned, found;
     bool truncated;
     uint32_t start;
 } scan;
-static void os_error(Output *o, const char *reason, int err) {
+void os_error(Output *o, const char *reason, int err) {
     char text[128];
     snprintf(text, sizeof text, "%s (Mac OS error %d)", reason, err);
     error_result(o, text);
 }
-static OSErr spec_for(const char *path, FSSpec *file) {
-    Str255 name;
-    name[0] = strlen(path);
-    memcpy(name + 1, path, name[0]);
-    return FSMakeFSSpec(0, 0, name, file);
-}
-static OSErr info(FSSpec *file, CInfoPBRec *pb) {
-    memset(pb, 0, sizeof *pb);
-    pb->hFileInfo.ioNamePtr = file->name;
-    pb->hFileInfo.ioVRefNum = file->vRefNum;
-    pb->hFileInfo.ioDirID = file->parID;
-    return PBGetCatInfoSync(pb);
-}
 static bool same_file(FSSpec *file, int32_t id) {
     CInfoPBRec pb;
-    return !info(file, &pb) && !(pb.hFileInfo.ioFlAttrib & FolderFlag) && pb.hFileInfo.ioDirID == id;
+    return !file_catalog(file, &pb) && !(pb.hFileInfo.ioFlAttrib & FolderFlag) && pb.hFileInfo.ioDirID == id;
 }
 static char fold(char c) {
     return c >= 'A' && c <= 'Z' ? c + 32 : c;
@@ -128,11 +105,11 @@ static OSErr search(Call *c, int16_t volume, int32_t directory, char *path, size
                     return err;
             }
         } else if (match(c, leaf, &f->ioFlFndrInfo)) {
-            if (scan.found >= (int)c->n[Limit]) {
+            if (scan.found >= SearchCapacity || scan.found >= (int)c->n[Limit]) {
                 scan.truncated = true;
                 break;
             }
-            Hit *h = work.hits + scan.found++;
+            SearchHit *h = tool_work.hits + scan.found++;
             strcpy(h->path, path);
             h->finder = f->ioFlFndrInfo;
             h->data = f->ioFlLgLen;
@@ -153,7 +130,7 @@ static void find_files(Call *c, Output *o) {
     }
     OSErr err = spec_for(path, &root);
     if (!err)
-        err = info(&root, &pb);
+        err = file_catalog(&root, &pb);
     if (err) {
         os_error(o, "Cannot open search scope", err);
         return;
@@ -176,9 +153,9 @@ static void find_files(Call *c, Output *o) {
                "\"content\":[{\"type\":\"text\",\"text\":\"%d matching files%s\"}],"
                "\"structuredContent\":{\"scanned\":%d,\"truncated\":%s,\"files\":[",
                scan.found, scan.truncated ? " (partial)" : "", scan.scanned,
-               scan.truncated ? "true" : "false");
+               json_bool(scan.truncated));
     for (int i = 0; i < scan.found && !o->failed; i++) {
-        Hit *h = work.hits + i;
+        SearchHit *h = tool_work.hits + i;
         if (i)
             puts_json(o, ",");
         puts_json(o, "{\"path\":");
@@ -192,42 +169,45 @@ static void find_files(Call *c, Output *o) {
     }
     puts_json(o, "]}");
 }
-static OSErr fork_open(FSSpec *f, bool rf, int permission, int16_t *fd) {
-    return rf ? FSpOpenRF(f, permission, fd) : FSpOpenDF(f, permission, fd);
-}
-/* Copy and verify one fork with fixed storage. Check actual read and write
-   counts as well as OS errors, including the final close. */
-static OSErr fork_pass(FSSpec *src, FSSpec *stage, bool rf, int32_t length, bool verify) {
+/* Copy in full blocks. Comparisons split the same space between both forks.
+   A difference is a normal compare result, but must fail copy verification. */
+static OSErr fork_pass(FSSpec *src, FSSpec *dst, bool rf, int32_t length, bool *equal) {
+    if (length < 0)
+        return paramErr;
+    if (equal)
+        *equal = true;
     if (!length)
         return noErr;
     int16_t in, out;
-    OSErr err = fork_open(src, rf, fsRdPerm, &in);
+    OSErr err = open_fork(src, rf, fsRdPerm, &in);
     if (err)
         return err;
-    err = fork_open(stage, rf, verify ? fsRdPerm : fsWrPerm, &out);
+    err = open_fork(dst, rf, equal ? fsRdPerm : fsWrPerm, &out);
     if (!err) {
         int32_t size;
         err = GetEOF(in, &size);
         if (!err && size != length)
             err = ioErr;
+        int32_t limit = equal ? BlockSize : KitBlock;
         while (!err && length > 0) {
             pump(0);
             if (!kit_live()) {
                 err = userCanceledErr;
                 break;
             }
-            int32_t n = length < BlockSize ? length : BlockSize, got = n;
-            err = FSRead(in, &got, work.copy.block);
-            if (!err && got != n)
-                err = ioErr;
+            int32_t n = length < limit ? length : limit;
+            err = read_exact(in, tool_work.data, n);
             if (err)
                 break;
-            if (verify) {
-                err = FSRead(out, &got, work.copy.check);
-                if (!err && (got != n || memcmp(work.copy.block, work.copy.check, n)))
-                    err = ioErr;
+            if (equal) {
+                err = read_exact(out, tool_work.data + BlockSize, n);
+                if (!err && memcmp(tool_work.data, tool_work.data + BlockSize, n)) {
+                    *equal = false;
+                    break;
+                }
             } else {
-                err = FSWrite(out, &got, work.copy.block);
+                int32_t got = n;
+                err = FSWrite(out, &got, tool_work.data);
                 if (!err && got != n)
                     err = dskFulErr;
             }
@@ -240,9 +220,15 @@ static OSErr fork_pass(FSSpec *src, FSSpec *stage, bool rf, int32_t length, bool
     OSErr closed = FSClose(in);
     return err ? err : closed;
 }
+OSErr copy_fork(FSSpec *src, FSSpec *dst, bool resource, int32_t bytes) {
+    return fork_pass(src, dst, resource, bytes, NULL);
+}
+OSErr compare_fork(FSSpec *src, FSSpec *dst, bool resource, int32_t bytes, bool *equal) {
+    return fork_pass(src, dst, resource, bytes, equal);
+}
 static bool still_source(FSSpec *src, const HFileInfo *initial) {
     CInfoPBRec now;
-    if (info(src, &now))
+    if (file_catalog(src, &now))
         return false;
     HFileInfo *f = &now.hFileInfo;
     return !(f->ioFlAttrib & FolderFlag) && f->ioDirID == initial->ioDirID &&
@@ -256,22 +242,14 @@ static void copy_file(Output *o, FSSpec *src, FSSpec *dst, HFileInfo *f) {
         error_result(o, "Combined forks exceed 128 MiB");
         return;
     }
-    FSSpec stage = *dst;
-    OSErr err = dupFNErr;
-    for (int i = 0; err == dupFNErr && i < 16; i++) {
-        char leaf[32];
-        stage.name[0] =
-            snprintf(leaf, sizeof leaf, "CMCP-copy-%08lx-%d", (unsigned long)TickCount(), i);
-        memcpy(stage.name + 1, leaf, stage.name[0]);
-        if (!EqualString(stage.name, dst->name, false, true))
-            err = FSpCreate(&stage, f->ioFlFndrInfo.fdCreator, f->ioFlFndrInfo.fdType, 0);
-    }
+    FSSpec stage;
+    OSErr err = stage_file(dst, &stage, f->ioFlFndrInfo.fdType, f->ioFlFndrInfo.fdCreator);
     if (err) {
         os_error(o, "Cannot create staging file", err);
         return;
     }
     CInfoPBRec tmp;
-    err = info(&stage, &tmp);
+    err = file_catalog(&stage, &tmp);
     if (err) {
         os_error(o, "Cannot identify staging file. Inspect destination folder", err);
         return;
@@ -281,14 +259,23 @@ static void copy_file(Output *o, FSSpec *src, FSSpec *dst, HFileInfo *f) {
         for (int rf = 0; rf < 2 && !err; rf++) {
             if (!same_file(&stage, id) || !still_source(src, f))
                 err = ioErr;
-            else
-                err = fork_pass(src, &stage, rf, rf ? f->ioFlRLgLen : f->ioFlLgLen, pass != 0);
+            else {
+                int32_t bytes = rf ? f->ioFlRLgLen : f->ioFlLgLen;
+                bool equal;
+                if (!pass)
+                    err = copy_fork(src, &stage, rf, bytes);
+                else {
+                    err = compare_fork(src, &stage, rf, bytes, &equal);
+                    if (!err && !equal)
+                        err = ioErr;
+                }
+            }
         }
     }
     if (!err && (!kit_live() || !still_source(src, f)))
         err = ioErr;
     if (!err)
-        err = info(&stage, &tmp);
+        err = file_catalog(&stage, &tmp);
     HFileInfo *t = &tmp.hFileInfo;
     if (!err && (t->ioDirID != id || t->ioFlLgLen != f->ioFlLgLen || t->ioFlRLgLen != f->ioFlRLgLen))
         err = ioErr;
@@ -305,7 +292,7 @@ static void copy_file(Output *o, FSSpec *src, FSSpec *dst, HFileInfo *f) {
         err = PBSetCatInfoSync(&tmp);
     }
     if (!err)
-        err = info(&stage, &tmp);
+        err = file_catalog(&stage, &tmp);
     if (!err && (t->ioDirID != id || memcmp(&t->ioFlFndrInfo, &f->ioFlFndrInfo, sizeof(FInfo))))
         err = ioErr;
     if (!err && kit_live())
@@ -330,7 +317,7 @@ void file_tool(Call *c, Output *o) {
     CInfoPBRec pb;
     OSErr err = spec_for(c->s[SourcePath], &src);
     if (!err)
-        err = info(&src, &pb);
+        err = file_catalog(&src, &pb);
     if (err) {
         os_error(o, "Cannot open source", err);
         return;
@@ -344,7 +331,7 @@ void file_tool(Call *c, Output *o) {
         dst.name[0] = strlen(c->s[LeafName]);
         memcpy(dst.name + 1, c->s[LeafName], dst.name[0]);
         CInfoPBRec exists;
-        err = info(&dst, &exists);
+        err = file_catalog(&dst, &exists);
     } else
         err = spec_for(c->s[DestPath], &dst);
     if (err != fnfErr) {

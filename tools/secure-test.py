@@ -15,6 +15,7 @@ import ssl
 import struct
 import subprocess
 import time
+from contextlib import suppress
 from importlib.metadata import version
 from pathlib import Path
 
@@ -418,10 +419,8 @@ def stop(waiting=False):
         subprocess.run(["node", HERE.parents[1] / "tools/native-qmp.mjs", "quit-app"],
                        env=dict(os.environ, NATIVE_SECURE="1"), check=True, timeout=3)
         s.settimeout(1)
-        try:
+        with suppress(ssl.SSLEOFError, ConnectionResetError):
             assert not s.recv(1)
-        except (ssl.SSLEOFError, ConnectionResetError):
-            pass
         assert time.monotonic() - started < 3
     print("PASS Command-Q canceled", "10s dialog wait" if waiting else "partial request", "without application data")
     off()

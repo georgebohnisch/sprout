@@ -8,9 +8,9 @@ from pathlib import Path
 
 # Macintosh system color tables, in QuickDraw pixel-value order.
 SMALL = [tuple(bytes.fromhex(s)) for s in (
-    "ffffff ffff00 ff6600 dd0000 ff0099 330099 0000dd 0099ff "
-    "00aa00 006600 663300 996633 cccccc 888888 444444 000000"
-).split()]
+    "ffffff", "ffff00", "ff6600", "dd0000", "ff0099", "330099", "0000dd", "0099ff",
+    "00aa00", "006600", "663300", "996633", "cccccc", "888888", "444444", "000000",
+)]
 LARGE = list(itertools.product(range(255, -1, -51), repeat=3))[:-1]
 for components in ((1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)):
     for v in (238, 221, 187, 170, 136, 119, 85, 68, 34, 17):

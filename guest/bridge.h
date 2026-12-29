@@ -16,9 +16,26 @@ typedef struct {
 extern pascal OSErr GetFrontProcess(ProcessSerialNumber *);
 extern bool quitting;
 void pump(int ticks);
-void str255(Str255 out, const char *s);
-bool string_arg(Request *r, int i, Str255 s);
-int32_t num(Request *r, int i);
+static inline void str255(Str255 out, const char *s) {
+    size_t n = strlen(s);
+    out[0] = n > 255 ? 255 : n;
+    memcpy(out + 1, s, out[0]);
+}
+static inline bool string_arg(Request *r, int i, Str255 s) {
+    if (i >= r->count || r->len[i] > 255 || memchr(r->arg[i], 0, r->len[i]))
+        return false;
+    s[0] = r->len[i];
+    memcpy(s + 1, r->arg[i], s[0]);
+    return true;
+}
+
+static inline int32_t num(Request *r, int i) {
+    int32_t value;
+    if (i >= r->count || r->len[i] != 4)
+        return -1;
+    memcpy(&value, r->arg[i], 4);
+    return value;
+}
 int start_network(void);
 int key_file(FSSpec *spec);
 extern const char *startup_step;
@@ -36,5 +53,8 @@ bool append(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void finish_text(void);
 void dispatch(Request *request);
 void file_command(Request *request);
+OSErr file_catalog(FSSpec *file, CInfoPBRec *pb);
+OSErr open_fork(FSSpec *file, bool resource, int mode, int16_t *fd);
+OSErr stage_file(FSSpec *destination, FSSpec *temp, OSType type, OSType creator);
 void screenshot(Request *request);
 #endif

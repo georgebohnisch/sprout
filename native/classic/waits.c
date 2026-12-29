@@ -1,11 +1,5 @@
-#include "bridge.h"
-#include "kit.h"
-
-/* All callers pass strings already bounded by the validated tool schema. */
-void str255(Str255 dst, const char *s) {
-    dst[0] = strlen(s);
-    memcpy(dst + 1, s, dst[0]);
-}
+#include "glue.h"
+#include "sample_wait.h"
 
 static OSErr process_present(const char *name, bool *present) {
     Str255 target, actual;
@@ -40,10 +34,8 @@ typedef struct {
 } Stamp;
 
 static OSErr file_present(const char *path, bool *present, Stamp *stamp) {
-    Str255 name;
-    str255(name, path);
     FSSpec file;
-    OSErr err = FSMakeFSSpec(0, 0, name, &file);
+    OSErr err = spec_for(path, &file);
     /* A missing file in a resolved parent is distinct from an offline disk. */
     if (err == fnfErr) {
         *present = false;
@@ -51,12 +43,9 @@ static OSErr file_present(const char *path, bool *present, Stamp *stamp) {
     }
     if (err)
         return err;
-    CInfoPBRec pb = {0};
+    CInfoPBRec pb;
     HFileInfo *f = &pb.hFileInfo;
-    f->ioNamePtr = file.name;
-    f->ioDirID = file.parID;
-    f->ioVRefNum = file.vRefNum;
-    err = PBGetCatInfoSync(&pb);
+    err = file_catalog(&file, &pb);
     if (err)
         return err;
     if (f->ioFlAttrib & 16)
@@ -100,13 +89,8 @@ void wait_for_item(Call *c, Output *out) {
             matched = present != (state == 1);
         if (matched || elapsed >= limit)
             break;
-        uint32_t next = limit - elapsed > 6 ? elapsed + 6 : limit;
-        if (tracking && next > since + dwell)
-            next = since + dwell;
-        while (elapsed < next && kit_live()) {
-            pump(next - elapsed);
-            elapsed = (uint32_t)(TickCount() - start);
-        }
+        uint32_t deadline = tracking && since + dwell < limit ? since + dwell : limit;
+        wait_for_sample(start, elapsed, deadline, 6);
     }
     if (!kit_live()) {
         out->failed = true;
@@ -117,7 +101,7 @@ void wait_for_item(Call *c, Output *out) {
              matched ? "" : "wait timed out waiting for ", want);
     text_result(out, text, strlen(text), !matched);
     print_json(out, ",\"structuredContent\":{\"matched\":%s,\"timedOut\":%s,\"elapsedMs\":%lu,"
-               "\"state\":\"%s\",\"%s\":", matched ? "true" : "false", matched ? "false" : "true",
+               "\"state\":\"%s\",\"%s\":", json_bool(matched), json_bool(!matched),
                (unsigned long)elapsed * 1000 / 60,
                process ? (present ? "running" : "exited") : !present ? "absent" :
                (matched && state == 2 ? "stable" : "exists"), process ? "name" : "path");

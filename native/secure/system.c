@@ -100,7 +100,7 @@ void system_info(Output *out) {
         bytes64(out, d.available);
         puts_json(out, "}");
     }
-    print_json(out, "],\"volumesComplete\":%s,\"displays\":[", complete ? "true" : "false");
+    print_json(out, "],\"volumesComplete\":%s,\"displays\":[", json_bool(complete));
     GDHandle dev = GetDeviceList(), main = GetMainDevice();
     int shown = 0;
     for (i = 0; i < 16 && dev && *dev; i++, dev = GetNextDevice(dev)) {
@@ -109,7 +109,7 @@ void system_info(Output *out) {
         Rect r = (**dev).gdRect;
         PixMapHandle map = (**dev).gdPMap;
         print_json(out, "%s{\"main\":%s,\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d,\"depth\":",
-                   shown++ ? "," : "", dev == main ? "true" : "false", r.left, r.top, r.right - r.left,
+                   shown++ ? "," : "", json_bool(dev == main), r.left, r.top, r.right - r.left,
                    r.bottom - r.top);
         if (map && *map)
             print_json(out, "%d", (**map).pixelSize);

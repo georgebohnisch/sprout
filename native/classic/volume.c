@@ -1,7 +1,6 @@
 /* A volume may stay in the File Manager's queue after ejection. Only online
    entries count. Never interpret a failed or incomplete scan as an unmount. */
-#include "bridge.h"
-#include "kit.h"
+#include "sample_wait.h"
 #include "yyjson.h"
 
 static bool matches(const char *name, const Str255 volume) {
@@ -97,13 +96,7 @@ void wait_for_volume(Call *c, Output *out) {
         elapsed = (uint32_t)(TickCount() - start);
         if (*name || elapsed >= limit)
             break;
-        /* Early wakeups (mouse movement, window updates) pump events but
-           don't increase the polling frequency. Sample once at the deadline. */
-        uint32_t next = limit - elapsed > 15 ? elapsed + 15 : limit;
-        while (elapsed < next && kit_live()) {
-            pump(next - elapsed);
-            elapsed = (uint32_t)(TickCount() - start);
-        }
+        wait_for_sample(start, elapsed, limit, 15);
     }
     if (!kit_live()) {
         out->failed = true;

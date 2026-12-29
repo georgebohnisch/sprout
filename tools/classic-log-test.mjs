@@ -1,9 +1,10 @@
 // Disposable QEMU only, first subnet. Start with the status window in front,
 // default window positions. Uses only synthetic content.
 import http from 'node:http';
+import {appVersion} from './classic-release.mjs';
 import net from 'node:net';
 import {connect,bearer} from './classic-client.mjs';
-import {profile} from './classic-profile.mjs';
+import {labProfile} from './classic-profile.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -12,7 +13,7 @@ const q=(...actions)=>node('tools/native-qmp.mjs', ...actions);
 const closed=()=>node('tools/classic-boundary.mjs','closed');
 const open=()=>node('tools/classic-mcp.mjs','check','--lab');
 const guest=async callback=>{
-  const {client,close}=await connect(profile(true),'127.0.0.1',true);
+  const {client,close}=await connect(labProfile(),'127.0.0.1',true);
   const call=async (name,args={})=>{
     const r=await client.callTool({name,arguments:args});
     assert.ok(!r.isError,name);
@@ -25,7 +26,7 @@ const move=async(x,y)=>guest(async call=>await call("mouse_move",{x,y}));
 const post=async (data,auth=false,readReply=false)=>new Promise((resolve,reject)=>{
   const body=JSON.stringify(data);
   const req=http.request({hostname:'127.0.0.1',port:19862,method:'POST',path:'/mcp',
-    agent:false,headers:{...(auth?{Authorization:bearer(profile(true),true)}:{}),host:'10.0.2.15:19862','mcp-protocol-version':'2025-11-25',
+    agent:false,headers:{...(auth?{Authorization:bearer(labProfile(),true)}:{}),host:'10.0.2.15:19862','mcp-protocol-version':'2025-11-25',
       accept:'application/json, text/event-stream','content-type':'application/json','content-length':Buffer.byteLength(body)},
     signal:AbortSignal.timeout(6000)},res=>{
       let text='';
@@ -72,7 +73,7 @@ const toggle=async()=>{
       assert.equal(await call('ping'),'pong');
       const state=await call('get_front_state',{owner:'Classic MCP',title});
       assert.ok(state.dialog && state.controls.some(b=>b.label===label));
-      assert.match(state.text,action==='about'?/Classic MCP 0\.4\.9/:/cannot undo/);
+      assert.ok(state.text.includes(action==='about'?`Classic MCP ${appVersion}`:'cannot undo'));
       const b=state.controls.find(c=>c.label===label).bounds;
       await call('mouse_move',{x:(b.left+b.right)>>1,y:(b.top+b.bottom)>>1});
       q('click');
@@ -300,21 +301,21 @@ const errors=async()=>{
   q('previous-page');
   console.log('PASS error and request pages both survived quit/relaunch. Actual tool reply:',expected);
 };
-// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.8 app.
+// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.9 app.
 const upgrade=async()=>{
   const version=async expected=>{
-    const {client,close}=await connect(profile(true),'127.0.0.1',true);
+    const {client,close}=await connect(labProfile(),'127.0.0.1',true);
     try {assert.equal(client.getServerVersion().version,expected);}finally{await close();}
   };
   closed();
   q('toggle-server','show-log');
   await pause(700);
-  await version('0.4.8');
+  await version('0.4.9');
   await inspect(example);
   assert.equal(await clipboard(),JSON.stringify(example));
   q('close-log','status-window');
   await restart();
-  await version('0.4.9');
+  await version(appVersion);
   await firstRow();
   assert.equal(await clipboard(),JSON.stringify(example));
   showLog();await checkLog();
@@ -322,7 +323,7 @@ const upgrade=async()=>{
   await inspect(current);
   assert.equal(await clipboard(),JSON.stringify(current));
   q('close-log','status-window');
-  console.log('PASS 0.4.8 journal read intact, 0.4.9 recorded new JSON without conversion');
+  console.log('PASS 0.4.9 journal read intact,',appVersion,'recorded new JSON without conversion');
 };
 if(process.argv.includes('--upgrade')){
   assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');

@@ -7,13 +7,20 @@
 #define CHANGE false, true
 #define ACTION false, false
 const Tool tools[ToolCount] = {
-    [T_Targets] = {"list_targets", "List this server's single local target.", READ, {0}},
     [T_Ping] = {"ping", "Check the local app.", READ, {0}},
+#ifdef CLASSIC_MCP
+    /* Pre-0.4.9 journal IDs still need display names, but no call schemas. */
+    [T_Targets] = {.name = "list_targets"},
+    [T_Heartbeat] = {.name = "heartbeat"},
+    [T_AboutMac] = {.name = "get_about"},
+#else
+    [T_Targets] = {"list_targets", "List this server's single local target.", READ, {0}},
     [T_Heartbeat] = {"heartbeat",
                      "Read foreground app, memory, uptime, display and pointer.",
                      READ,
                      {0}},
     [T_AboutMac] = {"get_about", "Read system version, machine ID, RAM and display mode.", READ, {0}},
+#endif
 #ifdef CLASSIC_MCP
     [T_Screen] = {"screenshot", "PNG of main screen, region, or window=true for the visible front window. "
                   "Use max_width for a bounded preview or step 2 or 4. detailed adds signature, bounds, time and PNG bytes. "
@@ -303,8 +310,10 @@ static const char *schema(enum ToolID t, int f) {
         return STR ",\"enum\":[\"oapp\",\"quit\"]";
     case Data:
         return STR ",\"contentEncoding\":\"base64\",\"maxLength\":43692";
+#ifndef CLASSIC_MCP
     case Target:
         return "\"type\":[\"string\",\"null\"],\"enum\":[\"local\",null]";
+#endif
     case Modifiers:
         return STR ",\"maxLength\":63";
     default:
@@ -537,8 +546,10 @@ static bool value(Call *c, int f, yyjson_val *v) {
             return n <= 32767;
         }
     }
+#ifndef CLASSIC_MCP
     if (f == Target)
         return yyjson_is_null(v) || yyjson_equals_str(v, "local");
+#endif
     if (!yyjson_is_str(v))
         return false;
     char *s = c->s[f] = (char *)yyjson_get_str(v);

@@ -225,9 +225,6 @@ static void bounds(Output *out, Rect r) {
     print_json(out, "{\"left\":%d,\"top\":%d,\"right\":%d,\"bottom\":%d}", r.left, r.top, r.right,
                r.bottom);
 }
-static const char *flag(bool value) {
-    return value ? "true" : "false";
-}
 static void control_list(Output *out) {
     puts_json(out, ",\"controls\":[");
     for (int i = 0; i < view.count && !out->failed; i++) {
@@ -244,8 +241,8 @@ static void control_list(Output *out) {
         if (v->kind && (!strcmp(v->kind, "checkbox") || !strcmp(v->kind, "radio")))
             print_json(out, ",\"value\":%d", v->value);
 #endif
-        print_json(out, ",\"visible\":%s,\"enabled\":%s,\"bounds\":", flag(v->visible),
-                   flag(v->enabled));
+        print_json(out, ",\"visible\":%s,\"enabled\":%s,\"bounds\":", json_bool(v->visible),
+                   json_bool(v->enabled));
         bounds(out, v->bounds);
         puts_json(out, "}");
     }
@@ -253,7 +250,7 @@ static void control_list(Output *out) {
         out,
         "],\"truncated\":%s,\"omitted\":%d,\"limitations\":\"Standard buttons only. Custom drawing "
         "and edit text are not inspected. Unknown definitions have null type and label.\"",
-        flag(view.truncated), view.omitted);
+        json_bool(view.truncated), view.omitted);
 }
 void inspect_window(Call *c, Output *out) {
     bool inspect = c->id == T_Controls;
@@ -286,7 +283,7 @@ void inspect_window(Call *c, Output *out) {
         print_json(out,
                    "\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"%s\"}],"
                    "\"structuredContent\":{\"matched\":false,\"timedOut\":%s,\"elapsedMs\":%lu}",
-                   message, flag(!inspect), (unsigned long)ms);
+                   message, json_bool(!inspect), (unsigned long)ms);
         return;
     }
     print_json(
@@ -297,7 +294,7 @@ void inspect_window(Call *c, Output *out) {
     quote_mac(out, view.owner + 1, view.owner[0]);
     puts_json(out, ",\"title\":");
     quote_mac(out, view.title + 1, view.title[0]);
-    print_json(out, ",\"dialog\":%s,\"bounds\":", flag(view.dialog));
+    print_json(out, ",\"dialog\":%s,\"bounds\":", json_bool(view.dialog));
     bounds(out, view.bounds);
     if (inspect)
         control_list(out);
@@ -378,7 +375,7 @@ void front_state(Call *c, Output *out, uint8_t *buffer) {
         bounds(out, view.bounds);
     else
         puts_json(out, "null");
-    print_json(out, ",\"dialog\":%s,\"text\":", flag(view.dialog));
+    print_json(out, ",\"dialog\":%s,\"text\":", json_bool(view.dialog));
     quote_mac(out, buffer, length);
     puts_json(out, ",\"menus\":[");
     for (size_t i = 0; i < menus; ) {
@@ -412,7 +409,7 @@ void dialog_text(Call *c, Output *out, uint8_t *buffer) {
     quote_mac(out, view.title + 1, view.title[0]);
     puts_json(out, ",\"text\":");
     quote_mac(out, buffer, length);
-    print_json(out, ",\"truncated\":%s}", flag(view.truncated));
+    print_json(out, ",\"truncated\":%s}", json_bool(view.truncated));
     memset(buffer, 0, length);
 }
 

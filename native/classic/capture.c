@@ -1,5 +1,4 @@
-#include "bridge.h"
-#include "kit.h"
+#include "sample_wait.h"
 #include <zlib.h>
 
 /* No frame cache. A signature describes the sampled RGB555 source, independent
@@ -118,11 +117,7 @@ void capture_screen(Call *c, Output *out, uint16_t *line) {
             uint32_t elapsed = (uint32_t)(TickCount() - start);
             if (!wait || !unchanged || elapsed >= limit)
                 break;
-            uint32_t next = limit - elapsed > 15 ? elapsed + 15 : limit;
-            while (elapsed < next && kit_live()) {
-                pump(next - elapsed);
-                elapsed = (uint32_t)(TickCount() - start);
-            }
+            wait_for_sample(start, elapsed, limit, 15);
             if (!kit_live()) {
                 out->failed = true;
                 return;
@@ -158,7 +153,7 @@ void capture_screen(Call *c, Output *out, uint16_t *line) {
             print_json(out, ",\"changed\":%s", unchanged ? "false" : "true");
         if (wait)
             print_json(out, ",\"matched\":%s,\"timedOut\":%s", unchanged ? "false" : "true",
-                       unchanged ? "true" : "false");
+                       json_bool(unchanged));
         puts_json(out, "}");
     }
 }

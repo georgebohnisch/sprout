@@ -109,10 +109,13 @@ static void make_url(char *dest, size_t size, const Options *config, const char 
     else
         *dest = 0;
 }
+static bool copy_text(Ptr bytes, long size) {
+    return !ZeroScrap() && !PutScrap(size, 'TEXT', bytes);
+}
 static void copy_url(void) {
     if (!*statusURL)
         return;
-    if (ZeroScrap() || PutScrap(strlen(statusURL), 'TEXT', statusURL))
+    if (!copy_text(statusURL, strlen(statusURL)))
         SysBeep(1);
 }
 static void statistics(void) {
@@ -171,9 +174,6 @@ static bool selected, inspectOpen, copyFailed, showingError;
 static unsigned detailPage;
 static int detailResult;
 static uint32_t selection, inspecting, lastClick;
-static const LogRow *row_for(uint32_t serial) {
-    return activity_row(serial);
-}
 static void body_font(void) {
     SetPort(inspector);
     RGBBackColor(&white);
@@ -199,17 +199,24 @@ static void close_detail(void) {
     inspectOpen = false;
     SetPort(logWindow);
 }
+static void peer_text(char *dest, uint32_t p) {
+    if (p)
+        snprintf(dest, 16, "%u.%u.%u.%u", (unsigned)(p >> 24), (unsigned)(p >> 16) & 255,
+                 (unsigned)(p >> 8) & 255, (unsigned)p & 255);
+    else
+        strcpy(dest, "-");
+}
 static void draw_detail(void) {
     SetPort(inspector);
     paint_rect(inspector->portRect, &platinum);
     RGBForeColor(&black);
     font(geneva, 10, bold);
-    const LogRow *row = row_for(inspecting);
+    const LogRow *row = activity_row(inspecting);
     char line[92];
     if (row) {
-        uint32_t p = row->peer;
-        snprintf(line, sizeof line, "%s    %u.%u.%u.%u", activity_name(row->kind), (unsigned)(p >> 24),
-                 (unsigned)(p >> 16) & 255, (unsigned)(p >> 8) & 255, (unsigned)p & 255);
+        char peer[16];
+        peer_text(peer, row->peer);
+        snprintf(line, sizeof line, "%s    %s", activity_name(row->kind), peer);
         text(12, 16, line);
         font(geneva, 10, 0);
         snprintf(line, sizeof line, "%s     %u bytes", activity_result(row->result),
@@ -267,30 +274,24 @@ static void body_to(int line) {
     SetControlValue(bodyScroll, line);
 }
 static void copy_all(void) {
-    const LogRow *row = row_for(inspecting);
+    const LogRow *row = activity_row(inspecting);
     if (showingError) {
         char reason[ErrorBytes];
-        copyFailed = !activity_diagnostic(inspecting, reason) || ZeroScrap() ||
-                     PutScrap(strlen(reason), 'TEXT', reason);
+        copyFailed = !activity_diagnostic(inspecting, reason) || !copy_text(reason, strlen(reason));
         crypto_wipe(reason, sizeof reason);
-        if (copyFailed)
-            SysBeep(1);
-        SetPort(inspector);
-        InvalRect(&inspector->portRect);
-        return;
-    }
-    if (!row || !row->stored)
-        return;
-    unsigned n = row->stored;
-    Handle h = NewHandle(n);
-    copyFailed = true;
-    if (h) {
-        HLock(h);
-        if (activity_read(inspecting, 0, *h, n))
-            copyFailed = ZeroScrap() || PutScrap(n, 'TEXT', *h);
-        crypto_wipe(*h, n);
-        HUnlock(h);
-        DisposeHandle(h);
+    } else {
+        if (!row || !row->stored)
+            return;
+        unsigned n = row->stored;
+        Handle h = NewHandle(n);
+        copyFailed = true;
+        if (h) {
+            HLock(h);
+            copyFailed = !activity_read(inspecting, 0, *h, n) || !copy_text(*h, n);
+            crypto_wipe(*h, n);
+            HUnlock(h);
+            DisposeHandle(h);
+        }
     }
     if (copyFailed)
         SysBeep(1);
@@ -307,7 +308,7 @@ static void copy_body(void) {
     }
     Handle h = (*bodyText)->hText;
     HLock(h);
-    if (ZeroScrap() || PutScrap(end - start, 'TEXT', *h + start))
+    if (!copy_text(*h + start, end - start))
         SysBeep(1);
     HUnlock(h);
 }
@@ -335,7 +336,7 @@ static unsigned display_page(unsigned offset, unsigned length, char *page) {
     return out;
 }
 static void load_page(unsigned number) {
-    const LogRow *row = row_for(inspecting);
+    const LogRow *row = activity_row(inspecting);
     unsigned length = row ? row->stored : 0;
     /* Errors open on a separate, selectable page. The next page starts at
        byte zero of the unchanged request, even at the maximum body size. */
@@ -383,7 +384,7 @@ static void load_page(unsigned number) {
     InvalRect(&inspector->portRect);
 }
 static void show_detail(void) {
-    if (!selected || !row_for(selection))
+    if (!selected || !activity_row(selection))
         return;
     inspecting = selection;
     load_page(0);
@@ -494,11 +495,9 @@ static void draw_rows(void) {
                  (unsigned)(t % 60));
         RGBForeColor(&darkGray);
         text(7, baseline, s);
-        uint32_t p = row->peer;
-        snprintf(s, sizeof s, "%u.%u.%u.%u", (unsigned)(p >> 24), (unsigned)(p >> 16) & 255,
-                 (unsigned)(p >> 8) & 255, (unsigned)p & 255);
+        peer_text(s, row->peer);
         RGBForeColor(&black);
-        text(66, baseline, p ? s : "-");
+        text(66, baseline, s);
         text(166, baseline, activity_name(row->kind));
         if (right >= 465) {
             snprintf(s, sizeof s, "%u", (unsigned)row->bytes);
@@ -518,7 +517,7 @@ static void draw_rows(void) {
     }
     RGBBackColor(&platinum);
     rule(0, right - 1, bottom);
-    int hilite = selected && row_for(selection) ? 0 : 255;
+    int hilite = selected && activity_row(selection) ? 0 : 255;
     if ((*viewButton)->contrlHilite != hilite)
         HiliteControl(viewButton, hilite);
     RGBForeColor(&black);
@@ -549,7 +548,7 @@ static void click_row(Point where) {
     uint32_t serial = i;
     uint32_t now = TickCount();
     bool twice = selected && serial == selection && now - lastClick <= (uint32_t)GetDblTime();
-    selected = row_for(serial) != NULL;
+    selected = activity_row(serial) != NULL;
     selection = serial;
     lastClick = now;
     draw_rows();
@@ -628,10 +627,10 @@ void refresh_windows(void) {
     displayed = log_stats.revision;
     GrafPtr saved;
     GetPort(&saved);
-    if (selected && !row_for(selection))
+    if (selected && !activity_row(selection))
         selected = false;
     if (inspectOpen) {
-        const LogRow *row = row_for(inspecting);
+        const LogRow *row = activity_row(inspecting);
         if ((row ? (int)row->result : -1) != detailResult)
             load_page(0);
     }

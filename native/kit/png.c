@@ -2,13 +2,16 @@
 #include <string.h>
 #include <zlib.h>
 
-/* Consume the existing guest RGB555 packets one complete run at a time.
-   Each 4 KiB block of the same deflate stream gets its own IDAT. */
+/* Classic MCP supplies RGB555 scanlines. The older kit unpacks run-length
+   packets into the same encoder. Each 4 KiB deflate block gets its own IDAT. */
 static struct {
     z_stream z;
     Encoder b64;
     uint8_t row[1 + 4096 * 3], compressed[4096];
-    uint32_t width, height, x, y;
+    uint32_t width, height;
+#ifndef CLASSIC_MCP
+    uint32_t x, y;
+#endif
     bool started;
 #ifdef CLASSIC_MCP
     unsigned mode;
@@ -121,7 +124,7 @@ static uint8_t expand(int v) {
 /* Classic MCP can stream native scanlines directly. The earlier kit also
    accepts run-length packets through png_packet below. */
 void png_options(int mode) {
-    png_reset();
+    /* capture_screen resets after every scan, including failed writes. */
     png.mode = mode;
 }
 uint32_t png_bytes(void) {
@@ -168,8 +171,7 @@ bool png_line(Output *out, const uint16_t *pixels, unsigned width, unsigned heig
     return compress_row(last) && (!last || (chunk("IEND", NULL, 0) &&
            base64_end(&png.b64) && puts_json(out, "\"}]")));
 }
-#endif
-
+#else
 bool png_packet(Output *out, const uint8_t *p, size_t n, bool end) {
     if (!png.started) {
         if (n < 4 || !start(out, p))
@@ -212,3 +214,4 @@ bool png_packet(Output *out, const uint8_t *p, size_t n, bool end) {
     png_reset();
     return valid;
 }
+#endif

@@ -5,10 +5,10 @@ import {execFileSync} from 'node:child_process';
 import http from 'node:http';
 import {X509Certificate} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
-import {profile,readPrivate,hostname,port} from './classic-profile.mjs';
+import {labProfile,readPrivate,hostname,port} from './classic-profile.mjs';
 import {identity,route,bearer,connect,modeOptions} from './classic-client.mjs';
 
-const dir=profile(true);
+const dir=labProfile();
 const {endpoint,encrypted,token,mode}=modeOptions(true);
 const {Agent}=encrypted?https:http;
 const probe=(options={},headers={},body='{}',agent=false,secure=encrypted)=>new Promise((resolve,reject)=>{

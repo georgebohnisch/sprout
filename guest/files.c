@@ -1,10 +1,15 @@
 #include "bridge.h"
 #ifdef CLASSIC_MCP
-#include "kit.h"
+#include "workspace.h"
+#include "extra.h"
 #endif
 
 enum { kMaxFile = 128 * 1024 * 1024 };
+#ifdef CLASSIC_MCP
+static uint8_t *const filebuf = tool_work.data;
+#else
 static uint8_t filebuf[kChunk];
+#endif
 
 #pragma pack(push, 2)
 typedef struct {
@@ -38,7 +43,7 @@ static void volumes(void) {
     finish_text();
 }
 
-static int catalog(FSSpec *spec, CInfoPBRec *pb) {
+OSErr file_catalog(FSSpec *spec, CInfoPBRec *pb) {
     memset(pb, 0, sizeof *pb);
     pb->hFileInfo.ioNamePtr = spec->name;
     pb->hFileInfo.ioVRefNum = spec->vRefNum;
@@ -48,7 +53,7 @@ static int catalog(FSSpec *spec, CInfoPBRec *pb) {
 
 static void folder(FSSpec *spec, int offset) {
     CInfoPBRec pb;
-    int err = catalog(spec, &pb);
+    int err = file_catalog(spec, &pb);
     if (err || !(pb.dirInfo.ioFlAttrib & 16)) {
         fail("Not a folder", err);
         return;
@@ -87,7 +92,7 @@ static void folder(FSSpec *spec, int offset) {
     finish_text();
 }
 
-static int open_fork(FSSpec *spec, bool resource, int mode, int16_t *fd) {
+OSErr open_fork(FSSpec *spec, bool resource, int mode, int16_t *fd) {
     return resource ? FSpOpenRF(spec, mode, fd) : FSpOpenDF(spec, mode, fd);
 }
 
@@ -115,9 +120,10 @@ static void read_text(FSSpec *spec, int32_t offset, int32_t length) {
         send_frame(kOK, filebuf, length);
 }
 
+#ifndef CLASSIC_MCP
 static void download(FSSpec *spec) {
     CInfoPBRec pb;
-    int err = catalog(spec, &pb);
+    int err = file_catalog(spec, &pb);
     if (err || (pb.hFileInfo.ioFlAttrib & 16)) {
         fail("File required", err);
         return;
@@ -153,10 +159,11 @@ static void download(FSSpec *spec) {
     else
         done();
 }
+#endif
 
 /* Stage in the destination folder. On a failed transfer only our temporary
    file is removed. Never open the old file for writing. */
-static int temporary(FSSpec *dst, FSSpec *tmp, OSType type, OSType creator) {
+OSErr stage_file(FSSpec *dst, FSSpec *tmp, OSType type, OSType creator) {
     char buf[32];
     *tmp = *dst;
     for (int attempt = 0; attempt < 16; attempt++) {
@@ -172,6 +179,7 @@ static int temporary(FSSpec *dst, FSSpec *tmp, OSType type, OSType creator) {
     return dupFNErr;
 }
 
+#ifndef CLASSIC_MCP
 static int copy_resources(FSSpec *src, FSSpec *dst, int32_t size) {
     if (size < 0 || size > kMaxFile)
         return paramErr;
@@ -202,6 +210,7 @@ static int copy_resources(FSSpec *src, FSSpec *dst, int32_t size) {
     FSClose(in);
     return err;
 }
+#endif
 
 static int receive_fork(FSSpec *spec, bool resource, int32_t left) {
     if (!left)
@@ -256,7 +265,7 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
             return;
         }
         CInfoPBRec pb;
-        int e = catalog(dst, &pb);
+        int e = file_catalog(dst, &pb);
         if (e || (pb.hFileInfo.ioFlAttrib & 16)) {
             fail("File required", e);
             return;
@@ -275,7 +284,7 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
         }
     }
     FSSpec tmp;
-    int err = temporary(dst, &tmp, type, creator);
+    int err = stage_file(dst, &tmp, type, creator);
     if (err) {
         fail("Create staging file", err);
         return;
@@ -286,8 +295,15 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
         err = receive_fork(&tmp, false, data);
     if (!err)
         err = receive_fork(&tmp, true, resources);
-    if (!err && oldResources)
+    if (!err && oldResources) {
+#ifdef CLASSIC_MCP
+        /* All edit text has reached the staged data fork. The same bytes
+           may now be used to copy the existing resource fork. */
+        err = oldResources > kMaxFile ? paramErr : copy_fork(dst, &tmp, true, oldResources);
+#else
         err = copy_resources(dst, &tmp, oldResources);
+#endif
+    }
     if (!err && !plain) {
         FInfo info;
         err = FSpGetFInfo(&tmp, &info);
@@ -299,7 +315,7 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
 #ifdef CLASSIC_MCP
     if (!err && original) {
         CInfoPBRec now;
-        err = catalog(dst, &now);
+        err = file_catalog(dst, &now);
         HFileInfo *f = &now.hFileInfo;
         if (!err && (!kit_live() || (f->ioFlAttrib & 17) ||
                      f->ioVRefNum != original->ioVRefNum || f->ioDirID != original->ioDirID ||
@@ -389,8 +405,10 @@ void file_command(Request *r) {
         folder(&spec, num(r, 1));
     else if (!strcmp(r->op, "read"))
         read_text(&spec, num(r, 1), num(r, 2));
+#ifndef CLASSIC_MCP
     else if (!strcmp(r->op, "download"))
         download(&spec);
+#endif
     else
         fail("Unknown command", 0);
 }

@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
+import {appVersion,packageName,headerCRC} from './classic-release.mjs';
 import {scratch} from './classic-profile.mjs';
 
 if(process.platform!=='darwin'||process.argv.length!==3||process.argv[2]!=='preview')
@@ -17,27 +18,23 @@ if(!(raw[73]&0x20) || raw[0] || raw[1]!==11 || raw.toString('ascii',2,13)!=='Cla
     raw.length!==forkStart+pad(forkSize))
   throw new Error('Expected a complete APPL/McPk MacBinary');
 // Check the real Finder filename and MacBinary header, including its CRC.
-let crc=0;
-for(const byte of raw.subarray(0,124)){
-  crc^=byte<<8;
-  for(let i=0;i<8;i++)crc=((crc<<1)^((crc&0x8000)?0x1021:0))&0xffff;
-}
-if(raw.readUInt16BE(124)!==crc)throw new Error('MacBinary header CRC mismatch');
+if(raw.readUInt16BE(124)!==headerCRC(raw))throw new Error('MacBinary header CRC mismatch');
 const data=raw.subarray(128,128+dataSize);
 const resource=raw.subarray(forkStart,forkStart+forkSize);
 if(!data.equals(readFileSync(join(scratch,'ClassicMCP.APPL'))))throw new Error('MacBinary mismatch');
-if(!resource.includes('About Classic MCP') || !resource.includes('Classic MCP 0.4.9') ||
+if(!resource.includes('About Classic MCP') || !resource.includes(`Classic MCP ${appVersion}`) ||
     !resource.includes('vers') || !data.includes('"title":"Classic MCP"') ||
     !data.includes('"name":"ClassicMCP"') || /pink[- ]?mcp/i.test(raw.toString('latin1')))
   throw new Error('Incorrect application or resource labels');
 const ascii=path=>{
-  const text=readFileSync(path.startsWith('/')?path:new URL(path,import.meta.url),'utf8');
+  const text=readFileSync(path.startsWith('/')?path:new URL(path,import.meta.url),'utf8')
+    .replaceAll('@CLASSIC_VERSION@',appVersion);
   if(/[^\x00-\x7f]/.test(text))throw new Error('Need Mac Roman encoding for '+path);
   return Buffer.from(text.replace(/\r?\n/g,'\r'));
 };
 const zlibLicense='binutils/zlib/LICENSE';
 const files=[
-  ['ClassicMCP-0.4.9.bin',raw],
+  [packageName,raw],
   ['Update Notes',ascii('classic-update.txt'),'TEXTttxt'],
   ['Read Me',ascii('classic-readme.txt'),'TEXTttxt'],
   ['Notices',Buffer.concat([ascii('../docs/credits.md'),ascii('../docs/yyjson-LICENSE.txt'),

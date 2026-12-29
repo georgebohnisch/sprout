@@ -169,11 +169,11 @@ try {
       case 'cancel-preferences':assert.ok(classic);await key('esc');break;
       case 'setup-keys': case 'set-token': {
         assert.ok(classic);
-        const {profile,readPrivate}=await import('./classic-profile.mjs');
+        const {labProfile,readPrivate}=await import('./classic-profile.mjs');
         const {randomBytes}=await import('node:crypto');
         const {writeFileSync}=await import('node:fs');
         const {join}=await import('node:path');
-        const dir=profile(true);
+        const dir=labProfile();
         let value;
         if(action==='setup-keys')value=randomBytes(256).toString('hex');
         else {
@@ -219,8 +219,8 @@ try {
       }
       case 'fixture-select': case 'fixture-eject': case 'fixture-load': case 'fixture-status': {
         assert.ok(classic);
-        const {profile}=await import('./classic-profile.mjs');
-        const file=profile(true)+'/fixture.iso';
+        const {labProfile}=await import('./classic-profile.mjs');
+        const file=labProfile()+'/fixture.iso';
         const drive=(await rpc('query-block')).find(b=>b.device==='fixture');
         assert.ok(drive?.removable && drive.qdev,'Require the volume test guest');
         if(drive.inserted){

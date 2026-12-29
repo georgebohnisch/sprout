@@ -10,12 +10,6 @@ static bool pairing, typo;
 static unsigned char digits[36];
 static int entered;
 
-void str255(Str255 out, const char *s) {
-    size_t n = strlen(s);
-    out[0] = n > 255 ? 255 : n;
-    memcpy(out + 1, s, out[0]);
-}
-
 static void label(int y, const char *s) {
     Str255 p;
     str255(p, s);

@@ -1,16 +1,18 @@
 # Sources and third-party notices
 
-Classic MCP uses [AgentBridge](https://github.com/SeanFDZ/agentbridge) as a reference for its MCP tool names and workflows. Classic MCP has its own PowerPC application, host implementation and network protocol.
+Classic MCP uses [AgentBridge](https://github.com/SeanFDZ/agentbridge) as a reference for its MCP tool names and workflows. The current native PowerPC application handles Streamable HTTP, JSON-RPC and Toolbox calls directly. The original paired prototype used a separate host process.
 
 The guest is built with [Retro68](https://github.com/autc04/Retro68/tree/a4a389c41e90b1095a40ccf13f28678b6cfbba86) and its Multiversal interfaces. See the [Retro68 licensing notes](https://github.com/autc04/Retro68#license) and [GCC runtime exception](https://github.com/autc04/Retro68/blob/master/COPYING.RUNTIME). The emulator, OS, ROMs, development systems and disk images are separate from this project.
 
 Reference material for the Mac APIs includes [Open Transport](https://dev.os9.ca/techpubs/mac/OpenTransport/OpenTransport-63d.html), the [Open Transport function reference](https://leopard-adc.pepas.com/documentation/Carbon/Reference/Open_Transport/Reference/reference.html), [Cursor Device Manager](https://www.ioi-xd.net/os9docs/CursorDevices_8h.html) and [Time Manager](https://www.ioi-xd.net/os9docs/Timer_8h.html).
 
-## Native lab
+## Native application and tests
 
-NativeLab uses [yyjson 0.11.1](https://github.com/ibireme/yyjson/tree/0.11.1) under the [MIT license](yyjson-LICENSE.txt). Its separate build downloads and verifies the release archive. The SDKs under test are the [TypeScript client](https://github.com/modelcontextprotocol/typescript-sdk) and [Python client](https://github.com/modelcontextprotocol/python-sdk).
+Classic MCP and the earlier NativeLab use [yyjson 0.11.1](https://github.com/ibireme/yyjson/tree/0.11.1) under the [MIT license](yyjson-LICENSE.txt). The build verifies the source archive before extraction. The SDKs under test are the [TypeScript client](https://github.com/modelcontextprotocol/typescript-sdk) and [Python client](https://github.com/modelcontextprotocol/python-sdk).
 
-The separate ToolBench build links unmodified [zlib 1.3.1 from the pinned Retro68 source tree](https://github.com/autc04/Retro68/tree/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib), by Jean-loup Gailly and Mark Adler. See its [license](https://github.com/autc04/Retro68/blob/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib/LICENSE). The lab encoder needs the deflater. Only the synthetic guest checks need the inflater.
+Classic MCP and the earlier ToolBench link unmodified [zlib 1.3.1 from the pinned Retro68 source tree](https://github.com/autc04/Retro68/tree/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib), by Jean-loup Gailly and Mark Adler. See its [license](https://github.com/autc04/Retro68/blob/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib/LICENSE). The app uses zlib for PNG output.
+
+The HTTPS build uses [Mbed TLS 4.1.2](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2) and its bundled TF-PSA-Crypto library. The package includes the Mbed TLS and TF PSA license files alongside the notices for yyjson, zlib, Aura and Monocypher.
 
 ## Aura
 

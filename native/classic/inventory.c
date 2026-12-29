@@ -45,7 +45,7 @@ static void details(Output *out, const InventoryItem *row, bool font) {
         print_json(out, ",\"dataBytes\":%ld,\"resourceBytes\":%ld,\"sizeBytes\":%lu,\"alias\":%s",
                    (long)row->data, (long)row->resources,
                    (unsigned long)row->data + (unsigned long)row->resources,
-                   row->alias ? "true" : "false");
+                   json_bool(row->alias));
     } else
         puts_json(out, ",\"file_type\":null,\"creator\":null,\"dataBytes\":null,"
                        "\"resourceBytes\":null,\"sizeBytes\":null,\"alias\":null");
@@ -53,8 +53,8 @@ static void details(Output *out, const InventoryItem *row, bool font) {
         print_json(out, ",\"familyId\":%d", (int)row->family);
         if (row->instances)
             print_json(out, ",\"instances\":%u,\"bitmap\":%s,\"outline\":%s",
-                       (unsigned)row->instances, row->bitmap ? "true" : "false",
-                       row->outline ? "true" : "false");
+                       (unsigned)row->instances, json_bool(row->bitmap),
+                       json_bool(row->outline));
         else
             puts_json(out, ",\"instances\":null,\"bitmap\":null,\"outline\":null");
     } else {

@@ -1,9 +1,10 @@
 """Check the shipped MacBinary, independent of the Rez source and CMake outputs."""
-from pathlib import Path
 import binascii
+import re
 import struct
-import sys
 from hashlib import sha256
+from pathlib import Path
+
 from PIL import Image
 
 assert __debug__
@@ -16,9 +17,16 @@ for name in ("bondi-blue", "blueberry", "lime", "grape", "strawberry", "tangerin
             im.verify()
 print("PASS all six vector originals and twelve native-size PNG sources")
 
+
+def u16(data, offset):
+    return struct.unpack_from(">H", data, offset)[0]
+
+
+def u32(data, offset):
+    return struct.unpack_from(">I", data, offset)[0]
+
+
 raw = Path("scratch/classic/ClassicMCP.bin").read_bytes()
-u16 = lambda b, p: struct.unpack_from(">H", b, p)[0]
-u32 = lambda b, p: struct.unpack_from(">I", b, p)[0]
 assert raw[1:13] == b"\x0bClassic MCP" and raw[65:73] == b"APPLMcPk"
 assert raw[73] & 0x20 and u16(raw, 124) == binascii.crc_hqx(raw[:124], 0)
 data, length = struct.unpack_from(">II", raw, 83)
@@ -44,7 +52,13 @@ assert resources["BNDL", 128] == bytes.fromhex(
     "4d63506b 0000 0001 49434e23 0000 0000 0080 46524546 0000 0000 0080")
 assert resources["FREF", 128] == b"APPL\0\0\0"
 assert ("cfrg", 0) in resources and ("SIZE", 65535) in resources
-assert b"Classic MCP 0.4.9" in resources["vers", 1]
+version = re.search(r'^#define CLASSIC_VERSION "(\d+\.\d+\.\d+)"$',
+                    Path("native/classic/version.h").read_text(), re.M).group(1)
+major, minor, patch = version.split(".")
+assert len(minor) == len(patch) == 1
+vers = resources["vers", 1]
+assert vers[:2] == bytes([int(major, 16), int(minor + patch, 16)])
+assert ("Classic MCP " + version).encode("ascii") in vers
 print("PASS MacBinary CRC, original data fork, resource map, bundle, creator, FREF and version")
 
 family = resources["icns", 128]

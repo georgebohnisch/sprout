@@ -1,27 +1,15 @@
-#include "glue.h"
+#include "extra.h"
 #include "inventory.h"
 #include "resource_map.h"
 
 _Static_assert(sizeof(ResourcePage) <= KitBlock, "Use transfer scratch only");
 
-static const char *flag(bool b) { return b ? "true" : "false"; }
 
-static void report(Output *out, const char *why, int err) {
-    char message[128];
-    snprintf(message, sizeof message, "%s (Mac OS error %d)", why, err);
-    error_result(out, message);
-}
 static OSErr lookup(const char *path, FSSpec *file, HFileInfo *info) {
-    Str255 name;
-    str255(name, path);
-    OSErr err = FSMakeFSSpec(0, 0, name, file);
-    if (err)
-        return err;
-    CInfoPBRec pb = {0};
-    pb.hFileInfo.ioNamePtr = file->name;
-    pb.hFileInfo.ioVRefNum = file->vRefNum;
-    pb.hFileInfo.ioDirID = file->parID;
-    err = PBGetCatInfoSync(&pb);
+    CInfoPBRec pb;
+    OSErr err = spec_for(path, file);
+    if (!err)
+        err = file_catalog(file, &pb);
     if (err)
         return err;
     *info = pb.hFileInfo;
@@ -37,53 +25,14 @@ static bool unchanged(const char *path, const HFileInfo *f) {
            current.ioFlFndrInfo.fdType == f->ioFlFndrInfo.fdType;
 }
 
-static OSErr read_exact(int16_t fd, void *dest, int32_t n) {
-    int32_t got = n;
-    OSErr err = n ? FSRead(fd, &got, dest) : noErr;
-    return err ? err : got == n ? noErr : eofErr;
-}
-
-static OSErr compare_fork(FSSpec *a, FSSpec *b, int32_t left, bool resource,
-                          uint8_t *work, bool *equal) {
-    int16_t in, other;
-    *equal = true;
-    if (!left)
-        return noErr;
-    OSErr err = resource ? FSpOpenRF(a, fsRdPerm, &in) : FSpOpenDF(a, fsRdPerm, &in);
-    if (err)
-        return err;
-    err = resource ? FSpOpenRF(b, fsRdPerm, &other) : FSpOpenDF(b, fsRdPerm, &other);
-    if (!err) {
-        while (!err && left > 0 && *equal) {
-            pump(0);
-            if (!kit_live()) {
-                err = userCanceledErr;
-                break;
-            }
-            int32_t n = left > KitBlock / 2 ? KitBlock / 2 : left;
-            err = read_exact(in, work, n);
-            if (!err)
-                err = read_exact(other, work + KitBlock / 2, n);
-            if (!err)
-                *equal = !memcmp(work, work + KitBlock / 2, n);
-            left -= n;
-        }
-        OSErr closed = FSClose(other);
-        if (!err)
-            err = closed;
-    }
-    OSErr closed = FSClose(in);
-    return err ? err : closed;
-}
-
-static void compare(Call *c, Output *out, uint8_t *work) {
+static void compare(Call *c, Output *out) {
     FSSpec a, b;
     HFileInfo f, g;
     OSErr err = lookup(c->s[SourcePath], &a, &f);
     if (!err)
         err = lookup(c->s[DestPath], &b, &g);
     if (err) {
-        report(out, "Cannot inspect file for comparison", err);
+        os_error(out, "Cannot inspect file for comparison", err);
         return;
     }
     bool data = f.ioFlLgLen == g.ioFlLgLen, resources = f.ioFlRLgLen == g.ioFlRLgLen;
@@ -92,18 +41,18 @@ static void compare(Call *c, Output *out, uint8_t *work) {
         return;
     }
     if (data)
-        err = compare_fork(&a, &b, f.ioFlLgLen, false, work, &data);
+        err = compare_fork(&a, &b, false, f.ioFlLgLen, &data);
     if (!err && resources)
-        err = compare_fork(&a, &b, f.ioFlRLgLen, true, work, &resources);
+        err = compare_fork(&a, &b, true, f.ioFlRLgLen, &resources);
     if (err)
-        report(out, "Read fork for comparison", err);
+        os_error(out, "Read fork for comparison", err);
     else if (!unchanged(c->s[SourcePath], &f) || !unchanged(c->s[DestPath], &g))
         error_result(out, "File changed during comparison");
     else
         print_json(out, "\"content\":[{\"type\":\"text\",\"text\":\"Data forks %s, resource forks %s\"}],"
                    "\"structuredContent\":{\"equal\":%s,\"dataEqual\":%s,\"resourceEqual\":%s}",
-                   data ? "match" : "differ", resources ? "match" : "differ", flag(data && resources),
-                   flag(data), flag(resources));
+                   data ? "match" : "differ", resources ? "match" : "differ", json_bool(data && resources),
+                   json_bool(data), json_bool(resources));
 }
 
 static void edit(Call *c, Output *out, FSSpec *file, const HFileInfo *f, uint8_t *work) {
@@ -121,7 +70,7 @@ static void edit(Call *c, Output *out, FSSpec *file, const HFileInfo *f, uint8_t
             err = closed;
     }
     if (err) {
-        report(out, "Read text for edit", err);
+        os_error(out, "Read text for edit", err);
         return;
     }
     const char *reason = replace_once((char *)work, f->ioFlLgLen, c->s[OldText], c->s[NewText]);
@@ -226,8 +175,8 @@ static void metadata(Call *c, Output *out, const HFileInfo *f, Application *app)
     print_json(out, ",\"fileId\":%ld,\"parentId\":%ld,\"dataBytes\":%ld,\"resourceBytes\":%ld,"
                "\"finderFlags\":%u,\"alias\":%s,\"invisible\":%s,\"locked\":%s",
                (long)f->ioDirID, (long)f->ioFlParID, (long)f->ioFlLgLen, (long)f->ioFlRLgLen,
-               (unsigned)finder->fdFlags, flag(finder->fdFlags & 0x8000),
-               flag(finder->fdFlags & 0x4000), flag(f->ioFlAttrib & 1));
+               (unsigned)finder->fdFlags, json_bool(finder->fdFlags & 0x8000),
+               json_bool(finder->fdFlags & 0x4000), json_bool(f->ioFlAttrib & 1));
     print_json(out, ",\"createdMacSeconds\":%lu,\"modifiedMacSeconds\":%lu,\"backupMacSeconds\":%lu",
                (unsigned long)f->ioFlCrDat, (unsigned long)f->ioFlMdDat, (unsigned long)f->ioFlBkDat);
     if (app) {
@@ -284,8 +233,8 @@ static void emit_bytes(Call *c, Output *out, const ResourceEntry *e, uint8_t *wo
               "\"structuredContent\":{\"type\":", (unsigned long)n, (unsigned long)e->bytes);
     quote_mac(out, e->type, 4);
     print_json(out, ",\"id\":%d,\"compressed\":%s,\"total\":%lu,\"nextOffset\":%lu,"
-               "\"eof\":%s,\"data\":\"", (int)e->id, flag(e->attributes & 1),
-               (unsigned long)e->bytes, next, flag(next == e->bytes));
+               "\"eof\":%s,\"data\":\"", (int)e->id, json_bool(e->attributes & 1),
+               (unsigned long)e->bytes, next, json_bool(next == e->bytes));
     Encoder encoder = {.out = out};
     if (!base64_add(&encoder, work, n) || !base64_end(&encoder))
         out->failed = true;
@@ -294,14 +243,14 @@ static void emit_bytes(Call *c, Output *out, const ResourceEntry *e, uint8_t *wo
 
 void developer_tool(Call *c, Output *out, uint8_t *work) {
     if (c->id == T_Compare) {
-        compare(c, out, work);
+        compare(c, out);
         return;
     }
     FSSpec file;
     HFileInfo f;
     OSErr err = lookup(c->s[Path], &file, &f);
     if (err) {
-        report(out, "Cannot inspect file", err);
+        os_error(out, "Cannot inspect file", err);
         return;
     }
     if (c->id == T_EditText) {
@@ -319,7 +268,7 @@ void developer_tool(Call *c, Output *out, uint8_t *work) {
     Reader reader = {.start = TickCount()};
     ResourceFork fork = {&reader, range, f.ioFlRLgLen};
     if (fork.length && (err = FSpOpenRF(&file, fsRdPerm, &reader.fd))) {
-        report(out, "Open resource fork", err);
+        os_error(out, "Open resource fork", err);
         return;
     }
     ResourcePage *page = (ResourcePage *)work;
@@ -356,7 +305,7 @@ void developer_tool(Call *c, Output *out, uint8_t *work) {
     if (!kit_live())
         out->failed = true;
     else if (reader.error || err)
-        report(out, "Inspect resource fork", reader.error ? reader.error : err);
+        os_error(out, "Inspect resource fork", reader.error ? reader.error : err);
     else if (problem)
         error_result(out, problem);
     else if (!unchanged(c->s[Path], &f))

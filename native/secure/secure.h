@@ -11,7 +11,9 @@ void secure_teardown(void);
 bool secure_session(void);
 bool remote_consent(void);
 int https_serve(void *peer);
+#ifndef CLASSIC_MCP
 extern int last_tls_error;
+#endif
 int secure_dispatch(yyjson_val *root, const char *id, bool modern);
 bool kit_secure_parsed(yyjson_val *root, const char *id, bool modern, Output *sink);
 #endif

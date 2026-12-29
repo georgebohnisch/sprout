@@ -1,12 +1,12 @@
 // Stock MCP SDK fetch, certificate verification and requestInit headers.
 // Only the test process's DNS resolver is replaced. Never reach the LAN.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {appVersion,checkCatalog} from './classic-release.mjs';
 import {createRequire, syncBuiltinESMExports} from 'node:module';
 import dns from 'node:dns';
-import {profile} from './classic-profile.mjs';
+import {labProfile} from './classic-profile.mjs';
 import {bearer,route,modeOptions} from './classic-client.mjs';
-const dir=profile(true);
+const dir=labProfile();
 const {endpoint,encrypted,token,mode}=modeOptions(true);
 if(encrypted) assert.equal(process.env.NODE_EXTRA_CA_CERTS,dir+'/ca.crt');
 dns.lookup=route('127.0.0.1',true);
@@ -23,11 +23,9 @@ try{
   const info=client.getServerVersion();
   assert.equal(info?.name,'ClassicMCP');
   assert.equal(info.title,'Classic MCP');
-  assert.equal(info.version,'0.4.9');
+  assert.equal(info.version,appVersion);
   const {tools}=await client.listTools();
-  assert.equal(tools.length,57);
-  assert.equal(new Set(tools.map(t=>t.name)).size,57);
-  assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
+  checkCatalog(tools);
   for(const name of ['list_extensions','list_control_panels','list_scripting_additions','list_fonts']){
     const tool=tools.find(t=>t.name===name);
     assert.ok(tool.annotations.readOnlyHint && !tool.annotations.destructiveHint);
@@ -78,10 +76,7 @@ try{
   assert.equal(timeout_ms.default,10000);
   assert.equal(timeout_ms.maximum,10000);
   assert.equal(previous_names.maxItems,128);
-  const readme=readFileSync(new URL('../README.md',import.meta.url),'utf8');
-  const catalog=[...readme.matchAll(/^\| `([a-z_]+)` \|/gm)].map(row=>row[1]);
-  assert.deepEqual(catalog.sort(),tools.map(t=>t.name).sort(),'README vs tools/list');
   const response=await client.callTool({name:'ping',arguments:{}});
   assert.equal(response.content[0].text,'pong');
-  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 57 tools and pong');
+  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches',tools.length,'tools and pong');
 }finally{await client.close();}

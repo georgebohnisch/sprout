@@ -1,6 +1,6 @@
 /* Local replacement for the paired agent's binary network callbacks.
    Reuse the Toolbox operations unchanged, without opening a socket. */
-#include "glue.h"
+#include "workspace.h"
 #ifdef KIT_HTTPS
 #include "extra.h"
 #endif
@@ -8,55 +8,39 @@
 #include <ctype.h>
 
 #ifdef CLASSIC_MCP
-#include "../classic/inventory.h"
-_Static_assert(sizeof(Inventory) <= KitBlock, "Inventory must fit the existing transfer buffer");
 /* Use the PowerPC InterfaceLib routine instead of a low-memory load. */
 #undef GetMBarHeight
 extern pascal int16_t GetMBarHeight(void);
 #endif
 
-_Static_assert((int)kChunk == (int)KitBlock, "fork block size mismatch");
+ToolWorkspace tool_work;
 static struct {
     Output *out;
-    union {
-        uint8_t data[KitBlock + 1];
-#ifdef CLASSIC_MCP
-        uint16_t line[4096];
-        Inventory inventory; /* Single synchronous call, mutually exclusive with transfers. */
-#endif
-    };
     size_t size;
-    bool image, error, complete, started;
+    bool error, complete;
+#ifndef CLASSIC_MCP
+    bool image, started;
+#endif
 } response;
 
 static void reset(Output *o) {
     response.size = 0;
     response.out = o;
-    response.data[0] = 0;
-    response.image = response.error = response.complete = response.started = false;
+    tool_work.data[0] = 0;
+    response.error = response.complete = false;
+#ifndef CLASSIC_MCP
+    response.image = response.started = false;
+#endif
 }
 void yield_tool(void) {
     pump(0);
-}
-bool string_arg(Request *r, int i, Str255 s) {
-    if (i >= r->count || r->len[i] > 255 || memchr(r->arg[i], 0, r->len[i]))
-        return false;
-    s[0] = r->len[i];
-    memcpy(s + 1, r->arg[i], s[0]);
-    return true;
-}
-int32_t num(Request *r, int i) {
-    int32_t n;
-    if (i >= r->count || r->len[i] != 4)
-        return -1;
-    memcpy(&n, r->arg[i], 4);
-    return n;
 }
 bool send_frame(int status, const void *data, size_t n) {
     if (!kit_live())
         return false;
     if (status == kReady)
         return true;
+#ifndef CLASSIC_MCP
     if (response.image && status != kError) {
         response.started = true;
         if (!png_packet(response.out, data, n, status == kOK)) {
@@ -67,13 +51,18 @@ bool send_frame(int status, const void *data, size_t n) {
         response.complete = status == kOK;
         return true;
     }
-    if (response.started || n > KitBlock || status == kMore) {
+    if (response.started) {
         response.out->failed = true;
         return false;
     }
-    if (n && data != response.data)
-        memcpy(response.data, data, n);
-    response.data[n] = 0;
+#endif
+    if (n > KitBlock || status == kMore) {
+        response.out->failed = true;
+        return false;
+    }
+    if (n && data != tool_work.data)
+        memcpy(tool_work.data, data, n);
+    tool_work.data[n] = 0;
     response.size = n;
     response.complete = true;
     if (status == kError)
@@ -97,8 +86,8 @@ void fail(const char *s, int err) {
 bool append(const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
-    size_t remaining = sizeof response.data - response.size;
-    int n = vsnprintf((char *)response.data + response.size, remaining, fmt, args);
+    size_t remaining = sizeof tool_work.data - response.size;
+    int n = vsnprintf((char *)tool_work.data + response.size, remaining, fmt, args);
     va_end(args);
     if (n < 0 || (size_t)n >= remaining) {
         response.error = true;
@@ -111,27 +100,29 @@ void finish_text(void) {
     if (response.error)
         fail("Tool output exceeded 32 KiB", 0);
     else
-        send_frame(kOK, response.data, response.size);
+        send_frame(kOK, tool_work.data, response.size);
 }
 static bool finish(Output *o, bool ack) {
+#ifndef CLASSIC_MCP
     if (response.started) {
         if (!response.complete)
             o->failed = true;
         png_reset();
         return !o->failed;
     }
+#endif
     if (!response.complete) {
         error_result(o, "Incomplete Toolbox operation");
         return false;
     }
     if (response.error) {
-        text_result(o, response.data, response.size, true);
+        text_result(o, tool_work.data, response.size, true);
         return false;
     }
     if (ack)
         text_result(o, "OK", 2, false);
     else
-        text_result(o, response.data, response.size, false);
+        text_result(o, tool_work.data, response.size, false);
     return true;
 }
 static void add(Request *r, const void *p, size_t len) {
@@ -256,7 +247,7 @@ static void sample(Request *r, Output *o) {
             reset(o);
         }
         dispatch(r);
-        if (!response.error || strncmp((char *)response.data, "Could not sample front app ", 27))
+        if (!response.error || strncmp((char *)tool_work.data, "Could not sample front app ", 27))
             return;
     }
 }
@@ -277,7 +268,7 @@ static void menu_select(Call *c, Output *o) {
     memcpy(wanted + 1, c->s[Item], n);
     int matches = 0;
     char shortcut[2] = {0};
-    for (char *line = (char *)response.data; *line;) {
+    for (char *line = (char *)tool_work.data; *line;) {
         char *end = strchr(line, '\r');
         if (!end)
             break;
@@ -341,10 +332,10 @@ void run_tool(Call *c, Output *o) {
         ack = true;
         break;
     case T_FrontState:
-        front_state(c, o, response.data);
+        front_state(c, o, tool_work.data);
         return;
     case T_DialogText:
-        dialog_text(c, o, response.data);
+        dialog_text(c, o, tool_work.data);
         return;
     case T_MenuState:
         menu_state(c, o);
@@ -355,7 +346,7 @@ void run_tool(Call *c, Output *o) {
         return;
     case T_Screen:
     case T_WaitScreen:
-        capture_screen(c, o, response.line);
+        capture_screen(c, o, tool_work.line);
         return;
     case T_Compare:
     case T_FileInfo:
@@ -363,13 +354,13 @@ void run_tool(Call *c, Output *o) {
     case T_Resources:
     case T_Resource:
     case T_EditText:
-        developer_tool(c, o, response.data);
+        developer_tool(c, o, tool_work.data);
         return;
     case T_Extensions:
     case T_ControlPanels:
     case T_ScriptingAdditions:
     case T_Fonts:
-        list_inventory(c, o, &response.inventory);
+        list_inventory(c, o, &tool_work.inventory);
         return;
     case T_ExecuteScript:
         execute_applescript(c, o);
@@ -399,21 +390,24 @@ void run_tool(Call *c, Output *o) {
         system_info(o);
         return;
 #endif
+#ifndef CLASSIC_MCP
     case T_Targets:
         r.op = "ping";
         dispatch(&r);
         if (!response.error && response.complete && response.size == 4 &&
-            !memcmp(response.data, "pong", 4))
+            !memcmp(tool_work.data, "pong", 4))
             reply_text("local: pong");
         break;
+#endif
     case T_Ping:
         r.op = "ping";
         break;
 #ifdef CLASSIC_MCP
     case T_Status:
-#endif
+#else
     case T_Heartbeat:
     case T_AboutMac:
+#endif
         r.op = "about";
         break;
 #ifndef CLASSIC_MCP

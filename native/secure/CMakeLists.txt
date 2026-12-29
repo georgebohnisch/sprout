@@ -17,13 +17,7 @@ target_compile_options(tls PRIVATE -O2 -fno-strict-aliasing)
 file(GLOB protocol "${M}/library/*.c")
 set_source_files_properties(${protocol} PROPERTIES COMPILE_OPTIONS "-Os")
 
-set(KIT "${ROOT}/native/kit")
-set(YY "${ROOT}/scratch/yyjson-0.11.1/src")
-set(OLD "${ROOT}/guest")
-set(Z "${ZLIB_SOURCE}")
-add_library(kit_z STATIC ${Z}/adler32.c ${Z}/crc32.c ${Z}/deflate.c ${Z}/trees.c
-    ${Z}/zutil.c ${Z}/inflate.c ${Z}/inffast.c ${Z}/inftrees.c ${Z}/uncompr.c)
-target_compile_options(kit_z PRIVATE -Os -fno-strict-aliasing)
+include("${ROOT}/native/kit/common.cmake")
 option(CLASSIC_MCP "Build the provisioned private LAN endpoint" OFF)
 if(CLASSIC_MCP)
     target_compile_definitions(tls PUBLIC CLASSIC_MCP=1)
@@ -40,13 +34,9 @@ else()
     set(START main.c identity.c ${OLD}/screen.c)
     set(CREATOR_CODE McSc)
 endif()
-add_application(${APP} ${START} https.c inspect.c file_tools.c system.c ../transport.c ../http.c ../rpc.c ${KIT}/schema.c ${KIT}/text.c ${KIT}/png.c
-    ${KIT}/binary.c ${KIT}/glue.c ${KIT}/transfer.c ${YY}/yyjson.c
-    ${OLD}/controls.c ${OLD}/files.c secure.r CREATOR ${CREATOR_CODE})
+add_application(${APP} ${START} https.c inspect.c file_tools.c system.c ../transport.c ../http.c ../rpc.c ${KIT_SOURCES} secure.r CREATOR ${CREATOR_CODE})
 target_include_directories(${APP} PRIVATE ${YY} ${KIT} ${Z} ${OLD})
-target_compile_definitions(${APP} PRIVATE KIT_HTTPS=1 YYJSON_DISABLE_INCR_READER=1
-    YYJSON_DISABLE_FAST_FP_CONV=1 YYJSON_DISABLE_UTILS=1 YYJSON_DISABLE_NON_STANDARD=1
-    YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS=1)
+target_compile_definitions(${APP} PRIVATE KIT_HTTPS=1 ${KIT_JSON_DEFINES})
 target_link_libraries(${APP} kit_z tls OpenTransportLib OpenTptInternetLib)
 if(CLASSIC_MCP)
     # Retro68 tracks the Rez file but not the version header it includes.

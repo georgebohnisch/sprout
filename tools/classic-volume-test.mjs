@@ -6,7 +6,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {setTimeout as pause} from 'node:timers/promises';
 import {connect,modeOptions} from './classic-client.mjs';
-import {profile,port} from './classic-profile.mjs';
+import {labProfile,port} from './classic-profile.mjs';
 
 // Keep the SDK event loop free to observe idle socket closure during Finder input.
 async function run(script,...args){
@@ -18,7 +18,7 @@ const q=(...args)=>run('native-qmp',...args);
 assert.equal(port,'19862');
 const {mode}=modeOptions(true);
 await q('fixture-status');
-const {client,close}=await connect(profile(true),'127.0.0.1',true);
+const {client,close}=await connect(labProfile(),'127.0.0.1',true);
 const call=async(name,args={},error=false)=>{
   const r=await client.callTool({name,arguments:args});
   assert.equal(!!r.isError,error,name+' '+r.content[0].text?.slice(0,100));

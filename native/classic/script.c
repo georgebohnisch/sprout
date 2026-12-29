@@ -103,7 +103,7 @@ static void report(Output *out, const char *stage, int32_t number, const char *m
     print_json(out, "\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"%s: ", label);
     escape_mac(out, message, length);
     print_json(out, "\"}],\"structuredContent\":{\"stage\":\"%s\",\"errorNumber\":%ld,"
-               "\"timedOut\":%s,\"message\":", stage, (long)number, timeout ? "true" : "false");
+               "\"timedOut\":%s,\"message\":", stage, (long)number, json_bool(timeout));
     quote_mac(out, message, length);
     puts_json(out, "}");
 }

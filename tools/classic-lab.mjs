@@ -1,10 +1,11 @@
 // Synthetic files and checks in the private, loopback-only QEMU guest.
 import assert from 'node:assert/strict';
+import {appVersion,checkCatalog} from './classic-release.mjs';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {connect,modeOptions} from './classic-client.mjs';
-import {profile,port,hostname} from './classic-profile.mjs';
+import {labProfile,port,hostname} from './classic-profile.mjs';
 
-const {client,close}=await connect(profile(true),'127.0.0.1',true);
+const {client,close}=await connect(labProfile(),'127.0.0.1',true);
 async function call(name, args={}) {
   const r=await client.callTool({name,arguments:args});
   assert.ok(!r.isError,name);
@@ -12,8 +13,8 @@ async function call(name, args={}) {
 }
 const folder='Untitled:Desktop Folder:MCPLab42';
 try {
-  assert.equal(client.getServerVersion().version,'0.4.9');
-  assert.equal((await client.listTools()).tools.length,57);
+  assert.equal(client.getServerVersion().version,appVersion);
+  checkCatalog((await client.listTools()).tools);
   assert.equal(await call('ping'),'pong');
   const action=process.argv[2];
   if(action==='install'){

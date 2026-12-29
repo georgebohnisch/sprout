@@ -1,6 +1,8 @@
-# Native implementations of all 30 Classic MCP tools
+# Historical offline tool tests
 
-On December 22, 2026, the native test app passed **30 tools and 16 extra checks on three consecutive launches** in a disposable QEMU guest on Vega. Each run required fresh local approval. This page records the offline baseline `native-tools-baseline` at `a39aafe`. The [new HTTPS experiment](native-https.md) now exercises those same 30 tools through authenticated MCP clients in QEMU. Physical hardware still uses the [paired prototype](design.md).
+> For the standalone application see the [current catalog](../README.md#tools) and [file transfer contract](native-extensions.md#file-transfers).
+
+On December 22, 2026, the native test app passed **30 tools and 16 extra checks on three consecutive launches** in a disposable QEMU guest on Vega. Each run required fresh local approval. This page records the offline baseline `native-tools-baseline` at `a39aafe`. The [first HTTPS experiment](native-https.md) exercised those same 30 tools through authenticated MCP clients in QEMU. The [paired prototype](design.md) was used on hardware at this stage.
 
 | Component | Entry point | What it can do |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
-# Paired ClassicMCP verification
+# Historical paired prototype tests
 
-These results cover the paired prototype. The separate [native OS 9 lab](native-lab.md) has its own tests and isolation requirements.
+These results cover the paired prototype at `ee8f4a2`. See the [current QEMU instructions](classic-mcp.md#reproduce-the-qemu-test) and [release verification](classic-mcp.md#verification) for the standalone app.
 
 ## Physical Mac
 

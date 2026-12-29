@@ -139,7 +139,15 @@ int main(void) {
     assert(snprintf(args, sizeof args, "{\"filename\":\"file\",\"path\":\"HD:Demo\",\"data\":\"%s\"}",
                     buffer) > 0);
     run("upload_file", args, true);
-    const char *bad[] = {"a", "AAAAA", "A===", "XX=X", "XX==", "AA/=", "!!!!"};
+    /* Same encoded length as a full block, but one byte over without padding. */
+    size_t decoded;
+    memset(args, 'A', 43692);
+    args[43692] = 0;
+    assert(!decode64(args, &decoded));
+    char valid[] = "AP8+/w==";
+    assert(decode64(valid, &decoded) && decoded == 4 && !memcmp(valid, "\0\xff>\xff", 4));
+    const char *bad[] = {"a", "AAAAA", "A===", "XX=X", "XX==", "AA/=", "!!!!", "AA==AAAA",
+                         "=AAA", "A=AA", "A-AA", "AA_A", "AA\200A", "AA A"};
     for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         char s[20];
         size_t n;

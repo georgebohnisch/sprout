@@ -253,11 +253,8 @@ static void family_details(Inventory *p, InventoryItem *row, const Fonts *fm) {
         row->error = fileError ? fileError : bdNamErr;
         return;
     }
-    CInfoPBRec pb = {0};
-    pb.hFileInfo.ioNamePtr = file.name;
-    pb.hFileInfo.ioVRefNum = file.vRefNum;
-    pb.hFileInfo.ioDirID = file.parID;
-    row->error = PBGetCatInfoSync(&pb);
+    CInfoPBRec pb;
+    row->error = file_catalog(&file, &pb);
     if (!row->error) {
         char path[256];
         OSErr err = folder_path(file.vRefNum, file.parID, path);

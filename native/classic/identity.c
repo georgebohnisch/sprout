@@ -397,9 +397,6 @@ int load_identity(void) {
 bool has_certificate(void) {
     return cleared && profile.keyLen > 0;
 }
-bool keys_absent(void) {
-    return cleared;
-}
 int configure_identity(mbedtls_ssl_config *cfg) {
     return mbedtls_ssl_conf_own_cert(cfg, &server, &key);
 }

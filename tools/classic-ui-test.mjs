@@ -1,12 +1,13 @@
 // Disposable lab only. Start after pressing Start Server with Server Status in front.
 import {crc32,inflateSync} from 'node:zlib';
+import {appVersion,checkCatalog,headerCRC} from './classic-release.mjs';
 import {readFileSync} from 'node:fs';
 import {connect} from './classic-client.mjs';
-import {profile} from './classic-profile.mjs';
+import {labProfile} from './classic-profile.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 const exchanges=[];
-const {client,close}=await connect(profile(true),'127.0.0.1',true,undefined,
+const {client,close}=await connect(labProfile(),'127.0.0.1',true,undefined,
   record=>exchanges.push(record));
 const successes=new Set();
 const call=async (name,args={},error=false)=>{
@@ -17,8 +18,7 @@ const call=async (name,args={},error=false)=>{
 };
 try{
   const {tools}=await client.listTools();
-  assert.equal(tools.length,57);
-  assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
+  checkCatalog(tools);
   const status='Classic MCP', history='Request Log';
   const controls=async title=>{
     const page=await call('get_window_controls',{owner:'Classic MCP',title});
@@ -195,12 +195,7 @@ async function overwriteMetadata(){
   source.write('MCTSDemo',65);source[73]=8;
   source.writeUInt32BE(4,83);source.writeUInt32BE(9,87);
   source[122]=source[123]=129;
-  let crc=0;
-  for(const b of source.subarray(0,124)){
-    crc^=b<<8;
-    for(let k=0;k<8;k++)crc=((crc<<1)^((crc&32768)?4129:0))&65535;
-  }
-  source.writeUInt16BE(crc,124);
+  source.writeUInt16BE(headerCRC(source),124);
   source.write('DATA',128);source.write('RESOURCES',256);
   await call('write_text',{path,text:'original'});
   const original=await call('get_file_info',{path});
@@ -238,7 +233,7 @@ async function development(){
   assert.equal(file.dataBytes,bin.readUInt32BE(83));
   assert.equal(file.resourceBytes,bin.readUInt32BE(87));
   const app=await call('get_application_info',{path});
-  assert.equal(app.version,'0.4.9');
+  assert.equal(app.version,appVersion);
   assert.equal(app.architecture,'PowerPC');
   assert.equal(app.preferredBytes,1536*1024);
   assert.equal(app.minimumBytes,1024*1024);
@@ -278,13 +273,45 @@ async function development(){
   const size=await resource('SIZE',-1);
   assert.equal(size.readUInt32BE(2),app.preferredBytes);
   assert.equal(size.readUInt32BE(6),app.minimumBytes);
-  assert.ok((await resource('vers',1)).includes('Classic MCP 0.4.9'));
+  assert.ok((await resource('vers',1)).includes(`Classic MCP ${appVersion}`));
   await call('get_resource',{path,resource_type:'SIZE',id:99},true);
   await call('get_resource',{path,resource_type:'SIZE',id:-1,offset:11},true);
   await call('edit_text',{path,old_text:'Classic',new_text:'No'},true);
   console.log('PASS Finder info, PowerPC, SIZE, version, resource listing and raw pages, missing/invalid ranges');
 }
 
+// Exercise each reuse of the tool workspace. The data fork needs the extra
+// terminator byte and the resource fork needs a second copy iteration.
+async function forkBoundary(dir){
+  const block=32768, fork=128+block, packet=Buffer.alloc(fork+block+128);
+  const path=dir+':Boundary', destination=path+' copy', filename='Boundary.bin';
+  packet[1]=8;packet.write('Boundary',2);packet.write('TEXTttxt',65);
+  packet.writeUInt32BE(block,83);packet.writeUInt32BE(block+1,87);
+  packet[122]=packet[123]=129;
+  packet.writeUInt16BE(headerCRC(packet),124);
+  packet.fill(65,128,fork);packet.write('END',fork-3);
+  for(let i=0;i<=block;i++) packet[fork+i]=i%251;
+  for(let offset=0;offset<packet.length;offset+=block){
+    const data=packet.subarray(offset,offset+block).toString('base64');
+    const r=await call('upload_file',{path,filename,total:packet.length,offset,data});
+    assert.equal(r.nextOffset,Math.min(offset+block,packet.length));
+    if(!offset) assert.equal((await call('search_files',{path:dir,name:'Boundary'})).files.length,0);
+  }
+  await call('copy_file',{source:path,destination});
+  assert.ok((await call('compare_files',{source:path,destination})).equal);
+  await call('edit_text',{path,old_text:'END',new_text:'LONG'},true);
+  await call('edit_text',{path,old_text:'END',new_text:'NEW'});
+  const cmp=await call('compare_files',{source:path,destination});
+  assert.ok(!cmp.dataEqual && cmp.resourceEqual);
+  packet.write('NEW',fork-3);
+  for(let offset=0;offset<packet.length;offset+=block){
+    const r=await call('download_file',{path,filename,offset,length:block});
+    const actual=Buffer.from(r.data,'base64'), start=offset ? 0 : 128;
+    assert.ok(actual.subarray(start).equals(packet.subarray(offset+start,offset+block)),
+      'two-fork readback at '+offset);
+  }
+  console.log('PASS 32 KiB text edit, oversized replacement refused and 32 KiB + 1 resource fork preserved');
+}
 async function textEdits(dir,file,clone,initial){
   const same={source:file,destination:clone};
   const before=await call('compare_files',same);
@@ -620,6 +647,7 @@ async function workflow(){
   await call('copy_file',{source:file,destination:clone},true);
   assert.deepEqual(await get(clone),initial);
   await textEdits(dir,file,clone,initial);
+  await forkBoundary(dir);
   const newName='Moved.txt';
   await call('rename_file',{source:clone,new_name:newName});
   await call('move_file',{source:folder+':'+newName,destination:dir+':'+newName});
