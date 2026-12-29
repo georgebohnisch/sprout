@@ -684,8 +684,8 @@ static void dismiss_notice(DialogPtr dialog, int item) {
     refresh_windows();
 }
 
-static ControlHandle launch, done, cancel, reveal, change, generate, export, renew, stop, tlsChoice,
-    authChoice;
+static ControlHandle launch, autoStart, done, cancel, reveal, change, generate, export, renew, stop,
+    tlsChoice, authChoice;
 static bool preferencesOpen, visibleToken, editing, seeding, stagingKeys, wantToken, replacing;
 static StartupSetting startup;
 static Options draft;
@@ -731,9 +731,6 @@ static void draw_preferences(void) {
     font(0, 12, 0);
     text(16, 22, "General");
     rule(88, 411, 17);
-    font(geneva, 10, 0);
-    text(37, 64, "Opens Classic MCP with the server stopped.");
-    font(0, 12, 0);
     text(16, 90, "Connection");
     rule(106, 411, 85);
     text(307, 111, "Port:");
@@ -863,6 +860,8 @@ static void pref_controls(void) {
     bool live = panel.phase == Serving;
     bool can = !live && panel.phase != SetupFailure;
     bool token = can && draft.bearer && !seeding;
+    SetControlValue(autoStart, draft.autoStart);
+    HiliteControl(autoStart, can ? 0 : 255);
     SetControlValue(tlsChoice, draft.https);
     SetControlValue(authChoice, draft.bearer);
     HiliteControl(tlsChoice, can ? 0 : 255);
@@ -1030,6 +1029,8 @@ static void pref_click(ControlHandle button) {
     }
     if (button == launch && !startup.problem)
         SetControlValue(launch, !GetControlValue(launch));
+    else if (button == autoStart)
+        draft.autoStart = !draft.autoStart;
     else if (button == tlsChoice || button == authChoice) {
         seeding = replacing = wantToken = visibleToken = false;
         code_input(27);
@@ -1615,6 +1616,8 @@ bool open_windows(void) {
     font(0, 12, 0);
     launch = NewControl(preferences, &(Rect){31, 18, 49, 210}, (Byte *)"\021Launch at startup", true, 0,
                         0, 1, checkBoxProc, 0);
+    autoStart = NewControl(preferences, &(Rect){52, 18, 70, 263}, (Byte *)"\026Start server on launch",
+                           true, 0, 0, 1, checkBoxProc, 0);
     tlsChoice = NewControl(preferences, &(Rect){98, 18, 116, 121}, (Byte *)"\011Use HTTPS", true, 0, 0,
                            1, checkBoxProc, 0);
     authChoice = NewControl(preferences, &(Rect){98, 129, 116, 293}, (Byte *)"\024Require bearer token",
@@ -1627,8 +1630,9 @@ bool open_windows(void) {
     stop = button_at(277, 29, 133, "Stop Server");
     cancel = button_at(281, 353, 58, "Cancel");
     done = button_at(351, 353, 58, "OK");
-    if (!tlsChoice || !authChoice || !launch || !done || !cancel || !reveal || !change || !generate ||
-        !export || !renew || !stop || !primary || !secondary || !clearButton || !scrollBar)
+    if (!tlsChoice || !authChoice || !launch || !autoStart || !done || !cancel || !reveal ||
+        !change || !generate || !export || !renew || !stop || !primary || !secondary || !clearButton ||
+        !scrollBar)
         return false;
 
     panel_changed();

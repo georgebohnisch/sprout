@@ -184,7 +184,7 @@ static int persist(void) {
 int save_options(const Options *next) {
     if (!valid_options(next) || (next->https && !has_certificate()) || remote_consent())
         return NoState;
-    profile.version = profile_version(next->port);
+    profile.version = profile_version(next->port, next->autoStart);
     profile.transport = next->https ? 'S' : 'H';
     profile.auth = next->bearer ? 'B' : 'N';
     memcpy(profile.token, next->token, TokenChars);

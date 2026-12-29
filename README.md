@@ -6,16 +6,16 @@ Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](htt
 
 ![Classic MCP running in an isolated Mac OS 9 guest](docs/classic-status.png)
 
-> **Private LAN only.** The application opens stopped. Factory settings use unencrypted HTTP without authentication. After you click **Start Server**, anyone on the allowed subnet can operate the Mac and run **AppleScript with your privileges**. Only use trusted clients on an isolated network. For private work, enable **HTTPS and a bearer token**.
+> **Private LAN only.** By default the application opens stopped and uses unencrypted HTTP without authentication. When the server is running, anyone on the allowed subnet can operate the Mac and run **AppleScript with your privileges**. Only use trusted clients on an isolated network. For private work, enable **HTTPS and a bearer token**.
 
 ## Install
 
-1. Use the key-free **`ClassicMCP-0.5.0.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
+1. Use the key-free **`ClassicMCP-0.5.1.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Classic MCP**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
-4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Upgrading from 0.4.9 keeps the port, token, HTTPS identity and request history. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading).
+4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Upgrading from 0.4.9 or 0.5.0 keeps the port, token, HTTPS identity and request history. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading).
 
-**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. Earlier native builds ran on a physical Mac OS 9.2.1 iMac. The current build still needs a hardware pass. Mac OS 8 compatibility is unverified. There is no 68K build.
+**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. All 57 tools ran on a physical Mac OS 9.2.1 iMac with 0.5.0. The 0.5.1 changes still need a hardware pass. Mac OS 8 compatibility is unverified. There is no 68K build.
 
 ## Preferences
 
@@ -28,7 +28,10 @@ Stop the server before editing. **OK** saves, **Cancel** discards edits. Start a
 | Port | 19862 | Enter 1–65535 in decimal. A busy port fails visibly. Update your client to match. |
 | Use HTTPS | Off | Set up a per-installation identity, export the public CA and verify its displayed fingerprint. Only the selected transport listens. |
 | Require bearer token | Off | Supply a unique 32-digit hexadecimal token or generate one after key setup. Use the Authorization header on every request. HTTP exposes tokens to observers. |
-| Launch at startup | Off | Installs a Finder alias in Startup Items. The app opens with the server stopped. |
+| Launch at startup | Off | Puts an alias in Startup Items so Finder opens Classic MCP when the Mac starts. |
+| Start server on launch | Off | Starts listening with the saved settings each time Classic MCP opens. |
+
+For hands-free startup, enable both options and click **OK**. Saving leaves the server stopped until you click **Start Server** or relaunch the app. If the network changes while Classic MCP is running, restart the server locally.
 
 Preferences shows the certificate expiry date. To renew, choose **Replace Keys…**, supply fresh random input and click **OK**. Export the new public CA and [verify it on each client](docs/classic-mcp.md#client-trust). For a clock warning, correct the Mac’s date and time zone first and choose **Retry Clock**. Command-L starts or stops the server from Server Status. Command-S has no server action.
 
@@ -137,7 +140,7 @@ Use colon-separated HFS paths such as `Disk:Projects:Example.txt`. Folder paths 
 
 | Tool | Purpose |
 | --- | --- |
-| `wait_for_file` | Wait for a path to exist, be absent or stay stable across samples. |
+| `wait_for_file` | Wait for a file to exist, be absent or stay stable. Missing parent folders count as absent. |
 | `get_file_info` | Inspect a file’s Finder flags, identifiers, dates and fork lengths. |
 | `list_resources` | Page through resource types, signed IDs, names, attributes and sizes. |
 | `get_resource` | Read raw resource bytes by type and signed ID, with optional byte ranges. |

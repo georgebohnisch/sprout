@@ -1,5 +1,7 @@
 // Disposable lab only. Start after pressing Start Server with Server Status in front.
 import {crc32,inflateSync} from 'node:zlib';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {appVersion,checkCatalog,headerCRC} from './classic-release.mjs';
 import {readFileSync} from 'node:fs';
 import {connect} from './classic-client.mjs';
@@ -48,6 +50,7 @@ try{
   if(buttons.some(b=>b.label==='Hide Log'))await click(buttons,'Hide Log');
   assert.ok(!(await call('list_windows')).includes(history));
   assert.equal(await call('ping'),'pong');
+  if(process.argv.includes('--workflow'))await queuedActivation();
   const mark=exchanges.length;
   await click(await controls(status),'Show Log');
   await controls(status);
@@ -90,6 +93,36 @@ try{
   }
 }finally{await close();}
 
+
+// A native drag can hold the cooperative event loop past the one-second
+// keep-alive timeout. Queue exactly one activation on the existing socket.
+async function queuedActivation(){
+  const q=(action)=>promisify(execFile)(process.execPath,['tools/native-qmp.mjs',action],
+    {env:{...process.env,NATIVE_CLASSIC:'1'}});
+  const name='Classic MCP';
+  const {bounds}=await call('get_front_state',{owner:name,title:name});
+  await call('mouse_move',{x:bounds.left+108,y:bounds.top+10});
+  assert.equal(await call('ping'),'pong');
+  if(exchanges.at(-1).connection==='close')assert.equal(await call('ping'),'pong');
+  await q('hold-mouse');
+  const start=Date.now();
+  const [activation,release]=await Promise.allSettled([
+    call('activate_app',{name:'Finder'}).then(result=>({result,ms:Date.now()-start})),
+    pause(1000).then(()=>q('release-mouse'))
+  ]);
+  if(release.status==='rejected')throw release.reason;
+  if(activation.status==='rejected')throw activation.reason;
+  assert.equal(activation.value.result,'OK');
+  assert.ok(activation.value.ms>=900,'Window tracking must delay the queued request');
+  assert.equal(exchanges.at(-1).reused,true);
+  assert.match(await call('get_front_window'),/^Front application: Finder\n/);
+  assert.equal(await call('activate_app',{name}),'OK');
+  assert.match(await call('get_front_window'),/^Front application: Classic MCP\n/);
+  await pause(1500);
+  assert.equal(await call('ping'),'pong');
+  assert.equal(exchanges.at(-1).reused,false,'A truly idle socket should still expire');
+  console.log('PASS queued activation after a long native drag, immediate foreground and idle close');
+}
 
 // Decode the guest's output independently of its PNG writer. Validate
 // chunk checksums, color format, packed row widths and unfiltered data.
@@ -337,6 +370,23 @@ async function textEdits(dir,file,clone,initial){
   assert.equal(after.resourceBytes,initial.readUInt32BE(87));
   assert.equal(await call('edit_text',{path:clone,old_text:'Café\nrepeat repeat',new_text:from}),'Saved');
   assert.ok((await call('compare_files',same)).equal);
+  const nested=dir+':New Parent:Nested:File';
+  const absent=await call('wait_for_file',{path:nested,state:'absent',timeout_ms:0});
+  assert.ok(absent.matched && !absent.timedOut && absent.state==='absent' && absent.path===nested);
+  for(const state of ['exists','stable']){
+    const r=await call('wait_for_file',{path:nested,state,timeout_ms:250,
+      ...(state==='stable'?{stable_ms:100}:{})},true);
+    assert.ok(!r.matched && r.timedOut && r.state==='absent' && r.elapsedMs>=250);
+  }
+  const inspect=path=>call('wait_for_file',{path,state:'absent',timeout_ms:0},true);
+  assert.match(await inspect('Unmounted Test Disk:Folder:File'),/-35/);
+  assert.match(await inspect(dir),/-50/);
+  assert.match(await inspect(file+':Nested:File'),/-120/);
+  await call('create_folder',{path:dir+':New Parent'});
+  await call('create_folder',{path:dir+':New Parent:Nested'});
+  await call('write_text',{path:nested,text:'Now present'});
+  assert.ok((await call('wait_for_file',{path:nested,timeout_ms:0})).matched);
+  console.log('PASS absent parents, exists/stable timeout, later creation and invalid paths');
   const missing=dir+':No file';
   assert.ok((await call('wait_for_file',{path:missing,state:'absent',timeout_ms:0})).matched);
   assert.ok((await call('wait_for_file',{path:missing,timeout_ms:200},true)).timedOut);
@@ -628,8 +678,8 @@ async function workflow(){
   assert.ok((await call('wait_for_process',{name:editor,state:'exited',timeout_ms:4000})).matched);
   console.log('PASS process start, blocked quit, save message with document name, named Cancel and exit');
   assert.ok(!(await call('list_processes')).includes(editor));
-  await call('activate_app',{name:'Classic MCP'});
-  await front('Classic MCP');
+  assert.equal(await call('activate_app',{name:'Classic MCP'}),'OK');
+  assert.match(await call('get_front_window'),/^Front application: Classic MCP\n/);
   console.log('PASS serving in the background, editor launch, input, menus, modal quit prompt, cancel, save and verified exit');
   const folder=dir+':Copies', clone=folder+':'+leaf;
   const filename='sample.bin';

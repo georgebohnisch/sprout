@@ -185,7 +185,8 @@ const Tool tools[ToolCount] = {
     [T_WaitProcess] = {"wait_for_process", "Wait for an exact process name to be running or exited. "
                        "Zero timeout samples once.", READ, {Name, -ProcessState, -TimeoutMs}},
     [T_WaitFile] = {"wait_for_file", "Wait for a full HFS file path to exist, disappear or stay stable "
-                    "in identity, modification time and both fork sizes. Zero timeout samples once.",
+                    "in identity, modification time and both fork sizes. Missing parent folders count "
+                    "as absent. Zero timeout samples once.",
                     READ, {Path, -FileState, -StableMs, -TimeoutMs}},
     [T_WaitScreen] = {"wait_for_screen_change", "Wait for sampled pixels to change. Supply a screenshot "
                       "signature as since with the same region and step, or start a new baseline. "

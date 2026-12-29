@@ -22,11 +22,13 @@ uint16_t parse_port(const char *s, size_t length) {
     return port <= UINT16_MAX ? (uint16_t)port : 0;
 }
 
-/* The existing 4-byte, checksummed format word is 'PM03' at the default
-   port or 'P4' followed by a big-endian TCP port. Same offsets for every
-   other field. Older versions reject custom ports instead of misbinding. */
+/* Preserve the old checksummed format when automatic start is off.
+   P5 records the opt-in and port without moving keys or other fields. */
 #define PORT_FORMAT 0x50340000u
-uint32_t profile_version(uint16_t port) {
+#define AUTO_FORMAT 0x50350000u
+uint32_t profile_version(uint16_t port, bool autoStart) {
+    if (autoStart)
+        return AUTO_FORMAT | port;
     return port == DefaultPort ? 'PM03' : PORT_FORMAT | port;
 }
 
@@ -44,8 +46,10 @@ bool valid_options(const Options *value) {
    or future record must never be interpreted as permission for open HTTP. */
 bool decode_options(Options *dest, uint32_t version, uint8_t transport, uint8_t auth,
                     const char token[TokenChars], bool keys) {
-    bool custom = (version & 0xffff0000u) == PORT_FORMAT;
-    Options next = {.port = custom ? (uint16_t)version : DefaultPort};
+    uint32_t format = version & 0xffff0000u;
+    bool custom = format == PORT_FORMAT || format == AUTO_FORMAT;
+    Options next = {.port = custom ? (uint16_t)version : DefaultPort,
+                    .autoStart = format == AUTO_FORMAT};
     if (version == 'PM02' && !transport && !auth) {
         next.https = next.bearer = true;
     } else if ((version == 'PM03' || custom) && (transport == 'S' || transport == 'H') &&

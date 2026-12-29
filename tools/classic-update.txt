@@ -1,8 +1,10 @@
 Classic MCP @CLASSIC_VERSION@ - update notes
 
-This build uses about 96 KB less static memory. File copies, text editing, screenshots and other tools reuse working memory between requests. Uploads decode each base64 character directly.
+This build checks for queued requests after a long Mac OS event before closing an idle connection. A missing parent folder now counts as absent in wait_for_file. Invalid paths and missing disks still return errors.
 
-Updating from 0.4.9
+Start server on launch is a new option in Preferences. Use it with Launch at startup to run the server when the Mac starts. Both are optional. To go back to an older build, turn off Start server on launch and save first.
+
+Updating from 0.4.9 or 0.5.0
 
 Turn off Launch at startup in the previous app and quit it. Expand the new MacBinary on the same Mac. Open Classic MCP and re-enable startup if desired. The server opens stopped. The same 57 tools, settings, certificates, URL and request history are supported. No need to generate new keys for this update.
 

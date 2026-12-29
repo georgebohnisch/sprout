@@ -88,22 +88,13 @@ void code_input(unsigned c) {
     }
     panel.digits = n;
 }
-void primary_action(void) {
-    if (panel.phase == Serving) {
-        stop_server();
-        return;
-    }
-    ProcessSerialNumber me, front;
-    if (GetCurrentProcess(&me) || GetFrontProcess(&front) || memcmp(&me, &front, sizeof me) || quitting)
-        return;
-    if (panel.phase != AskControl && panel.phase != Paused)
+static void start_server(void) {
+    if (quitting || (panel.phase != AskControl && panel.phase != Paused))
         return;
     if (!valid_options(&options) || (options.https && !has_certificate())) {
         panel.problem = NoState;
         panel.phase = SetupFailure;
     } else {
-        /* Only the foreground status window's local Start action reaches here.
-           A launch or network change leaves the listener stopped. */
         panel.problem = start_listener();
         if (panel.problem) {
             stop_listener();
@@ -113,6 +104,16 @@ void primary_action(void) {
         }
     }
     panel_changed();
+}
+
+void primary_action(void) {
+    if (panel.phase == Serving) {
+        stop_server();
+        return;
+    }
+    ProcessSerialNumber me, front;
+    if (!GetCurrentProcess(&me) && !GetFrontProcess(&front) && !memcmp(&me, &front, sizeof me))
+        start_server();
 }
 
 static pascal OSErr quit_event(const AppleEvent *event, AppleEvent *reply, int32_t ref) {
@@ -161,6 +162,10 @@ int main(void) {
     activity_open();
     if (!open_windows())
         return 1;
+    /* One attempt per actual launch, including Finder Startup Items.
+       Stop and interface changes still require a local restart. */
+    if (options.autoStart && panel.phase == AskControl)
+        start_server();
     uint32_t last = 0;
     while (!quitting) {
         pump(!remote_consent() ? 30 : (uint32_t)(TickCount() - last) < 90 ? 1 : 10);

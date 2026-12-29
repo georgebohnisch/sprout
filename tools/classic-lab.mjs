@@ -40,6 +40,15 @@ try {
       assert.ok(file.resourceBytes>0 && file.dataBytes===0 && (file.finderFlags&0x8000));
     }
     console.log('PASS Startup Items alias',action);
+  }else if(action==='auto-on'||action==='auto-off'){
+    const page=await call('get_window_controls',{owner:'Classic MCP',title:'Preferences'});
+    const box=page.controls.find(c=>c.type==='checkbox' && c.label==='Start server on launch');
+    assert.ok(box?.visible && !box.enabled,'Startup options are read-only while serving');
+    assert.equal(box.value,action==='auto-on'?1:0);
+    // Position only. QMP clicks the real box locally after Stop Server.
+    const {left,top,bottom}=box.bounds;
+    await call('mouse_move',{x:left+6,y:(top+bottom)>>1});
+    console.log('PASS Start server on launch',box.value?'on':'off','and locked while running');
   }else if(action==='url'){
     const expected=(modeOptions(true).encrypted?'https://'+hostname:'http://'+(process.argv[3]??'10.0.2.15'))+':'+port+'/mcp';
     assert.ok(await call('get_clipboard')===expected,'Status URL disagrees with the active listener');
@@ -62,5 +71,5 @@ try {
     assert.equal(png.readUInt32BE(20),bounds.height);
     writeFileSync('scratch/classic/guest-'+action+'.png',png);
     console.log('PASS synthetic guest window',title,bounds.width,bounds.height);
-  }else throw new Error('Expected install, on, off, url, status or preferences');
+  }else throw new Error('Expected install, on, off, auto-on, auto-off, url, status or preferences');
 }finally{await close();}

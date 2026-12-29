@@ -1,12 +1,14 @@
 Classic MCP for Mac OS 9 - PowerPC - private LAN prototype
 
-Quit the previous app after disabling Launch at startup in its Preferences. Expand ClassicMCP-@CLASSIC_VERSION@.bin on the local hard disk with StuffIt Expander. Open Classic MCP. Existing 0.4.9 settings, certificates and logs stay in place. Re-enable startup if desired. Never copy MCP TLS Server to another Mac.
+Quit the previous app after disabling Launch at startup in its Preferences. Expand ClassicMCP-@CLASSIC_VERSION@.bin on the local hard disk with StuffIt Expander. Open Classic MCP. Existing 0.4.9 and 0.5.0 settings, certificates and logs stay in place. Re-enable startup if desired. Never copy MCP TLS Server to another Mac.
 
-The server starts stopped. Fresh settings are HTTP and no authentication. Anyone on the permitted network can control your Mac when the server is running. HTTP lets an observer read and replay traffic, including tokens, screen data, files and input. Only start it on an isolated, trusted LAN. Never forward the server port.
+The server starts stopped by default. Fresh settings are HTTP and no authentication. Anyone on the permitted network can control your Mac when the server is running. HTTP lets an observer read and replay traffic, including tokens, screen data, files and input. Only start it on an isolated, trusted LAN. Never forward the server port.
 
 Connected clients can run AppleScript with your privileges. Enable HTTPS with a bearer token before starting. Script source is logged. Do not include secrets in scripts.
 
-Use the plain URL in Server Status in a local Streamable HTTP MCP client. Command-C copies it. Start Server starts immediately on the selected network. Stop Server disconnects clients and leaves Classic MCP open. File > Quit exits. Launch at startup is optional and opens the app with the server stopped.
+Use the plain URL in Server Status in a local Streamable HTTP MCP client. Command-C copies it. Start Server starts immediately on the selected network. Stop Server disconnects clients and leaves Classic MCP open. File > Quit exits.
+
+In Edit > Preferences, Launch at startup opens the app when the Mac starts. Start server on launch starts listening with your saved settings when the app opens. Both default to off. Select both and click OK to run at startup. Stop Server leaves the server stopped until a manual start or the next launch. If the network changes, restart the server locally.
 
 To change the default port (19862), stop the server and choose Edit > Preferences. Enter a decimal Port from 1 to 65535. Choose OK, start the server and update your client's URL.
 

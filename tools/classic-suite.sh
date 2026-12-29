@@ -72,7 +72,21 @@ case "$1" in
         lab status
         q preferences
         lab preferences
-        q cancel-preferences
+        lab auto-off
+        q stop-server click cancel-preferences
+        boundary closed
+        q toggle-server preferences
+        lab auto-off
+        q stop-server click close-preferences
+        boundary closed
+        q status-window quit-app select-classic open
+        lab off
+        q preferences
+        lab auto-on
+        q stop-server click close-preferences
+        boundary closed
+        q toggle-server
+        echo 'PASS Cancel, automatic start on manual launch without an alias, and explicit Stop'
         node tools/classic-log-test.mjs
         mode http
         node tools/classic-log-test.mjs --errors
@@ -104,7 +118,11 @@ case "$1" in
         q status-window preferences stop-server toggle-bearer close-preferences toggle-server
         mode https
         if ! "$volume"; then
-            q status-window preferences stop-server toggle-bearer toggle-startup port-60443 close-preferences toggle-server
+            q status-window preferences
+            lab auto-off
+            q stop-server click toggle-bearer toggle-startup port-60443 close-preferences
+            boundary closed
+            q toggle-server
             boundary closed
             export CLASSIC_MCP_PORT=60443 CLASSIC_MCP_LAB_MODE=https-bearer
             boundary live
@@ -118,13 +136,22 @@ case "$1" in
         boundary closed
         export CLASSIC_MCP_PORT=60443 CLASSIC_MCP_LAB_MODE=https-bearer
         export NODE_EXTRA_CA_CERTS="$run/ca.crt"
-        boundary closed
         if [ "$1" = second ]; then
-            q status-window toggle-server copy-url-shortcut
+            # No Start command. Finder must launch the app and the saved
+            # settings must bring up the protected listener on the custom port.
+            node tools/classic-sdk.mjs
+            boundary live
+            q status-window copy-url-shortcut
             lab url
             lab on
-            q preferences stop-server toggle-startup close-preferences toggle-server
+            q preferences
+            lab auto-on
+            q stop-server click toggle-startup close-preferences
+            boundary closed
+            q toggle-server
+            echo 'PASS automatic HTTPS + bearer at boot and both startup choices disabled'
         else
+            boundary closed
             q close-windows select-upgrade-folder open select-classic open
             boundary closed
             q toggle-server

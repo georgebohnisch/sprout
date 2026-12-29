@@ -199,8 +199,6 @@ enum { IdleEnd = -1 };
 static int receive(bool continuing) {
     uint32_t mark = TickCount();
     while (allowed() && within(mark, ReadTicks)) {
-        if (continuing && !request.used && !within(mark, IdleTicks))
-            return IdleEnd;
         size_t space = HeaderLimit + BodyLimit - request.used;
         if (!space)
             return 413;
@@ -228,6 +226,11 @@ static int receive(bool continuing) {
             if (status)
                 return status;
             pump(0);
+        } else if (continuing && !request.used && n == MBEDTLS_ERR_SSL_WANT_READ &&
+                   !within(mark, IdleTicks)) {
+            /* A cooperative yield can outlast the idle window. Only expire
+               a quiet socket after checking for a queued request. */
+            return IdleEnd;
         } else if (!retry(n)) {
             /* Stop using the context after a fatal read. A peer that
                closed an idle connection has no pending operation. */

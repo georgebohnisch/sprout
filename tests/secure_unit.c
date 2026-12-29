@@ -703,7 +703,7 @@ int main(void) {
     Options decoded;
     char blank[TokenChars] = {0};
     assert(decode_options(&decoded, 'PM02', 0, 0, SAMPLE_TOKEN, true) && decoded.https &&
-           decoded.bearer && decoded.port == DefaultPort);
+           decoded.bearer && decoded.port == DefaultPort && !decoded.autoStart);
     assert(!decode_options(NULL, 'PM02', 0, 0, SAMPLE_TOKEN, false));
     assert(!decode_options(NULL, 'PM02', 'H', 'N', SAMPLE_TOKEN, true));
     assert(!decode_options(NULL, 'PM03', 0, 0, blank, false));
@@ -714,14 +714,27 @@ int main(void) {
         for (int b = 0; b < 2; b++) {
             assert(decode_options(&decoded, 'PM03', t ? 'S' : 'H', b ? 'B' : 'N',
                                   b ? SAMPLE_TOKEN : blank, t));
-            assert(decoded.https == t && decoded.bearer == b && decoded.port == DefaultPort);
-            assert(decode_options(&decoded, profile_version(60443), t ? 'S' : 'H', b ? 'B' : 'N',
-                                  b ? SAMPLE_TOKEN : blank, t) && decoded.port == 60443 &&
-                   decoded.https == t && decoded.bearer == b);
+            assert(decoded.https == t && decoded.bearer == b && decoded.port == DefaultPort &&
+                   !decoded.autoStart);
+            const uint16_t ports[] = {DefaultPort, 60443, 1, 65535};
+            for (unsigned i = 0; i < sizeof ports / sizeof *ports; ++i)
+                for (int automatic = 0; automatic < 2; ++automatic) {
+                    uint32_t version = profile_version(ports[i], automatic);
+                    assert(decode_options(&decoded, version, t ? 'S' : 'H', b ? 'B' : 'N',
+                                          b ? SAMPLE_TOKEN : blank, t));
+                    assert(decoded.port == ports[i] && decoded.autoStart == automatic &&
+                           decoded.https == t && decoded.bearer == b);
+                }
         }
-    assert(profile_version(DefaultPort) == 'PM03');
-    assert(!decode_options(NULL, profile_version(0), 'H', 'N', blank, false));
-    assert(!decode_options(NULL, profile_version(8181), 'S', 'B', SAMPLE_TOKEN, false));
+    assert(profile_version(DefaultPort, false) == 'PM03');
+    assert(profile_version(60443, false) == (0x50340000u | 60443));
+    for (int automatic = 0; automatic < 2; ++automatic) {
+        assert(!decode_options(NULL, profile_version(0, automatic), 'H', 'N', blank, false));
+        assert(!decode_options(NULL, profile_version(8181, automatic), 'S', 'B', SAMPLE_TOKEN, false));
+        assert(!decode_options(NULL, profile_version(8181, automatic), 'H', 'B', blank, true));
+    }
+    assert(!decode_options(NULL, 0x50360001u, 'H', 'N', blank, false));
+    puts("PASS launch opt-in, legacy defaults, port and protection settings in all four modes");
     assert(parse_port("1", 1) == 1 && parse_port("65535", 5) == 65535);
     const char *bad[] = {"", "0", "01", " 42", "+80", "-1", "80a", "80 ", "65536", "123456"};
     for (unsigned j = 0; j < sizeof bad / sizeof *bad; ++j)

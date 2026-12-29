@@ -1,6 +1,6 @@
 # Classic MCP tool reference
 
-[Classic MCP](classic-mcp.md) offers [57 tools](../README.md#tools) after **Start Server**. Each connection URL identifies a single Mac. Omit `target`. `get_status` combines the former `heartbeat` and `get_about` reports. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Classic MCP](classic-mcp.md) offers [57 tools](../README.md#tools) while the server is running. Each connection URL identifies a single Mac. Omit `target`. `get_status` combines the former `heartbeat` and `get_about` reports. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -41,7 +41,7 @@ A named click requires a visible, enabled standard button, checkbox or radio con
 ### Wait for a result
 
 * `wait_for_process` takes an exact `name` and `state` of `running` (default) or `exited`. For example, after a normal quit request try `{"name":"SimpleText","state":"exited","timeout_ms":2000}`. Exit requires that no matching process remains. If it times out, check for a save dialog.
-* `wait_for_file` accepts a full HFS file `path` and `state` of `exists` (default), `absent` or `stable`. For example, try `{"path":"Disk:Build:Example","state":"stable","stable_ms":500,"timeout_ms":5000}`. Stability means the same catalog identity, both fork lengths and modification date were observed throughout the interval. A writer could still be open or paused. The interval defaults to 500 ms and must fit within the timeout, with a minimum of 100 ms. Use a resolvable parent folder.
+* `wait_for_file` accepts a full HFS file `path` and `state` of `exists` (default), `absent` or `stable`. For example, try `{"path":"Disk:Build:Example","state":"stable","stable_ms":500,"timeout_ms":5000}`. Stability means the same catalog identity, both fork lengths and modification date were observed throughout the interval. A writer could still be open or paused. The interval defaults to 500 ms and must fit within the timeout, with a minimum of 100 ms. A missing parent folder on a mounted volume counts as absent. For `exists` or `stable` the wait continues until the path appears or time runs out. A missing volume, a file in place of a parent folder, a directory at the final path or a failed inspection still returns an error.
 * `wait_for_screen_change` takes a region or front window and an optional `since` signature. With no signature, the first sample starts a fresh baseline. It watches the initial screen rectangle, so moving the window can count as a change. The result contains the new signature without an image.
 
 These three waits default to 3,000 ms and allow up to 10,000 ms. Zero samples once, except that stability needs time to observe multiple samples. A timeout has `isError: true`, `matched: false`, `timedOut: true` and the elapsed time. The app handles one request at a time. Start the operation before waiting. The event loop remains active and a local Stop disconnects the client.

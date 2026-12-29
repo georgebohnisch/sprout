@@ -19,6 +19,7 @@ typedef struct {
     bool https, bearer;
     uint16_t port;
     char token[TokenChars + 1];
+    bool autoStart;
 } Options;
 extern Options options;
 extern char fingerprint[65], certificate_end[16];
@@ -27,7 +28,7 @@ bool has_certificate(void);
 bool stored_keys(void);
 int load_options(void);
 uint16_t parse_port(const char *s, size_t length);
-uint32_t profile_version(uint16_t port);
+uint32_t profile_version(uint16_t port, bool autoStart);
 bool valid_options(const Options *value);
 bool decode_options(Options *dest, uint32_t version, uint8_t transport, uint8_t auth,
                     const char token[TokenChars], bool keys);

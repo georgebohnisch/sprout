@@ -36,18 +36,32 @@ typedef struct {
 static OSErr file_present(const char *path, bool *present, Stamp *stamp) {
     FSSpec file;
     OSErr err = spec_for(path, &file);
-    /* A missing file in a resolved parent is distinct from an offline disk. */
+    CInfoPBRec pb;
+    if (!err)
+        err = file_catalog(&file, &pb);
+    if (err == dirNFErr) {
+        /* A file used as a parent also produces dirNFErr. Walk back only
+           until a real missing component is confirmed on the named volume. */
+        char parent[256];
+        strcpy(parent, path); /* validated full HFS path, at most 255 bytes */
+        char *colon;
+        while (err == dirNFErr && (colon = strrchr(parent, ':'))) {
+            *colon = 0;
+            if (!strchr(parent, ':'))
+                break;
+            OSErr ancestor = spec_for(parent, &file);
+            if (!ancestor)
+                break;
+            err = ancestor;
+        }
+    }
     if (err == fnfErr) {
         *present = false;
         return noErr;
     }
     if (err)
         return err;
-    CInfoPBRec pb;
     HFileInfo *f = &pb.hFileInfo;
-    err = file_catalog(&file, &pb);
-    if (err)
-        return err;
     if (f->ioFlAttrib & 16)
         return paramErr; /* A directory is never a successful absent-file result. */
     *present = true;
