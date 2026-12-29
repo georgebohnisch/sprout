@@ -70,12 +70,28 @@ while at < len(family):
     parts[name.decode()] = family[at+8:at+length]
     at += length
 for size, prefix, mono in [(16, "s", "ics#"), (32, "l", "ICN#")]:
-    path = art / f"bondi-blue-{size}.png"
-    pixels = Image.open(path).tobytes()
+    with Image.open(f"assets/indigo/mark-{size}.png") as image:
+        assert image.mode == "RGBA" and image.size == (size, size)
+        pixels = image.tobytes()
+    assert set(pixels[3::4]) == {0, 255}
     n = size**2
     for tag, count in ((mono, n//4), ("ic"+prefix+"4", n//2), ("ic"+prefix+"8", n)):
         assert parts[tag] == resources[tag, 128] and len(parts[tag]) == count
-        assert len(set(parts[tag])) > 2
+    # QuickDraw system palette values at 8, 4 and 1 bit. At menu size the
+    # stroke is solid indigo to keep the gaps between the loops open.
+    palette = {"ffffff": (0, 0, 0), "333366": (171, 14, 1)}
+    if size == 32:
+        palette["6666cc"] = (127, 13, 1)
+    indexed8, indexed4 = parts["ic"+prefix+"8"], parts["ic"+prefix+"4"]
+    seen = set()
+    for i, alpha in enumerate(pixels[3::4]):
+        if alpha:
+            color = pixels[i*4:i*4+3].hex()
+            seen.add(color)
+            nibble = (indexed4[i//2] >> (4 if i % 2 == 0 else 0)) & 15
+            bit = (parts[mono][i//8] >> (7 - i % 8)) & 1
+            assert (indexed8[i], nibble, bit) == palette[color]
+    assert seen == palette.keys()
     mask = int.from_bytes(parts[mono][n//8:], "big")
     assert all(((mask >> (n-1-i)) & 1) == (a >= 128) for i, a in enumerate(pixels[3::4]))
     rgb = parts["i"+prefix+"32"]

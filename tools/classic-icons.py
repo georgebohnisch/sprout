@@ -46,7 +46,7 @@ def resources():
     yield "FREF", 128, b"APPL\0\0\0"
     family = bytearray()
     for size, letter, mono in [(32, "l", "ICN#"), (16, "s", "ics#")]:
-        with Image.open(f"assets/fruit/bondi-blue-{size}.png") as image:
+        with Image.open(f"assets/indigo/mark-{size}.png") as image:
             if image.mode != "RGBA" or image.size != (size, size):
                 raise ValueError("Expected a native-size RGBA icon")
             pixels = list(image.get_flattened_data() if hasattr(image, "get_flattened_data")

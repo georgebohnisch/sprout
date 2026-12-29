@@ -1,4 +1,4 @@
-# <img src="assets/fruit/bondi-blue-32.png" alt="" width="32" height="32"> Classic MCP
+# <img src="assets/indigo/mark-32.png" alt="" width="32" height="32"> Classic MCP
 
 Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **57 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
 
@@ -186,7 +186,7 @@ Local MCP client → HTTP/1.1 POST /mcp → Classic MCP on PowerPC
 
 The application is C with Rez resources. [System inventory](native/classic/inventory_mac.c) uses the Folder, Resource, Process and Font Managers. [AppleScript](native/classic/script.c) uses the installed Open Scripting Architecture component. [Dictionary lookup](native/classic/dictionary.c) reads static `aete` resources without launching the application. [Open Transport](native/transport.c) binds one private interface. [HTTP parsing](native/http.c) checks the authority, origin and credentials before [MCP dispatch](native/rpc.c). [Native tools](native/kit) use the same [Toolbox primitives](guest) as the original paired implementation. The event loop handles one request at a time and yields to Mac OS. Screenshots stream to PNG one row at a time. File operations, screen capture, search and inventory use [one shared 32 KiB workspace](native/kit/workspace.h). This reduces static memory by 96 KiB compared with 0.4.9. The log keeps 64 index entries in memory and pages request details from disk.
 
-The [PowerPC build](native/secure/CMakeLists.txt) links yyjson for JSON, zlib for PNG, Mbed TLS and TF-PSA-Crypto for HTTPS, and Monocypher for credential checks and memory wiping. The host uses Python and Pillow to compile the [Bondi Blue icon](assets/fruit) at its two original sizes. Python and Node are also used for tests. Neither runs in the server.
+The [PowerPC build](native/secure/CMakeLists.txt) links yyjson for JSON, zlib for PNG, Mbed TLS and TF-PSA-Crypto for HTTPS, and Monocypher for credential checks and memory wiping. The host uses Python and Pillow to compile the [32-pixel Finder icon](assets/indigo/mark-32.png) and [16-pixel menu icon](assets/indigo/mark-16.png). Each is drawn at its final size using the Macintosh system palette. Python and Node are also used for tests. Neither runs in the server.
 
 ## Build from source
 
