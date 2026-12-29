@@ -76,7 +76,7 @@ The status panel and separate log follow the compact server windows in the user'
 
 Period comparisons included [Finder Preferences](https://vintageapple.org/macbooks/pdf/Mac_OS_9_The_Complete_Reference_2000.pdf#page=99), [Internet Explorer 5 on Mac](https://help.juno.com/support/browser/msie52-start.html) and [Sherlock 2](https://vintageapple.org/macbooks/pdf/Mac_OS_9__Book_2000.pdf#page=193). Sprout has few enough settings for four short, labeled groups in one 426 × 388 content area. All fit at 640 × 480. Platform checks used **Mac OS 9.2.1** in QEMU. The earlier Mac OS 8 interface references do not establish Mac OS 8 binary compatibility or theme support.
 
-For About Sprout, we compared **About This Computer** in Finder and **About SimpleText** in SimpleText 1.4 on Mac OS 9.2.1. The dialog uses the same 32-pixel icon as Finder, a small Geneva caption and the standard default button. Apple’s [About box guidance](https://dev.os9.ca/techpubs/mac/HIGuidelines/HIGuidelines-98.html) and [Dialog Manager reference](https://dev.os9.ca/techpubs/new/DialogMgr8Ref/DialogMgrRef.4.html) describe the menu placement and color port. The matching `dctb` resource keeps the icon in color.
+For About Sprout, we compared **About This Computer** in Finder and **About SimpleText** in SimpleText 1.4 on Mac OS 9.2.1. The dialog uses the same 32-pixel icon as Finder, a small Geneva caption and the standard [About box](https://dev.os9.ca/techpubs/mac/HIGuidelines/HIGuidelines-98.html) OK button. The [extended dialog resource](https://dev.os9.ca/techpubs/new/DialogMgr8Ref/DialogMgrRef.9.html) sets `kDialogFlagsUseThemeBackground` so the Dialog Manager draws the current system background and keeps the icon in color.
 
 ### Switching applications and using menus
 
@@ -323,7 +323,7 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 
 ### Sprout 0.5.3
 
-`Sprout-0.5.3.bin` is 735,360 bytes. Its SHA-256 is `7866d75224fb2ff75321d02ae8a8c2c77d907c1e8b71b45e8efea1614a8b31db`. The PowerPC application keeps creator `McPk`. The package checks compare the Finder name, About menu, dialog, color table, version, icon family and both forks with the build.
+`Sprout-0.5.3.bin` is 735,360 bytes. Its SHA-256 is `88621248d00bdcf3d2b8ff678f78712a38ac8d64351159735eb6ffcd0e01806e`. The PowerPC application keeps creator `McPk`. The package checks compare the Finder name, About menu, dialog, theme flag, version, icon family and both forks with the build.
 
 On disposable Mac OS 9.2.1 guests, the rename passed all 57 tools over HTTP and HTTPS, each with and without a bearer token. The three-boot test read a 0.4.9 journal, verified certificate export and trust, started Sprout through an alias on port 60443, disabled startup and reconnected on a second subnet.
 

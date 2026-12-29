@@ -51,7 +51,8 @@ assert b"Classic MCP" not in raw and b"ClassicMCP" not in raw
 assert b'"name":"Sprout","title":"Sprout"' in raw[128:128+data]
 assert b"About Sprout" in resources["MENU", 128]
 assert b"About Sprout" in resources["DLOG", 143]
-assert ("dctb", 143) in resources, "About needs a color port for the Finder icon"
+dialog_version, dialog_flags = struct.unpack(">HI", resources["dlgx", 143])
+assert dialog_version == 0 and dialog_flags & 1, "About needs kDialogFlagsUseThemeBackground"
 assert b"Sprout" in resources["cfrg", 0]
 assert resources["McPk", 0] == b"\x06Sprout"
 assert resources["BNDL", 128] == bytes.fromhex(
@@ -66,7 +67,7 @@ vers = resources["vers", 1]
 assert vers[:2] == bytes([int(major, 16), int(minor + patch, 16)])
 assert ("Sprout " + version).encode("ascii") in vers
 assert ("Version " + version).encode("ascii") in resources["DITL", 143]
-print("PASS MacBinary CRC, data fork, bundle, creator, FREF, About color table and version")
+print("PASS MacBinary CRC, data fork, bundle, creator, FREF, About theme flag and version")
 
 family = resources["icns", 128]
 assert family[:4] == b"icns" and len(family) == u32(family, 4)

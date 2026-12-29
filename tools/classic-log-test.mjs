@@ -75,7 +75,7 @@ const toggle=async()=>{
       assert.ok(state.dialog && state.controls.some(b=>b.label===label));
       if(action==='about'){
         assert.ok(state.text.includes(`Version ${appVersion}`));
-        assert.ok(state.text.includes('Model Context Protocol server for Mac OS 9'));
+        assert.ok(state.text.includes('Model Context Protocol server for PowerPC Macs'));
         const shot=await call('screenshot',{window:true,owner:state.owner,title});
         assert.equal(shot.width,state.bounds.right-state.bounds.left);
         assert.equal(shot.height,state.bounds.bottom-state.bounds.top);

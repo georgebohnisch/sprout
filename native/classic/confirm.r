@@ -67,18 +67,19 @@ resource 'MBAR' (128) {
     { 128, 129, 131, 130 };
 };
 resource 'DLOG' (143) {
-    {50, 80, 192, 396}, noGrowDocProc, invisible, goAway, 0, 143,
+    {50, 80, 192, 432}, noGrowDocProc, invisible, goAway, 0, 143,
     "About Sprout", alertPositionMainScreen
 };
-/* An empty color table selects a color port with system defaults. */
-data 'dctb' (143) { $"0000 0000 0000 FFFF" };
+/* Extended dialog version 0, kDialogFlagsUseThemeBackground. The Dialog
+   Manager supplies the current Appearance brush and a color graphics port. */
+data 'dlgx' (143, purgeable) { $"0000 0000 0001" };
 resource 'DITL' (143) {
     {
-        {104, 228, 124, 298}, Button { enabled, "OK" };
-        {16, 18, 66, 298}, UserItem { disabled };
-        {36, 64, 56, 298}, StaticText { disabled, "Version " CLASSIC_VERSION };
-        {76, 18, 96, 298}, StaticText { disabled, "Model Context Protocol server for Mac OS 9" };
-        {106, 18, 126, 216}, StaticText { disabled, "By George B\0x9Ahnisch" };
+        {104, 264, 124, 334}, Button { enabled, "OK" };
+        {16, 18, 66, 334}, UserItem { disabled };
+        {36, 64, 56, 334}, StaticText { disabled, "Version " CLASSIC_VERSION };
+        {76, 18, 96, 334}, StaticText { disabled, "Model Context Protocol server for PowerPC Macs" };
+        {106, 18, 126, 252}, StaticText { disabled, "By George B\0x9Ahnisch" };
     }
 };
 
