@@ -312,7 +312,34 @@ static pascal void timer(TMTask *task) {
     j->remaining = 0;
 }
 
-static int run_timer(void) {
+static void dispose_timer(void) {
+    DisposeRoutineDescriptor(job.task.tmAddr);
+    UnholdMemory(&job, sizeof job);
+}
+
+#ifdef CLASSIC_MCP
+/* The final button-down can start a non-yielding modal loop. Finish the
+   MCP reply before the next WaitNextEvent. The Time Manager still releases
+   the button at the usual time, even if the application never yields. */
+static bool releasing;
+bool click_released(bool stopping) {
+    if (releasing) {
+        if (job.remaining && !stopping)
+            return false;
+        RmvTime((QElemPtr)&job);
+        if (job.remaining)
+            CrsrDevButtonUp(job.device);
+        dispose_timer();
+        releasing = false;
+    }
+    return true;
+}
+#endif
+
+static int run_timer(bool single) {
+#ifndef CLASSIC_MCP
+    (void)single;
+#endif
     int err = HoldMemory(&job, sizeof job);
     if (err)
         return err;
@@ -326,6 +353,12 @@ static int run_timer(void) {
         err = CrsrDevButtonDown(job.device);
     if (!err) {
         PrimeTime((QElemPtr)&job, job.device ? 65 : 4);
+#ifdef CLASSIC_MCP
+        if (single && !modal_service) {
+            releasing = true;
+            return noErr;
+        }
+#endif
         while (job.remaining) {
             if (!job.device)
                 WakeUpProcess(&job.target);
@@ -334,8 +367,7 @@ static int run_timer(void) {
         err = job.error;
     }
     RmvTime((QElemPtr)&job);
-    DisposeRoutineDescriptor(job.task.tmAddr);
-    UnholdMemory(&job, sizeof job);
+    dispose_timer();
     return err;
 }
 
@@ -361,7 +393,7 @@ static bool sample_front(bool dialog) {
     }
     job.target = before;
     job.remaining = 200;
-    if (run_timer() || !job.captured || GetFrontProcess(&after))
+    if (run_timer(false) || !job.captured || GetFrontProcess(&after))
         return false;
     return !memcmp(&before, &after, sizeof before);
 }
@@ -416,7 +448,7 @@ static void mouse(Request *r) {
         job.dx = x2 - x;
         job.dy = y2 - y;
         job.remaining = drag ? 13 : 1;
-        err = run_timer();
+        err = run_timer(!drag && clicks == 1);
     }
     if (err)
         fail("Cursor device", err);

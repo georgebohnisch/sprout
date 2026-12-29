@@ -70,18 +70,26 @@ while at < len(family):
     parts[name.decode()] = family[at+8:at+length]
     at += length
 for size, prefix, mono in [(16, "s", "ics#"), (32, "l", "ICN#")]:
-    with Image.open(f"assets/indigo/mark-{size}.png") as image:
+    with Image.open(f"assets/sprout/mark-{size}.png") as image:
         assert image.mode == "RGBA" and image.size == (size, size)
         pixels = image.tobytes()
     assert set(pixels[3::4]) == {0, 255}
     n = size**2
     for tag, count in ((mono, n//4), ("ic"+prefix+"4", n//2), ("ic"+prefix+"8", n)):
         assert parts[tag] == resources[tag, 128] and len(parts[tag]) == count
-    # QuickDraw system palette values at 8, 4 and 1 bit. At menu size the
-    # stroke is solid indigo to keep the gaps between the loops open.
-    palette = {"ffffff": (0, 0, 0), "333366": (171, 14, 1)}
+    # Sprout uses separate pixel art at each size. Check exact QuickDraw
+    # palette indices at 8 and 4 bits and the monochrome image bit.
+    palette = {
+        "ffffff": (0, 0, 0), "000000": (255, 15, 1), "99ff00": (77, 1, 0),
+        "66cc00": (119, 8, 0), "ff9999": (14, 12, 0), "ff0033": (34, 3, 1),
+        "cccccc": (43, 12, 0), "aaaaaa": (248, 12, 0), "66ccff": (114, 7, 0),
+        "ffffcc": (1, 0, 0),
+    }
     if size == 32:
-        palette["6666cc"] = (127, 13, 1)
+        palette.update({"ffcc00": (11, 1, 0), "99ccff": (78, 12, 0),
+                        "888888": (249, 13, 1), "3366ff": (162, 7, 1)})
+    else:
+        palette["6699ff"] = (120, 7, 1)
     indexed8, indexed4 = parts["ic"+prefix+"8"], parts["ic"+prefix+"4"]
     seen = set()
     for i, alpha in enumerate(pixels[3::4]):

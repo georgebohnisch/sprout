@@ -36,7 +36,7 @@ typedef struct {
     uint32_t flags;
 } OTOptions;
 typedef struct {
-    uint32_t reserved[2], *words[3], pad[3];
+    uint32_t context, reserved, *words[3], pad[3];
     uint8_t application, tail[7];
 } Client;
 extern int32_t InitOpenTransportPriv(uint32_t, Client *);
@@ -110,7 +110,40 @@ static Endpoint endpoint(int32_t *err) {
     return OTOpenEndpointPriv(config, 0, NULL, err, &client);
 }
 
+#ifdef CLASSIC_MCP
+extern uint32_t OTCreateSystemTaskPriv(void (*)(void *), void *, uint32_t);
+extern uint32_t OTCreateTimerTask(void (*)(void *), void *);
+extern void OTDestroyTimerTask(uint32_t);
+extern int32_t OTDestroySystemTask(uint32_t);
+extern uint8_t OTScheduleSystemTask(uint32_t);
+extern uint8_t OTScheduleTimerTask(uint32_t, uint32_t);
+static volatile uint32_t timer, task;
+static Endpoint idle_peer;
+/* A deferred timer may only request task time. The actual listener,
+   TLS, QuickDraw and journal calls all stay at system task level. */
+static void wake(void *unused) {
+    (void)unused;
+    if (task && modal_due())
+        OTScheduleSystemTask(task);
+    if (timer)
+        OTScheduleTimerTask(timer, 75);
+}
+#endif
 void stop_listener(void) {
+#ifdef CLASSIC_MCP
+    uint32_t old_timer = timer, old_task = task;
+    timer = task = 0;
+    if (old_timer)
+        OTDestroyTimerTask(old_timer);
+    if (old_task)
+        OTDestroySystemTask(old_task);
+    click_released(true);
+    if (idle_peer) {
+        https_drop();
+        OTCloseProviderPriv(idle_peer, &client);
+        idle_peer = NULL;
+    }
+#endif
     if (listener)
         OTCloseProviderPriv(listener, &client);
     listener = NULL;
@@ -201,7 +234,19 @@ int start_listener(void) {
         return err;
     if (bound.host != iface.address || bound.port != port || !ret.queue)
         return -3;
-    return OTSetNonBlocking(listener);
+    err = OTSetNonBlocking(listener);
+#ifdef CLASSIC_MCP
+    if (!err) {
+        /* The classic OpenTransportAppPPC glue passes the first word
+           of the client record to this particular entry point. */
+        task = OTCreateSystemTaskPriv(modal_poll, NULL, client.context);
+        if (task)
+            timer = OTCreateTimerTask(wake, NULL);
+        if (!timer || !OTScheduleTimerTask(timer, 75))
+            return memFullErr;
+    }
+#endif
+    return err;
 }
 
 #ifndef KIT_HTTPS
@@ -272,11 +317,55 @@ static void finish(Endpoint peer) {
             OTRcvDisconnect(peer, NULL);
             return;
         }
+#ifdef CLASSIC_MCP
+        if (modal_service && (uint32_t)(TickCount() - start) >= 3)
+            break;
+        idle_pump(1);
+#else
         pump(1);
+#endif
     }
 }
 
+#ifdef CLASSIC_MCP
+static void exchange_peer(Endpoint peer) {
+    int status = https_serve(peer);
+    if (status == 200 || status == 202)
+        ++accepted;
+    else if (status >= 0)
+        ++rejected;
+    if (https_idle()) {
+        idle_peer = peer;
+        return;
+    }
+    if (status && !quitting)
+        finish(peer);
+    OTCloseProviderPriv(peer, &client);
+}
+#endif
+
 void serve_once(void) {
+#ifdef CLASSIC_MCP
+    if (!click_released(false))
+        return;
+    if (idle_peer) {
+        /* Always check queued bytes first. A foreground operation may
+           have lasted longer than the idle timer. */
+        Endpoint peer = idle_peer;
+        bool data = OTLook(peer) || https_buffered();
+        if (!data && !https_expired())
+            return;
+        idle_peer = NULL;
+        if (data)
+            exchange_peer(peer);
+        else {
+            https_drop();
+            finish(peer);
+            OTCloseProviderPriv(peer, &client);
+        }
+        return;
+    }
+#endif
     int32_t event = OTLook(listener);
     if (event == kDisconnect)
         OTRcvDisconnect(listener, NULL);
@@ -306,6 +395,13 @@ void serve_once(void) {
         ++rejected;
         return;
     }
+#ifdef CLASSIC_MCP
+    if (OTSetNonBlocking(peer)) {
+        ++rejected;
+        OTCloseProviderPriv(peer, &client);
+    } else
+        exchange_peer(peer);
+#else
 #ifdef KIT_HTTPS
     int status = OTSetNonBlocking(peer) ? 0 : https_serve(peer);
     if (status && !quitting)
@@ -327,4 +423,5 @@ void serve_once(void) {
     memset(&request, 0, sizeof request);
 #endif
     OTCloseProviderPriv(peer, &client);
+#endif
 }

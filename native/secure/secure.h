@@ -11,6 +11,12 @@ void secure_teardown(void);
 bool secure_session(void);
 bool remote_consent(void);
 int https_serve(void *peer);
+#ifdef CLASSIC_MCP
+bool https_idle(void);
+bool https_buffered(void);
+bool https_expired(void);
+void https_drop(void);
+#endif
 #ifndef CLASSIC_MCP
 extern int last_tls_error;
 #endif

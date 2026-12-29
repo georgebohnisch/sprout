@@ -84,10 +84,19 @@ static int recv_transport(void *peer, unsigned char *p, size_t len) {
 static bool retry(int n) {
     if (n != MBEDTLS_ERR_SSL_WANT_WRITE && n != MBEDTLS_ERR_SSL_WANT_READ)
         return false;
+#ifdef CLASSIC_MCP
+    /* Never let an idle or slow peer monopolize another app's event loop. */
+    if (modal_service && modal_elapsed() >= 30)
+        return false;
+#endif
     pump(1);
     return true;
 }
 static bool within(uint32_t mark, uint32_t ticks) {
+#ifdef CLASSIC_MCP
+    if (modal_service && modal_elapsed() >= 120)
+        return false;
+#endif
     return (uint32_t)(TickCount() - mark) < ticks;
 }
 static bool transport_live(void) {
@@ -159,7 +168,12 @@ static bool flush(bool last) {
         memcpy(chunk.bytes + length, "0\r\n\r\n", 5);
         length += 5;
     }
-    pump(0);
+#ifdef CLASSIC_MCP
+    /* A key or click may open a non-yielding dialog as soon as the
+       foreground gets time. Send its final chunk before switching away. */
+    if (!last || request.reuse)
+#endif
+        pump(0);
     bool ok = send_all(chunk.bytes, length);
     chunk.used = chunk.start = 0;
     return ok;
@@ -260,71 +274,28 @@ static int exchange(bool continuing) {
     int n = response_headers(&request, status, headers, sizeof headers);
     return n && send_all(headers, n) && send_all(request.reply, strlen(request.reply)) ? status : 0;
 }
-/* Connection reuse is opt-in and short. One outstanding request, one
-   connection and no pipelining. Recheck credentials for every message. Discard the
-   parser and chunk buffers between messages, including after failure. */
-static int burst(void) {
-    int result = 0;
-    for (int i = 0; i < MaxBurst && allowed(); i++) {
-#ifdef CLASSIC_MCP
-        if (options.https && !has_certificate())
-            return 0;
-#else
-        if (!keys_absent()) {
-            quitting = true;
-            return 0;
-        }
-#endif
-        expire_upload();
-        request.reuse = i + 1 < MaxBurst;
-        streaming = false;
-#ifdef CLASSIC_MCP
-        authorized = false;
-#endif
-        int status = exchange(i != 0);
-#ifdef CLASSIC_MCP
-        if (status != IdleEnd)
-            activity_finish(status, request.length);
-        authorized = false;
-#endif
-        bool again = request.reuse;
-        mbedtls_platform_zeroize(&request, sizeof request);
-        mbedtls_platform_zeroize(&chunk, sizeof chunk);
-        if (status == IdleEnd)
-            break;
-        if (result)
-            ++accepted; /* transport counts the final result */
-        result = status;
-        if (!again || (status != 200 && status != 202))
-            break;
-    }
-    return result;
-}
-int https_serve(void *peer) {
+/* A connection still belongs to one client at a time. Keep the TLS
+   context only between complete, independently authorized exchanges. */
+static bool begin_session(void *peer) {
     if (!remote_consent())
-        return 0;
+        return false;
     started = TickCount();
     verified = streaming = false;
 #ifdef CLASSIC_MCP
     authorized = false;
     if (!address_current())
-        return 0;
+        return false;
     if (!options.https) {
         http_peer = peer;
-        int result = burst();
-        http_peer = NULL;
-        authorized = false;
-        if (!result)
-            discard_upload();
-        return result;
+        return true;
     }
     if (!has_certificate())
-        return 0;
+        return false;
 #endif
     if (!ready)
-        return 0;
+        return false;
     mbedtls_ssl_init(&ssl);
-    int status = 0, err = mbedtls_ssl_setup(&ssl, &config);
+    int err = mbedtls_ssl_setup(&ssl, &config);
     if (!err) {
         mbedtls_ssl_set_bio(&ssl, peer, send_transport, recv_transport, NULL);
         do {
@@ -338,15 +309,7 @@ int https_serve(void *peer) {
         ) {
             can_notify = true;
             verified = true;
-            status = burst();
-            verified = false;
-            if (!status)
-                discard_upload();
-            if (status && can_notify) {
-                uint32_t mark = TickCount();
-                while (remote_consent() && within(mark, 20) && retry(mbedtls_ssl_close_notify(&ssl))) {
-                }
-            }
+            return true;
         } else if (!err)
             err = -107;
     }
@@ -357,5 +320,105 @@ int https_serve(void *peer) {
     last_tls_error = err;
 #endif
     mbedtls_ssl_free(&ssl);
-    return status;
+    return false;
+}
+
+static void end_session(bool notify) {
+#ifdef CLASSIC_MCP
+    authorized = false;
+    if (http_peer) {
+        http_peer = NULL;
+        return;
+    }
+#endif
+    verified = false;
+    if (notify && can_notify) {
+        uint32_t mark = TickCount();
+        while (remote_consent() && within(mark, 20) && retry(mbedtls_ssl_close_notify(&ssl))) {
+        }
+    }
+    mbedtls_ssl_free(&ssl);
+}
+
+#ifdef CLASSIC_MCP
+/* While the connection is idle, leave the event loop free to switch
+   between ordinary and system-task service. Never suspend inside a TLS
+   operation or the parser to wait for a subsequent MCP request. */
+static unsigned completed;
+static uint32_t idle_since;
+bool https_idle(void) {
+    return completed != 0;
+}
+bool https_buffered(void) {
+    return !http_peer && verified && mbedtls_ssl_check_pending(&ssl);
+}
+bool https_expired(void) {
+    return !within(idle_since, IdleTicks) || !allowed();
+}
+void https_drop(void) {
+    completed = 0;
+    end_session(true);
+}
+#endif
+
+int https_serve(void *peer) {
+#ifdef CLASSIC_MCP
+    unsigned i = completed;
+    completed = 0;
+#else
+    unsigned i = 0;
+#endif
+    if (!i && !begin_session(peer))
+        return 0;
+    int result = 0;
+    for (; i < MaxBurst && allowed(); i++) {
+#ifdef CLASSIC_MCP
+        if (options.https && !has_certificate())
+            break;
+#else
+        if (!keys_absent()) {
+            quitting = true;
+            break;
+        }
+#endif
+        expire_upload();
+        request.reuse = i + 1 < MaxBurst;
+#ifdef CLASSIC_MCP
+        if (modal_service)
+            request.reuse = false;
+#endif
+        streaming = false;
+#ifdef CLASSIC_MCP
+        authorized = false;
+#endif
+        int status = exchange(i != 0);
+#ifdef CLASSIC_MCP
+        if (status != IdleEnd)
+            activity_finish(status, request.length);
+        authorized = false;
+#endif
+        bool again = request.reuse;
+        mbedtls_platform_zeroize(&request, sizeof request);
+        mbedtls_platform_zeroize(&chunk, sizeof chunk);
+        if (status == IdleEnd) {
+#ifdef CLASSIC_MCP
+            result = IdleEnd;
+#endif
+            break;
+        }
+        if (result)
+            ++accepted;
+        result = status;
+        if (!again || (status != 200 && status != 202))
+            break;
+#ifdef CLASSIC_MCP
+        completed = i + 1;
+        idle_since = TickCount();
+        return result;
+#endif
+    }
+    end_session(result != 0);
+    if (!result)
+        discard_upload();
+    return result;
 }

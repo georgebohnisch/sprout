@@ -218,8 +218,9 @@ static void gesture(Call *c, Output *o) {
             fail(problem ? problem : "Control or pointer changed before click", 0);
             return;
         }
-        r.op = "control"; /* No additional move or yield before button down. */
     }
+    if (c->id == T_ClickControl || modal_service)
+        r.op = "control"; /* No additional move or yield before button down. */
 #endif
     reset(o);
     numbers[2] = drag ? 1 : c->n[Clicks];
@@ -319,6 +320,20 @@ void run_tool(Call *c, Output *o) {
         o->failed = true;
         return;
     }
+#ifdef CLASSIC_MCP
+    /* Window inspection, Apple events, scripts and file operations
+       need our normal process context. Never queue input for later. */
+    if (modal_service) {
+        bool safe = c->id == T_Ping || c->id == T_Key || c->id == T_Move ||
+                    (c->id == T_Click && c->n[Clicks] == 1) ||
+                    (c->id == T_Screen && !c->n[ScreenWindow]);
+        if (!safe) {
+            error_result(o, "Mac OS is busy. Use a screen region, mouse_move, a single click "
+                            "or key_press. Other tools need the normal event loop.");
+            return;
+        }
+    }
+#endif
     reset(o);
     Request r = {0};
     char **s = c->s;

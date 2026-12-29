@@ -1,4 +1,4 @@
-# <img src="assets/indigo/mark-32.png" alt="" width="32" height="32"> Classic MCP
+# <img src="assets/sprout/mark-32.png" alt="" width="32" height="32"> Classic MCP
 
 Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **57 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
 
@@ -10,12 +10,12 @@ Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](htt
 
 ## Install
 
-1. Use the key-free **`ClassicMCP-0.5.1.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
+1. Use the key-free **`ClassicMCP-0.5.2.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Classic MCP**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
-4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Upgrading from 0.4.9 or 0.5.0 keeps the port, token, HTTPS identity and request history. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading).
+4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Upgrading from 0.4.9 through 0.5.1 keeps the port, token, HTTPS identity and request history. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading).
 
-**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. All 57 tools ran on a physical Mac OS 9.2.1 iMac with 0.5.0. The 0.5.1 changes still need a hardware pass. Mac OS 8 compatibility is unverified. There is no 68K build.
+**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. All 57 tools ran on a physical Mac OS 9.2.1 iMac with 0.5.0. The modal dialog changes in 0.5.2 still need a hardware pass. Mac OS 8 compatibility is unverified. There is no 68K build.
 
 ## Preferences
 
@@ -186,7 +186,7 @@ Local MCP client → HTTP/1.1 POST /mcp → Classic MCP on PowerPC
 
 The application is C with Rez resources. [System inventory](native/classic/inventory_mac.c) uses the Folder, Resource, Process and Font Managers. [AppleScript](native/classic/script.c) uses the installed Open Scripting Architecture component. [Dictionary lookup](native/classic/dictionary.c) reads static `aete` resources without launching the application. [Open Transport](native/transport.c) binds one private interface. [HTTP parsing](native/http.c) checks the authority, origin and credentials before [MCP dispatch](native/rpc.c). [Native tools](native/kit) use the same [Toolbox primitives](guest) as the original paired implementation. The event loop handles one request at a time and yields to Mac OS. Screenshots stream to PNG one row at a time. File operations, screen capture, search and inventory use [one shared 32 KiB workspace](native/kit/workspace.h). This reduces static memory by 96 KiB compared with 0.4.9. The log keeps 64 index entries in memory and pages request details from disk.
 
-The [PowerPC build](native/secure/CMakeLists.txt) links yyjson for JSON, zlib for PNG, Mbed TLS and TF-PSA-Crypto for HTTPS, and Monocypher for credential checks and memory wiping. The host uses Python and Pillow to compile the [32-pixel Finder icon](assets/indigo/mark-32.png) and [16-pixel menu icon](assets/indigo/mark-16.png). Each is drawn at its final size using the Macintosh system palette. Python and Node are also used for tests. Neither runs in the server.
+The [PowerPC build](native/secure/CMakeLists.txt) links yyjson for JSON, zlib for PNG, Mbed TLS and TF-PSA-Crypto for HTTPS, and Monocypher for credential checks and memory wiping. The host uses Python and Pillow to compile Sprout, the [32-pixel Finder icon](assets/sprout/mark-32.png) and [16-pixel menu icon](assets/sprout/mark-16.png). Each is drawn at its final size using the Macintosh system palette. Python and Node are also used for tests. Neither runs in the server.
 
 ## Build from source
 
@@ -231,6 +231,7 @@ Host tests cover resource map parsing, exact text edits, inventory paging, filte
 
 - **No connection** — Check the green running indicator, selected port and exact URL. A network change stops the listener. The client must share the private subnet and the same /24. Start again locally and update the address or the private DNS mapping.
 - **401, 403 or TLS error** — Check the token setting, exact Host, Mac clock, DNS name and verified CA. Browser Origin and proxy headers are refused. Keep certificate verification enabled.
+- **A dialog is blocking other tools** — Try a full or cropped `screenshot`, `mouse_move`, a single `click` or `key_press`. Check the next screenshot before sending more input. [Modal dialog limits](docs/classic-mcp.md#when-an-alert-holds-the-event-loop)
 - **An action timed out** — Reconnect and inspect the window, process list or mounted volumes before trying again. A click may already have taken effect. A modal dialog can delay or block quit. Avoid replaying input automatically.
 - **Lost a reply during an upload** — Reconnect and inspect the destination with `get_file_info` before sending more data. Verify both forks if a file was published. If no file was published, restart the transfer from offset zero with overwrite disabled. Avoid blindly repeating a chunk.
 - **Missing icon** — Check that you expanded the MacBinary locally. Preserve both forks and the Finder bundle flag. Finder may cache an earlier icon.

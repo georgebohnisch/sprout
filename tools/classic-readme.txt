@@ -1,6 +1,6 @@
 Classic MCP for Mac OS 9 - PowerPC - private LAN prototype
 
-Quit the previous app after disabling Launch at startup in its Preferences. Expand ClassicMCP-@CLASSIC_VERSION@.bin on the local hard disk with StuffIt Expander. Open Classic MCP. Existing 0.4.9 and 0.5.0 settings, certificates and logs stay in place. Re-enable startup if desired. Never copy MCP TLS Server to another Mac.
+Quit the previous app after disabling Launch at startup in its Preferences. Expand ClassicMCP-@CLASSIC_VERSION@.bin on the local hard disk with StuffIt Expander. Open Classic MCP. Existing 0.4.9 through 0.5.1 settings, certificates and logs stay in place. Re-enable startup if desired. Never copy MCP TLS Server to another Mac.
 
 The server starts stopped by default. Fresh settings are HTTP and no authentication. Anyone on the permitted network can control your Mac when the server is running. HTTP lets an observer read and replay traffic, including tokens, screen data, files and input. Only start it on an isolated, trusted LAN. Never forward the server port.
 

@@ -7,7 +7,50 @@
 Options options = {.port = 60443};
 static int attempts, opens, mode;
 static Interface current = {.address = 0x0a00020f, .mask = 0xffffff00};
-int32_t InitOpenTransportPriv(uint32_t n, Client *c) { return 0; }
+static int tasks, queued;
+static bool due;
+bool modal_due(void) { return due; }
+bool click_released(bool stopping) { return true; }
+void https_drop(void) { assert(0 && "unexpected idle connection"); }
+static void (*tick)(void *);
+void modal_poll(void *unused) {}
+uint32_t OTCreateSystemTaskPriv(void (*fn)(void *), void *data, uint32_t context) {
+    assert(fn == modal_poll && !data && context == 42);
+    if (mode == 5)
+        return 0;
+    ++tasks;
+    return 17;
+}
+uint32_t OTCreateTimerTask(void (*fn)(void *), void *data) {
+    assert(!data && tasks == 1);
+    if (mode == 6)
+        return 0;
+    tick = fn;
+    ++tasks;
+    return 18;
+}
+uint8_t OTScheduleSystemTask(uint32_t id) {
+    assert(id == 17 && tasks == 2);
+    ++queued;
+    return true;
+}
+uint8_t OTScheduleTimerTask(uint32_t id, uint32_t ms) {
+    assert(id == 18 && tasks == 2 && ms > 0);
+    return mode != 7;
+}
+void OTDestroyTimerTask(uint32_t id) {
+    assert(id == 18 && tasks == 2);
+    --tasks;
+}
+int32_t OTDestroySystemTask(uint32_t id) {
+    assert(id == 17 && tasks == 1);
+    --tasks;
+    return 0;
+}
+int32_t InitOpenTransportPriv(uint32_t n, Client *c) {
+    c->context = 42;
+    return 0;
+}
 void CloseOpenTransportPriv(Client *c) {}
 void *OTCreateConfiguration(const char *s) { return &current; }
 Endpoint OTOpenEndpointPriv(void *p, uint32_t a, void *b, int32_t *err, Client *c) {
@@ -45,6 +88,7 @@ int main(void) {
     options.port = 0;
     assert(start_listener() != 0 && attempts == 4);
     stop_listener();
+    mode = 0;
     options.port = 65535;
     assert(!start_listener() && attempts == 5 && address_current());
     Interface snapshot = {0};
@@ -57,10 +101,25 @@ int main(void) {
     assert(!address_current() && !active_interface(&snapshot));
     current.address--;
     stop_listener();
-    assert(!active_interface(&snapshot));
+    assert(!active_interface(&snapshot) && !tasks);
+    for (mode = 5; mode <= 7; ++mode) {
+        assert(start_listener() == memFullErr);
+        stop_listener();
+        assert(!tasks && !opens);
+    }
+    mode = 0;
+    assert(!start_listener() && tasks == 2);
+    tick(NULL);
+    assert(queued == 0);
+    due = true;
+    tick(NULL);
+    assert(queued == 1);
+    stop_listener();
+    tick(NULL);
+    assert(!tasks && !opens && queued == 1);
     current.address = 0x08080808;
-    assert(start_listener() != 0 && attempts == 5);
+    assert(start_listener() != 0 && attempts == 9);
     stop_listener();
     assert(!opens);
-    puts("PASS bind refusal, wrong port/address, missing queue, zero, 65535, DHCP and non-private IP");
+    puts("PASS bind refusal, wrong port/address, missing queue, zero, 65535, DHCP, non-private IP and modal task lifecycle");
 }

@@ -5,6 +5,7 @@
 #include <stdint.h>
 #ifdef CLASSIC_MCP
 #include "../classic/activity.h"
+#include "../classic/modal.h"
 #endif
 
 /* One synchronous request at a time. The sink owns framing and must discard an

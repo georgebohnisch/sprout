@@ -6,12 +6,12 @@ One PowerPC application serves [57 native tools](native-extensions.md) directly 
 
 ## Upgrading
 
-**From 0.4.9 or 0.5.0.** The 57 tools, connection settings, certificates and journal carry over. **Start server on launch** defaults to off for both upgrades and fresh installs.
+**From 0.4.9 through 0.5.1.** All 57 tools, connection settings, certificates and the journal carry over. A saved **Start server on launch** choice in 0.5.1 still applies. Older installations and fresh installs start with that setting off.
 
 1. Disable **Launch at startup** in the previous copy, click **OK** and quit. Keep the old copy for rollback. Run one version at a time.
-2. Expand `ClassicMCP-0.5.1.bin` with StuffIt Expander on the same Mac. Open **Classic MCP** on the local hard disk. Its Finder creator is still `McPk`. Leave the preferences, HTTPS identity, token and logs in place. No migration or new keys are needed.
+2. Expand `ClassicMCP-0.5.2.bin` with StuffIt Expander on the same Mac. Open **Classic MCP** on the local hard disk. Its Finder creator is still `McPk`. Leave the preferences, HTTPS identity, token and logs in place. No migration or new keys are needed.
 3. Check **Edit → Preferences…**. Re-enable **Launch at startup** if desired. An alias pointing at another copy disables the checkbox. Disable it in that copy first. If the old app is missing, inspect the alias in Finder before moving it out of Startup Items.
-4. Click **Start Server** locally when ready. The existing URL still works. The name `pink-mac.home.arpa` remains the certificate name for compatibility with existing DNS mappings. Previously trusted public certificates continue to work on the same installation.
+4. If stopped, click **Start Server** locally when ready. The existing URL still works. The name `pink-mac.home.arpa` remains the certificate name for compatibility with existing DNS mappings. Previously trusted public certificates continue to work on the same installation.
 
 **From 0.4.8 or earlier.** Refresh the client catalog. Replace `heartbeat` and `get_about` with `get_status`. Remove `list_targets` and all `target` arguments. Each server controls its own Mac. Use `get_front_state` to inspect foreground UI and `screenshot` with `{"max_width":320,"color":"indexed"}` for a smaller image. Upload overwrites apply the incoming file type, creator and supported Finder flags. [Text edits](native-extensions.md#inspect-and-edit-classic-files) preserve existing metadata.
 
@@ -21,7 +21,7 @@ One PowerPC application serves [57 native tools](native-extensions.md) directly 
 
 ## First launch
 
-1. Copy Classic MCP to a local disk retaining both forks. Expand `ClassicMCP-0.5.1.bin` with StuffIt Expander if necessary. Keep the [previous mTLS app](legacy-mtls-history.md), its `MCP Identity` and unlock code separate. This build uses its own preferences. An existing HTTPS + bearer profile from `9f4cfd7` keeps both protections.
+1. Copy Classic MCP to a local disk retaining both forks. Expand `ClassicMCP-0.5.2.bin` with StuffIt Expander if necessary. Keep the [previous mTLS app](legacy-mtls-history.md), its `MCP Identity` and unlock code separate. This build uses its own preferences. An existing HTTPS + bearer profile from `9f4cfd7` keeps both protections.
 2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings. No setup value or certificate is needed for the factory mode.
 3. Check that you are on a trusted private network, then click **Start Server** in the foreground status window. It starts immediately with the saved settings. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
@@ -77,6 +77,14 @@ A mouse click on a menu title can leave Mac OS 9 tracking that menu while other 
 An installer on physical hardware sometimes accepted a click before its next window or volume appeared. Another read could lose its socket during that transition. After a click, drag, key, typed text, menu command or application event, Classic MCP 0.4.3 and later send the result with `Connection: close`. Clients can use a fresh connection for the next observation. A lost reply leaves the action’s outcome unknown. After a mount or eject command, use [`wait_for_volume`](native-extensions.md#waiting-for-a-volume) before repeating input. For other actions, check `get_window_controls` or `screenshot`. These observations do not establish the cause of a particular disconnect.
 
 `quit_app` and a quit sent by `send_appleevent` acknowledge sending an Apple event. The target can ignore the event, delay exit, or display a modal dialog. Check `wait_for_process` with `state` set to `exited`, `wait_for_dialog` and the screen. A restart-only dialog may require local intervention. There is no force-quit tool.
+
+### When an alert holds the event loop
+
+If another program keeps control of the Mac, try `screenshot` with the full display or a region. Use full-resolution coordinates for `mouse_move` and a single `click`, or send one `key_press`. Check the next screenshot. A successful click acknowledges button-down and schedules release. It does not say the application accepted it. Return can confirm an action that changes a file. Read the prompt before choosing a response.
+
+After about 1.5 seconds inside an idle `WaitNextEvent`, an [Open Transport system task](https://leopard-adc.pepas.com/technotes/tn/tn1033.html) can service the same listener. The timer only schedules work. The regular parser, session checks, peer restrictions and request log still apply. The app does not open an additional port. It finishes each such reply with the connection closed. Discovery and `ping` remain available. Window-based capture, double clicks, drags, typing whole strings and other tools return a busy error until normal event processing resumes.
+
+This requires the foreground app to allow system tasks. It cannot recover a hung Mac, interrupt a tool already inside a Toolbox call or guarantee that an application honors a key. Service time is bounded. For slow links try a smaller region or `max_width`. Never replay input after a timeout without checking what happened.
 
 ### Server Status and Request Log
 
@@ -263,6 +271,21 @@ node tools/native-qmp.mjs power-key return
 
 To focus on inventory, substitute `node tools/classic-ui-test.mjs --inventory` for the `--workflow` line. The script also runs the baseline UI checks and needs an English guest with the stock TCP/IP panel, AppleScript, Standard Additions, Geneva and Hoefler Text. It runs only through the disposable lab profile.
 
+### Test a blocking GameBox alert
+
+This optional regression uses GameBox Classic 1.1.0, an English Mac OS 9.2.1 guest at 1024 × 768 in Millions of Colors, and a disposable application. No third-party program or disk image is included. Use a private, standalone test image with GameBox already installed, or put a two-fork copy on the disposable guest using `upload_file`. Use the restricted single-boot lab above. Keep QEMU's host forwarding on loopback.
+
+1. Set up a new GameBox profile named `Lab`. Add a disposable application named `Jelly` with creator code `????`. One way to make the fixture is to copy an unconfigured test application onto a temporary HFS image, then use `hattrib -c '????' :Jelly` on the copy. Preserve both forks. Never use a real game or personal application.
+2. Select Jelly as the only title. Keep the default GameBox window at (256,109) and leave the mouse alone. The test checks the window and samples the label before clicking Play. It checks the rendered prompt before clicking No and checks the cancellation message before sending Return.
+3. In the same environment as the single-boot test, run the following commands. Match `CLASSIC_MCP_LAB_MODE` to the server. The first uses the MCP SDK for all input and screenshots. The second opens the prompt locally with a QMP click during an idle connection, then uses MCP for the entire recovery.
+
+```sh
+node tools/classic-gamebox-test.mjs
+node tools/classic-gamebox-test.mjs --idle
+```
+
+The test uses RGB checksums of fixed English labels, so a different theme, font or window position can invalidate it. To verify the default button separately, use only a disposable fixture. Return on the first prompt applies an identifier to the file and can launch it. The automated test always declines.
+
 ### Exercise HTTPS recovery
 
 Use a fresh `tools/classic-qemu.sh clock` run. The overlay boots with three emulated dates. No host clock setting changes. In a second terminal use `export NATIVE_CLASSIC=1 CLASSIC_MCP_LAB_MODE=http CLASSIC_MCP_PORT=19862` and `q() { node tools/native-qmp.mjs "$@"; }`. Wait for the Finder on each boot. On the first boot dismiss the completed disk check if present. Inspect `scratch/classic/check.png` after each screen command.
@@ -287,6 +310,15 @@ The [test](../tools/classic-volume-test.mjs) starts each MCP wait before driving
 For a quick default-HTTP run, use the single-boot smoke commands above with `tools/classic-qemu.sh volume` in terminal 1. In terminal 2, substitute `node tools/classic-volume-test.mjs` for `node tools/classic-ui-test.mjs --workflow`.
 
 ## Verification
+
+### Classic MCP 0.5.2
+
+The tested `ClassicMCP-0.5.2.bin` is 735,232 bytes with SHA-256 `76faa3b6d4b7754d8967d30a43cf91a4aef943ff17b173b1fb20ae17df75d97e`. Verification used disposable Mac OS 9.2.1 in QEMU and loopback-only forwarding. Physical hardware remains untested for this version.
+
+- **GameBox Classic 1.1.0.** The [identifier prompt regression](#test-a-blocking-gamebox-alert) passed over HTTP and HTTPS, each with and without a bearer token. A new MCP connection discovered all tools while the prompt remained open. Full and cropped screenshots, mouse movement, clicking No and pressing Return on the cancellation alert worked. A screenshot without the required token received HTTP 401. The idle-connection variant also passed over HTTP and authenticated HTTPS.
+- **Keyboard on the original prompt.** In a separate test, Return chose Yes. GameBox changed the disposable application's creator from `????` to `JELY` and launched it. Escape did not dismiss the prompt during development.
+- **Normal service.** The SDK workflow passed all 57 tools over default HTTP and HTTPS with a bearer token. The 1.5-second threshold lets SimpleText's Save dialog continue to use normal window inspection.
+- **Host and package.** 27 native and compatibility checks, 18 Python tests and three package checks passed. Finder on the guest hard disk displayed Sprout at 32 pixels and the application menu displayed the 16-pixel drawing. Tests checked both forks, the icon masks and the full-color pixels.
 
 ### Classic MCP 0.5.1
 

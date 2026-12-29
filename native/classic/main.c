@@ -124,9 +124,53 @@ static pascal OSErr quit_event(const AppleEvent *event, AppleEvent *reply, int32
     return noErr;
 }
 
-void pump(int ticks) {
+/* Only an idle WaitNextEvent may lend the MCP request buffers to a
+   system task. Nested Toolbox yields and window dispatch never do. */
+static volatile bool waiting;
+static volatile uint32_t wait_started;
+bool modal_service;
+static uint32_t modal_start;
+uint32_t modal_elapsed(void) {
+    return TickCount() - modal_start;
+}
+/* Called by the deferred timer and checked again at task time. A task
+   queued in a previous wait must never interrupt an ordinary request. */
+bool modal_due(void) {
+    /* SimpleText save alerts can yield only once per second. */
+    return waiting && (uint32_t)(TickCount() - wait_started) >= 90;
+}
+void modal_poll(void *unused) {
+    (void)unused;
+    if (!modal_due() || modal_service || !remote_consent())
+        return;
+    waiting = false;
+    modal_start = TickCount();
+    modal_service = true;
+    if (!address_current())
+        networkChanged = true;
+    else
+        serve_once();
+    modal_service = false;
+    waiting = true;
+}
+
+static void events(int ticks, bool idle) {
+    if (modal_service) {
+        /* Do not dispatch the foreground application's events. Give
+           interrupts a tick for cursor motion or flow control. */
+        if (ticks) {
+            LONGINT end;
+            Delay(1, &end);
+        }
+        return;
+    }
     EventRecord event;
+    if (idle) {
+        wait_started = TickCount();
+        waiting = true;
+    }
     bool got = WaitNextEvent(everyEvent, &event, ticks, NULL);
+    waiting = false;
     /* Revoke immediately, even when called from a nested Toolbox operation.
        Close the transport only after its stack has unwound. */
     static uint32_t checked;
@@ -143,6 +187,12 @@ void pump(int ticks) {
     }
     if (!quitting)
         refresh_windows();
+}
+void pump(int ticks) {
+    events(ticks, false);
+}
+void idle_pump(int ticks) {
+    events(ticks, true);
 }
 int main(void) {
     MaxApplZone();
@@ -168,7 +218,7 @@ int main(void) {
         start_server();
     uint32_t last = 0;
     while (!quitting) {
-        pump(!remote_consent() ? 30 : (uint32_t)(TickCount() - last) < 90 ? 1 : 10);
+        idle_pump(!remote_consent() ? 30 : (uint32_t)(TickCount() - last) < 90 ? 1 : 10);
         if (remote_consent()) {
             unsigned long before = accepted + rejected;
             expire_upload();

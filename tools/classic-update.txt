@@ -1,12 +1,10 @@
 Classic MCP @CLASSIC_VERSION@ - update notes
 
-This build checks for queued requests after a long Mac OS event before closing an idle connection. A missing parent folder now counts as absent in wait_for_file. Invalid paths and missing disks still return errors.
+Sprout is the new Finder icon. When an alert holds the foreground, Classic MCP can still serve screenshots, mouse moves, single clicks and individual keystrokes if Mac OS continues to schedule system tasks. Check the next screenshot before repeating any input. Other tools may report that Mac OS is busy.
 
-Start server on launch is a new option in Preferences. Use it with Launch at startup to run the server when the Mac starts. Both are optional. To go back to an older build, turn off Start server on launch and save first.
+Updating from 0.4.9 through 0.5.1
 
-Updating from 0.4.9 or 0.5.0
-
-Turn off Launch at startup in the previous app and quit it. Expand the new MacBinary on the same Mac. Open Classic MCP and re-enable startup if desired. The server opens stopped. The same 57 tools, settings, certificates, URL and request history are supported. No need to generate new keys for this update.
+Turn off Launch at startup in the previous app and quit it. Expand the new MacBinary on the same Mac. Open Classic MCP and re-enable startup if desired. A saved Start server on launch choice is retained. The same 57 tools, settings, certificates, URL and request history are supported. No need to generate new keys for this update.
 
 Updating from earlier versions
 
