@@ -2,7 +2,7 @@
 
 Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **57 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
 
-[Install](#install) · [Connect](#connect-a-local-client) · [Tools](#tools) · [Build](#build-from-source) · [Test](#tests) · [Detailed guide](docs/classic-mcp.md)
+[Install](#install) · [Request log](#request-log) · [Connect](#connect-a-local-client) · [Tools](#tools) · [Build](#build-from-source) · [Test](#tests) · [Detailed guide](docs/classic-mcp.md)
 
 ![Classic MCP running in an isolated Mac OS 9 guest](docs/classic-status.png)
 
@@ -35,7 +35,17 @@ For hands-free startup, enable both options and click **OK**. Saving leaves the 
 
 Preferences shows the certificate expiry date. To renew, choose **Replace Keys…**, supply fresh random input and click **OK**. Export the new public CA and [verify it on each client](docs/classic-mcp.md#client-trust). For a clock warning, correct the Mac’s date and time zone first and choose **Retry Clock**. Command-L starts or stops the server from Server Status. Command-S has no server action.
 
-**Window → Request Log** (Command-2) shows each request’s time, client IP, tool and outcome. Start leaves the log closed unless you already opened it. Double-click a row for the body or exact error. Accepted bodies are recorded in plaintext on the Mac even while the window is hidden. They can contain uploaded files, typed text and AppleScript source. Keep secrets out of scripts. Headers and rejected bodies are excluded. History survives quit until you confirm **Clear Log**. [Storage, privacy and recovery](docs/classic-mcp.md#server-status-and-request-log).
+## Request log
+
+Click **Show Log** or choose **Window → Request Log** (Command-2) to see the time, client IP address, method or tool, and result of each request. Starting the server leaves the log window closed unless you’ve already opened it.
+
+![Request Log with a failed read_text call selected above several successful requests](docs/classic-log.png)
+
+Double-click a row or select it and click **View Request** to open **Request Detail**. The selected `read_text` call failed because the file was missing. The viewer opens on the [error message](docs/classic-mcp.md#inspect-a-failure). Click **Request** to see the JSON-RPC body shown below, or **Error** to switch back.
+
+![Request Detail showing the JSON-RPC body and file path for the selected read_text call](docs/classic-detail.png)
+
+**Privacy.** Classic MCP saves accepted request bodies in plaintext on the Mac even when the log window is hidden. They can contain uploaded files, typed text and AppleScript source. Keep secrets out of scripts. Headers and rejected bodies are excluded. History survives quit until you confirm **Clear Log**. [Storage, privacy and recovery](docs/classic-mcp.md#server-status-and-request-log).
 
 ## Connect a local client
 
