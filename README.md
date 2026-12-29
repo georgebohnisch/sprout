@@ -237,6 +237,6 @@ Host tests cover resource map parsing, exact text edits, inventory paging, filte
 
 ## Project and credits
 
-The original paired Python host remains on `codex/archive-paired-python` at `ee8f4a2`. Its packaging and historical notes are for that version. Use `git show codex/archive-paired-python:README.md` for the original guide. The default branch builds the standalone Mac application. [AgentBridge](https://github.com/SeanFDZ/agentbridge) inspired the tool vocabulary and workflows.
+[AgentBridge](https://github.com/SeanFDZ/agentbridge) inspired Classic MCP’s tool names and workflows.
 
 Contributions should include a small repeatable regression, especially for UI timing, memory use or file forks. See [verification results](docs/classic-mcp.md#verification) and [third-party notices](docs/credits.md). No project-wide license has been declared. Confirm artwork and MCP mark permissions before public distribution.
