@@ -237,6 +237,6 @@ Host tests cover resource map parsing, exact text edits, inventory paging, filte
 
 ## Project and credits
 
-[AgentBridge](https://github.com/SeanFDZ/agentbridge) inspired Classic MCP’s tool names and workflows.
-
 Contributions should include a small repeatable regression, especially for UI timing, memory use or file forks. See [verification results](docs/classic-mcp.md#verification) and [third-party notices](docs/credits.md). No project-wide license has been declared. Confirm artwork and MCP mark permissions before public distribution.
+
+See also [AgentBridge](https://github.com/SeanFDZ/agentbridge).
