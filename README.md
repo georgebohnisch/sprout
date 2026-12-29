@@ -6,7 +6,7 @@ Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](htt
 
 ![Classic MCP running in an isolated Mac OS 9 guest](docs/classic-status.png)
 
-> **Private LAN only.** The application opens stopped. Factory settings use unencrypted HTTP without authentication. After you click **Start Server**, anyone on the allowed subnet can operate the Mac and run **AppleScript with your privileges**. Only use trusted clients on an isolated network. For private work, enable **HTTPS and a bearer token**. Never publish, tunnel or forward the port. Review what your client sends to its model provider.
+> **Private LAN only.** The application opens stopped. Factory settings use unencrypted HTTP without authentication. After you click **Start Server**, anyone on the allowed subnet can operate the Mac and run **AppleScript with your privileges**. Only use trusted clients on an isolated network. For private work, enable **HTTPS and a bearer token**.
 
 ## Install
 
