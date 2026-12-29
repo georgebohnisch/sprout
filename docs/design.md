@@ -6,7 +6,7 @@ The Python process runs on the operator’s computer. It translates MCP requests
 
 ## Tools
 
-All names below have the prefix `classic_mac_`. All except `list_targets` accept an optional `target` ID. The server implements all 23 names in [AgentBridge’s tool reference](https://github.com/SeanFDZ/agentbridge#MCP-Tools-Reference) plus screenshot, folder creation, document opening, text I/O and file transfer. Its transport and pairing are independent.
+All names below have the prefix `classic_mac_`. All except `list_targets` accept an optional `target` ID.
 
 | Task | Tools | What to expect |
 | --- | --- | --- |

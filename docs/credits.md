@@ -1,6 +1,6 @@
 # Sources and third-party notices
 
-Classic MCP uses [AgentBridge](https://github.com/SeanFDZ/agentbridge) as a reference for its MCP tool names and workflows. The current native PowerPC application handles Streamable HTTP, JSON-RPC and Toolbox calls directly. The original paired prototype used a separate host process.
+The current native PowerPC application handles Streamable HTTP, JSON-RPC and Toolbox calls directly. The original paired prototype used a separate host process.
 
 The guest is built with [Retro68](https://github.com/autc04/Retro68/tree/a4a389c41e90b1095a40ccf13f28678b6cfbba86) and its Multiversal interfaces. See the [Retro68 licensing notes](https://github.com/autc04/Retro68#license) and [GCC runtime exception](https://github.com/autc04/Retro68/blob/master/COPYING.RUNTIME). The emulator, OS, ROMs, development systems and disk images are separate from this project.
 
