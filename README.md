@@ -1,6 +1,6 @@
 # <img src="assets/fruit/bondi-blue-32.png" alt="" width="32" height="32"> Classic MCP
 
-Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **46 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
+Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **58 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
 
 [Install](#install) · [Connect](#connect-a-local-client) · [Tools](#tools) · [Build](#build-from-source) · [Test](#tests) · [Detailed guide](docs/classic-mcp.md)
 
@@ -10,10 +10,10 @@ Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](htt
 
 ## Install
 
-1. Use the key-free **`ClassicMCP-0.4.7.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
+1. Use the key-free **`ClassicMCP-0.4.8.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Classic MCP**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
-4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Existing default-port settings, trust and request history carry forward. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading-to-047).
+4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Existing default-port settings, trust and request history carry forward. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading-to-048).
 
 **Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. Earlier native builds ran on a physical Mac OS 9.2.1 iMac. The current build still needs a hardware pass. Mac OS 8 compatibility is unverified. There is no 68K build.
 
@@ -75,12 +75,16 @@ The short names below match `tools/list`. The [native descriptors](native/kit/sc
 
 | Tool | Purpose |
 | --- | --- |
-| `screenshot` | Capture a PNG of the main screen or a rectangle. Use step 2 or 4 for a smaller preview. |
+| `screenshot` | Capture a screen, rectangle or visible front window. Use `step` 2 or 4, `mono` or `indexed` color, or skip unchanged images. |
+| `wait_for_screen_change` | Wait for sampled pixels to change without sending another PNG. |
 | `list_windows` | List visible foreground windows and bounds. |
 | `get_front_window` | Identify the front process and its front visible window. |
 | `wait_for_window` | Wait for an optional exact owner and title with a bounded timeout. |
 | `wait_for_dialog` | Wait for a standard foreground dialog. |
 | `get_window_controls` | Inspect accessible standard controls, labels and bounds. Custom drawing may be absent. |
+| `get_dialog_text` | Read the front dialog’s static message text, excluding editable fields. |
+| `click_control` | Click a unique visible, enabled standard button, checkbox or radio by label. |
+| `get_menu_state` | Inspect a foreground menu item’s enable flag, checkmark and shortcut. |
 | `list_menus` | List menu titles for the foreground application. |
 | `get_menu_items` | Read a menu’s commands and keyboard shortcuts. |
 | `menu_select` | Invoke a unique item with a Command shortcut. |
@@ -112,6 +116,8 @@ All four accept `{}` for a compact list, an optional exact `name` (ignoring case
 
 | Tool | Purpose |
 | --- | --- |
+| `get_application_info` | Inspect an application’s version, architecture indicators and memory settings. |
+| `wait_for_process` | Wait for an exact process name to be running or exited. |
 | `launch_app` | Launch by full HFS path or four-character creator code. |
 | `activate_app` | Bring a running app forward and verify the front process. |
 | `open_document` | Send a document to Finder or a running app. |
@@ -128,6 +134,12 @@ Use colon-separated HFS paths such as `Disk:Projects:Example.txt`. Folder paths 
 
 | Tool | Purpose |
 | --- | --- |
+| `wait_for_file` | Wait for a path to exist, be absent or stay stable across samples. |
+| `get_file_info` | Inspect a file’s Finder flags, identifiers, dates and fork lengths. |
+| `list_resources` | Page through resource types, signed IDs, names, attributes and sizes. |
+| `get_resource` | Read raw resource bytes by type and signed ID, with optional byte ranges. |
+| `compare_files` | Compare the data and resource forks separately, byte for byte. |
+| `edit_text` | Replace one unique literal in a classic TEXT file with a staged save. |
 | `get_volumes` | List mounted volumes and free space. |
 | `wait_for_volume` | Wait for a volume to mount or unmount by name or compare with a previous list. |
 | `list_folder` | Page through entries, Finder metadata and fork lengths. |
@@ -140,6 +152,8 @@ Use colon-separated HFS paths such as `Disk:Projects:Example.txt`. Folder paths 
 | `write_text` | Write Mac Roman with CR line endings. Explicit replacement preserves resources. |
 | `upload_file` | Send ordered base64 chunks of up to 32 KiB decoded. Set total for multi-call uploads. |
 | `download_file` | Decode the returned base64 and continue from nextOffset until eof. |
+
+See [automation, capture and development examples](docs/native-extensions.md#automation-and-development) for safe click guards, change signatures, raw resource access and editing limits.
 
 MacBinary transfers preserve resource forks by default. A filename is a label. Use raw mode only for data-only files. See the [transfer contract](docs/native-tools.md#file-contract-without-a-host-exchange-folder) and [window and filesystem limits](docs/native-extensions.md).
 
@@ -195,13 +209,14 @@ tools/kit-test.sh
 "$TEST_PYTHON" -IB tests/classic_icons.py
 ```
 
-Host tests cover inventory paging, filtering, version parsing, AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python unit suite covers the historical paired implementation. QEMU exercises the guest UI, all 46 native tools in four transport and authentication combinations, startup and persistent state. The lab requires an independent certificate fingerprint check. A [separate volume test](docs/classic-mcp.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
+Host tests cover resource map parsing, exact text edits, inventory paging, filtering, version parsing, AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python unit suite covers the historical paired implementation. QEMU exercises the guest UI, all 58 native tools in four transport and authentication combinations, startup and persistent state. The lab requires an independent certificate fingerprint check. A [separate volume test](docs/classic-mcp.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
 
 ## Troubleshooting
 
 - **No connection** — Check the green running indicator, selected port and exact URL. A network change stops the listener. The client must share the private subnet and the same /24. Start again locally and update the address or the private DNS mapping.
 - **401, 403 or TLS error** — Check the token setting, exact Host, Mac clock, DNS name and verified CA. Browser Origin and proxy headers are refused. Keep certificate verification enabled.
 - **An action timed out** — Reconnect and inspect the window, process list or mounted volumes before trying again. A click may already have taken effect. A modal dialog can delay or block quit. Avoid replaying input automatically.
+- **Lost a reply during an upload** — Reconnect and inspect the destination with `get_file_info` before sending more data. Verify both forks if a file was published. If no file was published, restart the transfer from offset zero with overwrite disabled. Avoid blindly repeating a chunk.
 - **Missing icon** — Check that you expanded the MacBinary locally. Preserve both forks and the Finder bundle flag. Finder may cache an earlier icon.
 
 ## Project and credits

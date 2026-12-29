@@ -1,8 +1,10 @@
-Classic MCP 0.4.7 - version change
+Classic MCP 0.4.8 - version change
 
 Quit the previous version first. Disable Launch at startup in that copy before changing applications. The new app recognizes existing settings, tokens, certificates and logs on the same Mac. Its creator and URL are unchanged. Enable startup on the new copy only if desired.
 
-Refresh your client's tools to see list_extensions, list_control_panels, list_scripting_additions and list_fonts. Supply name for an exact match or detailed for versions and file information. Folder placement indicates enabled status. It does not prove that a component loaded at startup.
+Refresh the tool list for named control clicks, static dialog text, menu state, waiting for processes, files or screen changes, window and reduced-color screenshots, file and application info, resource reading, exact text edits and fork comparisons. Existing screenshot calls still return a PNG. Check the foreground app before sending input and verify the result before sending another click.
+
+Previous additions include list_extensions, list_control_panels, list_scripting_additions and list_fonts. Supply name for an exact match or detailed for versions and file information. Folder placement indicates enabled status. It does not prove that a component loaded at startup.
 
 Refresh your client's tools to see execute_applescript and get_script_dictionary. Any connected client can run AppleScript as the user. Enable HTTPS and a bearer token and trust each client. Source is stored in the local request log. Avoid secrets in scripts.
 

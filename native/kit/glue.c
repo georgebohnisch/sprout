@@ -21,6 +21,7 @@ static struct {
     union {
         uint8_t data[KitBlock + 1];
 #ifdef CLASSIC_MCP
+        uint16_t line[4096];
         Inventory inventory; /* Single synchronous call, mutually exclusive with transfers. */
 #endif
     };
@@ -164,17 +165,26 @@ static void key(Request *r, const char *keyName, const char *mods) {
    repeat a button event. The existing timer handles the gesture and release. */
 static void gesture(Call *c, Output *o) {
     bool drag = c->id == T_Drag;
-    uint32_t x = c->n[drag ? X1 : X], y = c->n[drag ? Y1 : Y];
     ProcessSerialNumber before, now;
     if (GetFrontProcess(&before)) {
         fail("No foreground application", 0);
         return;
     }
+#ifdef CLASSIC_MCP
+    if (c->id == T_ClickControl) {
+        const char *problem = control_point(c, false);
+        if (problem) {
+            fail(problem, 0);
+            return;
+        }
+    }
+#endif
+    uint32_t x = c->n[drag ? X1 : X], y = c->n[drag ? Y1 : Y];
     Rect bounds = (*GetMainDevice())->gdRect;
 #ifdef CLASSIC_MCP
     /* A click-and-release on a menu title can enter sticky MenuSelect
        tracking. The foreground app then stops yielding to this server. */
-    if (c->id == T_Click && (int)y < bounds.top + GetMBarHeight()) {
+    if ((c->id == T_Click || c->id == T_ClickControl) && (int)y < bounds.top + GetMBarHeight()) {
         fail("Menu bar clicks can block Mac OS. Use menu_select or key_press.", 0);
         return;
     }
@@ -207,6 +217,19 @@ static void gesture(Call *c, Output *o) {
     }
     if (c->id == T_Move)
         return;
+#ifdef CLASSIC_MCP
+    if (c->id == T_ClickControl) {
+        const char *problem = control_point(c, true);
+        GetMouse(&p);
+        LocalToGlobal(&p);
+        if (problem || !kit_live() || GetFrontProcess(&now) || memcmp(&now, &before, sizeof now) ||
+            p.h != (int)x || p.v != (int)y) {
+            fail(problem ? problem : "Control or pointer changed before click", 0);
+            return;
+        }
+        r.op = "control"; /* No additional move or yield before button down. */
+    }
+#endif
     reset(o);
     numbers[2] = drag ? 1 : c->n[Clicks];
     if (drag) {
@@ -289,6 +312,10 @@ bool save_stream(Call *c, Output *o, const ForkInfo *info) {
     number(&r, info->resources);
     number(&r, info->flags);
     number(&r, c->n[Overwrite]);
+#ifdef CLASSIC_MCP
+    if (c->edit_file)
+        add(&r, c->edit_file, sizeof(HFileInfo));
+#endif
     dispatch(&r);
     if (!response.complete || response.error) {
         finish(o, false);
@@ -309,6 +336,32 @@ void run_tool(Call *c, Output *o) {
     switch (c->id) {
 #ifdef KIT_HTTPS
 #ifdef CLASSIC_MCP
+    case T_ClickControl:
+        gesture(c, o);
+        ack = true;
+        break;
+    case T_DialogText:
+        dialog_text(c, o, response.data);
+        return;
+    case T_MenuState:
+        menu_state(c, o);
+        return;
+    case T_WaitFile:
+    case T_WaitProcess:
+        wait_for_item(c, o);
+        return;
+    case T_Screen:
+    case T_WaitScreen:
+        capture_screen(c, o, response.line);
+        return;
+    case T_Compare:
+    case T_FileInfo:
+    case T_AppInfo:
+    case T_Resources:
+    case T_Resource:
+    case T_EditText:
+        developer_tool(c, o, response.data);
+        return;
     case T_Extensions:
     case T_ControlPanels:
     case T_ScriptingAdditions:
@@ -357,6 +410,7 @@ void run_tool(Call *c, Output *o) {
     case T_AboutMac:
         r.op = "about";
         break;
+#ifndef CLASSIC_MCP
     case T_Screen:
         r.op = "screen";
         response.image = true;
@@ -366,6 +420,7 @@ void run_tool(Call *c, Output *o) {
         number(&r, n[Height]);
         number(&r, n[Step]);
         break;
+#endif
     case T_Processes:
         r.op = "processes";
         break;

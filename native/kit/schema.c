@@ -14,11 +14,18 @@ const Tool tools[ToolCount] = {
                      READ,
                      {0}},
     [T_AboutMac] = {"get_about", "Read system version, machine ID, RAM and display mode.", READ, {0}},
+#ifdef CLASSIC_MCP
+    [T_Screen] = {"screenshot", "PNG of main screen, region, or window=true for the visible front window. "
+                  "Use step 2 or 4 for previews. detailed adds signature, bounds, time and PNG bytes. "
+                  "Pass the same signature as since to skip unchanged images.",
+                  READ, {-X,-Y,-Width,-Height,-Step,-ScreenWindow,-Owner,-Title,-ScreenMode,-ScreenToken,-Detailed}},
+#else
     [T_Screen] =
         {"screenshot",
          "Capture main display PNG. Zero dimensions extend to the edge. Use step 2 or 4 for previews.",
          READ,
          {-X, -Y, -Width, -Height, -Step}},
+#endif
     [T_Processes] = {"list_processes", "List running apps with signatures and memory.", READ, {0}},
     [T_Windows] = {"list_windows",
                    "List the foreground application's visible windows and bounds.",
@@ -163,6 +170,35 @@ const Tool tools[ToolCount] = {
     [T_ScriptingAdditions] = {"list_scripting_additions", INVENTORY("List installed Scripting Additions files.")},
     [T_Fonts] = {"list_fonts", INVENTORY("List registered font families. Details include a representative font file.")},
 #undef INVENTORY
+    [T_ClickControl] = {"click_control", "Click one visible, enabled standard button, checkbox or radio by "
+                        "exact label. Optional front owner and title guards. Verify the outcome before retrying.",
+                        CHANGE, {Label, -Owner, -Title}},
+    [T_DialogText] = {"get_dialog_text", "Read static message text from the front standard dialog. "
+                      "Edit fields and custom drawing are omitted.", READ, {-Owner, -Title}},
+    [T_WaitProcess] = {"wait_for_process", "Wait for an exact process name to be running or exited. "
+                       "Zero timeout samples once.", READ, {Name, -ProcessState, -TimeoutMs}},
+    [T_WaitFile] = {"wait_for_file", "Wait for a full HFS file path to exist, disappear or stay stable "
+                    "in identity, modification time and both fork sizes. Zero timeout samples once.",
+                    READ, {Path, -FileState, -StableMs, -TimeoutMs}},
+    [T_WaitScreen] = {"wait_for_screen_change", "Wait for sampled pixels to change. Supply a screenshot "
+                      "signature as since with the same region and step, or start a new baseline. "
+                      "Returns a signature without image data.",
+                      READ, {-X, -Y, -Width, -Height, -Step, -ScreenWindow, -Owner, -Title, -ScreenToken, -TimeoutMs}},
+    [T_MenuState] = {"get_menu_state", "Inspect the current enabled state, checkmark and shortcut of one "
+                     "exact item on a foreground menu. Optional owner guard.", READ, {Menu, Item, -Owner}},
+    [T_FileInfo] = {"get_file_info", "Inspect an HFS file's Finder metadata, dates and both fork sizes.", READ, {Path}},
+    [T_Resources] = {"list_resources", "Page through a file's resource map without loading its resources. "
+                     "Optionally filter by four-character resource_type.", READ, {Path, -ResourceType, -Offset, -Limit}},
+    [T_Resource] = {"get_resource", "Read a resource by four-character resource_type and signed ID. "
+                    "Returns raw on-disk bytes as base64. Continue with nextOffset.", READ,
+                    {Path, ResourceType, ResourceID, -Offset, -Length}},
+    [T_AppInfo] = {"get_application_info", "Inspect an APPL file's version, creator, code architecture "
+                   "and SIZE memory settings without launching it.", READ, {Path}},
+    [T_EditText] = {"edit_text", "Replace exactly one literal old_text in a Mac Roman TEXT file up to "
+                    "32 KiB. Preserve the resource fork. Missing or ambiguous matches fail.", CHANGE,
+                    {Path, OldText, NewText}},
+    [T_Compare] = {"compare_files", "Compare data and resource forks byte for byte at two HFS paths. "
+                   "Reports each fork separately.", READ, {SourcePath, DestPath}},
 #endif
 #endif
 };
@@ -174,6 +210,8 @@ static const char *names[FieldCount] = {
     "timeout_ms", "pattern",   "extension", "max_depth", "limit",  "source", "destination", "new_name",
 #ifdef CLASSIC_MCP
     "state", "previous_names", "source", "detailed",
+    "label", "state", "state", "stable_ms", "window", "color", "since",
+    "resource_type", "id", "old_text", "new_text",
 #endif
 };
 #define STR "\"type\":\"string\""
@@ -183,6 +221,25 @@ static const char *schema(enum ToolID t, int f) {
     switch (f) {
 #ifdef CLASSIC_MCP
 #define VOLUME_NAME STR ",\"minLength\":1,\"maxLength\":32,\"pattern\":\"^[^:\\\\x00-\\\\x1f\\\\x7f]{1,31}:?$\""
+    case ProcessState:
+        return STR ",\"enum\":[\"running\",\"exited\"],\"default\":\"running\"";
+    case FileState:
+        return STR ",\"enum\":[\"exists\",\"absent\",\"stable\"],\"default\":\"exists\"";
+    case StableMs:
+        return INT ",\"minimum\":100,\"maximum\":10000,\"default\":500";
+    case ResourceID:
+        return INT ",\"minimum\":-32768,\"maximum\":32767";
+    case ResourceType:
+        return STR ",\"minLength\":4,\"maxLength\":4";
+    case OldText:
+        return STR ",\"minLength\":1,\"maxLength\":32768";
+    case NewText:
+        return STR ",\"maxLength\":32768";
+    case ScreenMode:
+        return STR ",\"enum\":[\"rgb\",\"mono\",\"indexed\"],\"default\":\"rgb\"";
+    case ScreenToken:
+        return STR ",\"pattern\":\"^[0-9a-f]{8}$\"";
+    case ScreenWindow:
     case Detailed:
         return BOOL ",\"default\":false";
     case Name:
@@ -209,7 +266,7 @@ static const char *schema(enum ToolID t, int f) {
         return INT ",\"minimum\":0,\"maximum\":10000,\"default\":3000";
     case Limit:
 #ifdef CLASSIC_MCP
-        if (inventory_tool(t))
+        if (inventory_tool(t) || t == T_Resources)
             return INT ",\"minimum\":1,\"maximum\":32,\"default\":32";
 #endif
         return INT ",\"minimum\":1,\"maximum\":64,\"default\":32";
@@ -373,7 +430,28 @@ static bool volume_name(yyjson_val *v) {
 #endif
 static bool value(Call *c, int f, yyjson_val *v) {
 #ifdef CLASSIC_MCP
-    if (f == Detailed) {
+    if (f == StableMs || f == ResourceID) {
+        /* A uint64 outside the signed range must never wrap to a valid negative ID. */
+        if (!yyjson_is_int(v) || (yyjson_is_uint(v) && yyjson_get_uint(v) > INT64_MAX))
+            return false;
+        int64_t number = yyjson_get_sint(v);
+        if (number < (f == StableMs ? 100 : -32768) || number > (f == StableMs ? 10000 : 32767))
+            return false;
+        c->n[f] = (uint32_t)number;
+        return true;
+    }
+    if (f == ProcessState || f == FileState || f == ScreenMode) {
+        const char *const states[][3] = {{"running","exited",NULL},{"exists","absent","stable"},
+                                         {"rgb","mono","indexed"}};
+        int k = f == ProcessState ? 0 : f == FileState ? 1 : 2;
+        for (int i = 0; i < 3 && states[k][i]; ++i)
+            if (yyjson_equals_str(v, states[k][i])) {
+                c->n[f] = i;
+                return true;
+            }
+        return false;
+    }
+    if (f == Detailed || f == ScreenWindow) {
         if (!yyjson_is_bool(v))
             return false;
         c->n[f] = yyjson_get_bool(v);
@@ -446,6 +524,12 @@ static bool value(Call *c, int f, yyjson_val *v) {
         return false;
     n = strlen(s);
 #ifdef CLASSIC_MCP
+    if (f == ScreenToken)
+        return n == 8 && strspn(s, "0123456789abcdef") == n;
+    if (f == ResourceType)
+        return n == 4;
+    if (f == OldText || f == NewText)
+        return n <= KitBlock && (f == NewText || n);
     if (f == Name && inventory_tool(c->id)) {
         if (!n || n > (c->id == T_Fonts ? 255u : 31u))
             return false;
@@ -502,6 +586,7 @@ static bool arguments(Call *c, yyjson_val *args) {
     c->n[Step] = c->n[Clicks] = c->n[MacBinary] = 1;
     c->n[TimeoutMs] = 3000;
 #ifdef CLASSIC_MCP
+    c->n[StableMs] = 500;
     if (c->id == T_WaitVolume)
         c->n[TimeoutMs] = 10000; /* CD spin-up and Finder mounting can exceed three seconds. */
 #endif
@@ -534,7 +619,12 @@ static bool arguments(Call *c, yyjson_val *args) {
             return false;
 #ifdef KIT_HTTPS
 #ifdef CLASSIC_MCP
-    if (inventory_tool(c->id))
+    if (c->id == T_WaitFile)
+        return c->n[FileState] == 2 ? c->n[StableMs] <= c->n[TimeoutMs] : !c->present[StableMs];
+    if (c->id == T_Screen || c->id == T_WaitScreen)
+        return c->n[ScreenWindow] ? !(c->present[X] || c->present[Y] || c->present[Width] || c->present[Height])
+                                  : !(c->present[Title] || c->present[Owner]);
+    if (inventory_tool(c->id) || c->id == T_Resources)
         return c->n[Limit] <= MaxInventory;
     if (c->id == T_Dictionary)
         return c->present[Path] != c->present[App];

@@ -18,7 +18,7 @@ static uint64_t arena[6400];
 #ifdef KIT_HTTPS
 #include "secure/secure.h"
 #ifdef CLASSIC_MCP
-#define SERVER_INFO "{\"name\":\"ClassicMCP\",\"title\":\"Classic MCP\",\"version\":\"0.4.7\"}"
+#define SERVER_INFO "{\"name\":\"ClassicMCP\",\"title\":\"Classic MCP\",\"version\":\"0.4.8\"}"
 #else
 #define SERVER_INFO "{\"name\":\"classic-mac-https\",\"version\":\"0.2.0\"}"
 #endif
@@ -286,7 +286,8 @@ int handle_rpc(Exchange *x) {
        past the idle connection window. Finish the reply on this socket. */
     if (x->reuse && yyjson_equals_str(method, "tools/call")) {
         yyjson_val *tool = yyjson_obj_get(params, "name");
-        if (yyjson_equals_str(tool, "click") || yyjson_equals_str(tool, "mouse_drag") ||
+        if (yyjson_equals_str(tool, "click_control") || yyjson_equals_str(tool, "click") ||
+            yyjson_equals_str(tool, "mouse_drag") ||
             yyjson_equals_str(tool, "key_press") || yyjson_equals_str(tool, "type_text") ||
             yyjson_equals_str(tool, "menu_select") || yyjson_equals_str(tool, "launch_app") ||
             yyjson_equals_str(tool, "open_document") || yyjson_equals_str(tool, "quit_app") ||

@@ -199,6 +199,22 @@ const denied=async()=>{
   console.log('PASS rejected and invalid requests have only safe reasons, authorized JSON matches without headers');
 };
 const errors=async()=>{
+  q('show-log');
+  await pause(350);
+  const waiting=post({...example,params:{name:'wait_for_screen_change',
+    arguments:{x:22,y:105,width:120,height:30,timeout_ms:4000}}},false,true);
+  await pause(450);
+  q('close-log','status-window');
+  const change=(await waiting).result.structuredContent;
+  assert.ok(change.matched && change.changed && change.elapsedMs>0 && change.pngBytes===0);
+  const pending=assert.rejects(post({...example,params:{name:'wait_for_process',
+    arguments:{name:'Missing process',timeout_ms:10000}}}),e=>e.code==='ECONNRESET');
+  await pause(500);
+  q('toggle-server');
+  await pending;
+  closed();
+  q('toggle-server');
+  console.log('PASS local window change during screen wait and local Stop during process wait');
   await resetLog();
   const script={...example,params:{name:'execute_applescript',
     arguments:{source:'error "private-fixture" number -1234'}}};
@@ -261,7 +277,7 @@ const errors=async()=>{
   q('previous-page');
   console.log('PASS error and request pages both survived quit/relaunch. Actual tool reply:',expected);
 };
-// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.6 app.
+// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.7 app.
 const upgrade=async()=>{
   const version=async expected=>{
     const {client,close}=await connect(profile(true),'127.0.0.1',true);
@@ -270,12 +286,12 @@ const upgrade=async()=>{
   closed();
   q('toggle-server','show-log');
   await pause(700);
-  await version('0.4.6');
+  await version('0.4.7');
   await inspect(example);
   assert.equal(await clipboard(),JSON.stringify(example));
   q('close-log','status-window');
   await restart();
-  await version('0.4.7');
+  await version('0.4.8');
   await firstRow();
   assert.equal(await clipboard(),JSON.stringify(example));
   showLog();await checkLog();
@@ -283,7 +299,7 @@ const upgrade=async()=>{
   await inspect(current);
   assert.equal(await clipboard(),JSON.stringify(current));
   q('close-log','status-window');
-  console.log('PASS 0.4.6 journal read intact, 0.4.7 recorded new JSON without conversion');
+  console.log('PASS 0.4.7 journal read intact, 0.4.8 recorded new JSON without conversion');
 };
 if(process.argv.includes('--upgrade')){
   assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');

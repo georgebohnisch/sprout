@@ -243,7 +243,7 @@ static bool inside(int x, int y) {
 /* A foreground TrackControl, DragWindow or TextEdit selection can hold
    the CPU until mouse-up. Schedule the remainder of a gesture before
    yielding. While sampling the front process, copy just the two low-memory
-   list heads. Walk them only at task time, with the same foreground PSN. */
+   list heads and any requested ParamText handles. Walk them only at task time, with the same foreground PSN. */
 extern OSErr HoldMemory(void *, unsigned long);
 extern OSErr UnholdMemory(void *, unsigned long);
 typedef struct {
@@ -255,10 +255,25 @@ typedef struct {
     Str255 app;
     WindowPeek volatile windows;
     Handle volatile menus;
+#ifdef CLASSIC_MCP
+    bool dialog;
+    Handle volatile substitutions[4];
+#endif
     volatile bool captured;
     ProcessSerialNumber target;
 } Job;
 static Job job;
+
+#ifdef CLASSIC_MCP
+/* Like the window list, DAStrings belongs to the current application.
+   Copy only the handles at interrupt time. No allocation or dereference. */
+static void sample_substitutions(Job *j) {
+    Handle *p = LMGetDAStrings();
+    __asm__ volatile("" : "+r"(p));
+    for (unsigned i = 0; i < 4; ++i)
+        j->substitutions[i] = p[i];
+}
+#endif
 
 static pascal void timer(TMTask *task) {
     Job *j = (Job *)task;
@@ -284,6 +299,10 @@ static pascal void timer(TMTask *task) {
         if (i > j->app[0]) {
             j->windows = LMGetWindowList();
             j->menus = LMGetMenuList();
+#ifdef CLASSIC_MCP
+            if (j->dialog)
+                sample_substitutions(j);
+#endif
             j->captured = true;
         } else if (--j->remaining) {
             PrimeTime((QElemPtr)task, 1);
@@ -320,15 +339,24 @@ static int run_timer(void) {
     return err;
 }
 
-static bool sample_front(void) {
+static bool sample_front(bool dialog) {
     ProcessSerialNumber before, after, me;
     ProcessInfoRec info;
     memset(&job, 0, sizeof job);
+#ifdef CLASSIC_MCP
+    job.dialog = dialog;
+#else
+    (void)dialog;
+#endif
     if (GetFrontProcess(&before) || process_info(&before, job.app, &info) || GetCurrentProcess(&me))
         return false;
     if (!memcmp(&me, &before, sizeof before)) {
         job.windows = LMGetWindowList();
         job.menus = LMGetMenuList();
+#ifdef CLASSIC_MCP
+        if (dialog)
+            sample_substitutions(&job);
+#endif
         return true;
     }
     job.target = before;
@@ -341,9 +369,16 @@ static bool sample_front(void) {
 #ifdef KIT_HTTPS
 /* Reuse the foreground-only Time Manager sample. The caller must take
    a bounded snapshot synchronously, before yielding to any other task. */
-bool foreground_windows(WindowPeek *windows, Str255 owner) {
-    if (!sample_front())
+bool foreground_windows(WindowPeek *windows, Str255 owner, Handle *params) {
+    if (!sample_front(params != NULL))
         return false;
+#ifdef CLASSIC_MCP
+    if (params)
+        for (unsigned i = 0; i < 4; ++i) {
+            params[i] = job.substitutions[i];
+            job.substitutions[i] = NULL;
+        }
+#endif
     *windows = job.windows;
     memcpy(owner, job.app, 1 + job.app[0]);
     return true;
@@ -364,10 +399,15 @@ static void mouse(Request *r) {
         fail("No cursor device", err);
         return;
     }
-    err = CrsrDevMoveTo(device, x, y);
+    bool positioned = false;
+#ifdef CLASSIC_MCP
+    positioned = !strcmp(r->op, "control");
+#endif
+    if (!positioned)
+        err = CrsrDevMoveTo(device, x, y);
     for (int c = 0; !err && c < clicks; c++) {
         uint32_t started = TickCount();
-        while ((uint32_t)(TickCount() - started) < 2)
+        while (!positioned && (uint32_t)(TickCount() - started) < 2)
             pump(1);
         memset(&job, 0, sizeof job);
         job.device = device;
@@ -461,7 +501,7 @@ static void clipboard(Request *r) {
 }
 
 static void windows(bool first) {
-    if (!sample_front()) {
+    if (!sample_front(false)) {
         fail("Could not sample front app windows", 0);
         return;
     }
@@ -482,13 +522,83 @@ static void windows(bool first) {
     finish_text();
 }
 
+#ifdef CLASSIC_MCP
+/* Sample the installed menu bar without starting MenuSelect tracking. */
+void menu_state(Call *c, Output *out) {
+    Str255 wanted, item;
+    str255(wanted, c->s[Menu]);
+    str255(item, c->s[Item]);
+    if (!sample_front(false) || !job.menus || !*job.menus || GetHandleSize(job.menus) < 6) {
+        error_result(out, "Cannot sample the foreground menu bar");
+        return;
+    }
+    if (c->s[Owner]) {
+        Str255 owner;
+        str255(owner, c->s[Owner]);
+        if (!EqualString(job.app, owner, false, true)) {
+            error_result(out, "Foreground application does not match owner");
+            return;
+        }
+    }
+    Handle bar = job.menus;
+    int8_t state = HGetState(bar);
+    HLock(bar);
+    int bytes = *(uint16_t *)*bar, matches = 0, index = 0;
+    bool enabled = false;
+    int16_t mark = 0;
+    CharParameter key = 0;
+    for (int off = 6; off <= bytes && off + 6 <= GetHandleSize(bar); off += 6) {
+        MenuHandle menu;
+        memcpy(&menu, *bar + off, sizeof menu);
+        if (!menu || !*menu)
+            continue;
+        Byte *title = (*menu)->menuData;
+        if (title[0] && title[1] == 0x14)
+            title = (Byte *)"\005Apple";
+        if (!EqualString(title, wanted, false, true))
+            continue;
+        int count = CountMItems(menu);
+        for (int j = 1; j <= count; ++j) {
+            Str255 label;
+            GetMenuItemText(menu, j, label);
+            if (!EqualString(label, item, false, true))
+                continue;
+            ++matches;
+            index = j;
+            uint32_t flags = (*menu)->enableFlags;
+            enabled = (flags & 1u) && (j > 31 || (flags & (1u << j)));
+            GetItemMark(menu, j, &mark);
+            GetItemCmd(menu, j, &key);
+        }
+    }
+    HSetState(bar, state);
+    if (matches != 1) {
+        error_result(out, matches ? "Ambiguous menu item" : "Menu or item not found");
+        return;
+    }
+    bool submenu = key == 0x1b, checked = !submenu && mark == checkMark;
+    print_json(out, "\"content\":[{\"type\":\"text\",\"text\":\"%s, %s\"}],"
+               "\"structuredContent\":{\"index\":%d,\"enabled\":%s,\"checked\":%s,"
+               "\"mark\":%d,\"submenu\":%s,\"shortcut\":",
+               enabled ? "Enabled" : "Disabled", checked ? "checked" : "unchecked", index,
+               enabled ? "true" : "false", checked ? "true" : "false",
+               submenu ? 0 : (mark & 255), submenu ? "true" : "false");
+    if (key >= 32 && key < 127) {
+        uint8_t ch = key;
+        quote_mac(out, &ch, 1);
+    } else
+        puts_json(out, "null");
+    puts_json(out, "}");
+}
+#endif
+
 static void menus(Request *r) {
     Str255 name;
     if (r->count && !string_arg(r, 0, name)) {
         fail("Invalid menu", 0);
         return;
     }
-    if (!sample_front()) {
+    if (!sample_front(false)) {
         fail("Could not sample front app menus", 0);
         return;
     }
@@ -549,6 +659,10 @@ void dispatch(Request *r) {
     } else if (!strcmp(op, "launch") || !strcmp(op, "activate") || !strcmp(op, "event") ||
                !strcmp(op, "open"))
         application(r);
+#ifdef CLASSIC_MCP
+    else if (!strcmp(op, "control"))
+        mouse(r);
+#endif
     else if (!strcmp(op, "mouse"))
         mouse(r);
     else if (!strcmp(op, "key")) {
@@ -566,8 +680,10 @@ void dispatch(Request *r) {
         type_text(r);
     else if (!strcmp(op, "clipboard"))
         clipboard(r);
+#ifndef CLASSIC_MCP
     else if (!strcmp(op, "screen"))
         screenshot(r);
+#endif
     else if (!strcmp(op, "windows"))
         windows(num(r, 0) == 1);
     else if (!strcmp(op, "menus"))

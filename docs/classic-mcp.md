@@ -1,23 +1,23 @@
 # Classic MCP for Mac OS 9
 
-One PowerPC application serves [46 native tools](native-extensions.md) directly to a local Streamable HTTP MCP client. It handles the network, JSON, screenshots, transfers and Toolbox calls. There is no Python bridge, shared directory, background helper, OAuth service or client certificate requirement.
+One PowerPC application serves [58 native tools](native-extensions.md) directly to a local Streamable HTTP MCP client. It handles the network, JSON, screenshots, transfers and Toolbox calls. There is no Python bridge, shared directory, background helper, OAuth service or client certificate requirement.
 
 **Start on a trusted, isolated LAN. Anyone on the permitted subnet can control the Mac and run AppleScript with the user's privileges in the default mode.** A fresh installation opens with **Server Stopped**, HTTP, no authentication and startup disabled. HTTP exposes the screen, clipboard, files, input and any token to observation or replay. HTTPS plus a bearer token is the recommended combination for private work. Never expose the server port to the internet or forward it through a router, proxy, tunnel or VPN.
 
 **Updating from 0.3 or earlier** — Refresh the MCP client's tool list and update stored calls. Native names use the function name alone, such as `ping`, `screenshot` or `get_system_info`. There are no `classic_mac_` aliases. Clients may add their own namespace such as `mcp__classic__ping`. Protocol-level `ping` is separate from the `ping` tool.
 
-## Upgrading to 0.4.7
+## Upgrading to 0.4.8
 
 1. If **Launch at startup** is checked, turn it off in the previous app and click **OK** before quitting. Keep the old copy for rollback. Never run both versions together.
-2. Expand `ClassicMCP-0.4.7.bin` locally with StuffIt Expander. Open **Classic MCP** from the local hard disk. The Finder creator remains `McPk`. The existing preferences, HTTPS identity, bearer token and log files stay in place. No conversion, key export or manual copying is required.
+2. Expand `ClassicMCP-0.4.8.bin` locally with StuffIt Expander. Open **Classic MCP** from the local hard disk. The Finder creator remains `McPk`. The existing preferences, HTTPS identity, bearer token and log files stay in place. No conversion, key export or manual copying is required.
 3. Check **Edit → Preferences…**. To open the app at startup, enable **Launch at startup** on the new copy and click **OK**. A managed alias that resolves to this same application is recognized even under its former name. An alias pointing at another copy disables the checkbox. Turn it off in that copy first. If it is missing, inspect the alias in Finder before moving it out of Startup Items. The application never replaces another copy’s alias.
-4. **Start Server** still requires a local action. Refresh your client’s tool list to discover the four [system inventory tools](native-extensions.md#system-inventory). [AppleScript](native-extensions.md#applescript) remains available. Script source is saved with the other accepted requests. Keep secrets out of scripts. Both supported protocols identify the server as `ClassicMCP` with display title **Classic MCP**. The default URL, port and private network rules are unchanged. If rolling back to a version older than 0.4.3 after using a custom port, set the port back to **19862** and click **OK** before quitting. Those earlier versions reject an unfamiliar stored port format. The machine name `pink-mac.home.arpa` is intentional because existing certificates and DNS mappings use it. New certificate exports are named `ClassicMCP.pem`. A previously trusted public certificate continues to work with the same installation.
+4. **Start Server** still requires a local action. Refresh your client’s tool list to discover [the new UI and file tools and conditional screenshots](native-extensions.md#automation-and-development). [AppleScript](native-extensions.md#applescript) remains available. Script source is saved with the other accepted requests. Keep secrets out of scripts. Both supported protocols identify the server as `ClassicMCP` with display title **Classic MCP**. The default URL, port and private network rules are unchanged. If rolling back to a version older than 0.4.3 after using a custom port, set the port back to **19862** and click **OK** before quitting. Those earlier versions reject an unfamiliar stored port format. The machine name `pink-mac.home.arpa` is intentional because existing certificates and DNS mappings use it. New certificate exports are named `ClassicMCP.pem`. A previously trusted public certificate continues to work with the same installation.
 
 Earlier mutual TLS enrollment files have a fixed binary signature independent of the current name. Their historical reader preserves that signature. Keep those files separate. For the legacy build refer to the [historical notes](legacy-mtls-history.md).
 
 ## First launch
 
-1. Copy Classic MCP to a local disk retaining both forks. Expand `ClassicMCP-0.4.7.bin` with StuffIt Expander if necessary. Keep the [previous mTLS app](legacy-mtls-history.md), its `MCP Identity` and unlock code separate. This build uses its own preferences. An existing HTTPS + bearer profile from `9f4cfd7` keeps both protections.
+1. Copy Classic MCP to a local disk retaining both forks. Expand `ClassicMCP-0.4.8.bin` with StuffIt Expander if necessary. Keep the [previous mTLS app](legacy-mtls-history.md), its `MCP Identity` and unlock code separate. This build uses its own preferences. An existing HTTPS + bearer profile from `9f4cfd7` keeps both protections.
 2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings. No setup value or certificate is needed for the factory mode.
 3. Check that you are on a trusted private network, then click **Start Server** in the foreground status window. It starts immediately with the saved settings. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
@@ -66,7 +66,7 @@ A mouse click on a menu title can leave Mac OS 9 tracking that menu while other 
 
 An installer on physical hardware sometimes accepted a click before its next window or volume appeared. Another read could lose its socket during that transition. After a click, drag, key, typed text, menu command or application event, Classic MCP 0.4.3 and later send the result with `Connection: close`. Clients can use a fresh connection for the next observation. A lost reply leaves the action’s outcome unknown. After a mount or eject command, use [`wait_for_volume`](native-extensions.md#waiting-for-a-volume) before repeating input. For other actions, check `get_window_controls` or `screenshot`. These observations do not establish the cause of a particular disconnect.
 
-`quit_app` and a quit sent by `send_appleevent` acknowledge sending an Apple event. The target can ignore the event, delay exit, or display a modal dialog. Check `list_processes`, `wait_for_dialog` and the screen. A restart-only dialog may require local intervention. There is no force-quit tool.
+`quit_app` and a quit sent by `send_appleevent` acknowledge sending an Apple event. The target can ignore the event, delay exit, or display a modal dialog. Check `wait_for_process` with `state` set to `exited`, `wait_for_dialog` and the screen. A restart-only dialog may require local intervention. There is no force-quit tool.
 
 ### Server Status and Request Log
 
@@ -200,10 +200,10 @@ The [launcher](../tools/classic-qemu.sh) rejects a writable clone, symlink, back
 
 ### Terminal 1
 
-Supply the original 0.4.6 MacBinary (SHA-256 `0f7eca0be8a56585169bd8af5ba00a58c9aa1129a20dfe6b611150998b6ccca2`). Keep the launcher running until the last shutdown.
+Supply the original 0.4.7 MacBinary (SHA-256 `cb07d7498b23668098a4e1008fb8a77ab2f538f0f0aecb7e6db933f222aacdee`). Keep the launcher running until the last shutdown.
 
 ```sh
-export CLASSIC_MCP_PREVIOUS=/absolute/path/to/ClassicMCP-0.4.6.bin
+export CLASSIC_MCP_PREVIOUS=/absolute/path/to/ClassicMCP-0.4.7.bin
 tools/classic-qemu.sh suite
 ```
 
@@ -218,7 +218,7 @@ node tools/native-qmp.mjs status screen
 tools/classic-suite.sh first
 ```
 
-The [suite](../tools/classic-suite.sh) checks the forward destinations before driving the guest. It runs the earlier app, reads the same journal with this build, copies the new app to the local disk, checks both forks and the bundle flag, and records `scratch/classic/finder-large.png`. Inspect the Finder icon visually. It tests invalid ports and Cancel, log visibility, capture and errors, the HTTP workflows and bearer rejection. The inventory tests compare the active folders with `list_folder`, check the Geneva and Hoefler Text families and add inert text fixtures only in the guest’s disabled Extensions and Control Panels folders. The scripting tests use synthetic calculations, controlled failures and a Finder version query. A local Stop during a bounded loop must disconnect the client before restart. It types fresh random setup input privately and stores a synthetic token only in the disposable lab profile on the host. The test reuses this throwaway token across modes. Rotate tokens exposed to HTTP on a real Mac.
+The [suite](../tools/classic-suite.sh) checks the forward destinations before driving the guest. It runs the earlier app, reads the same journal with this build, copies the new app to the local disk, checks both forks and the bundle flag, and records `scratch/classic/finder-large.png`. Inspect the Finder icon visually. It tests invalid ports and Cancel, log visibility, capture and errors, the HTTP workflows and bearer rejection. The workflow uses a synthetic SimpleText document, reads its save prompt, cancels by label and compares data and resource forks after a targeted edit. It checks the app’s SIZE and version resources and decodes three PNG formats. The inventory tests compare the active folders with `list_folder`, check the Geneva and Hoefler Text families and add inert text fixtures only in the guest’s disabled Extensions and Control Panels folders. The scripting tests use synthetic calculations, controlled failures and a Finder version query. A local Stop during a bounded loop must disconnect the client before restart. It types fresh random setup input privately and stores a synthetic token only in the disposable lab profile on the host. The test reuses this throwaway token across modes. Rotate tokens exposed to HTTP on a real Mac.
 
 When the first phase **finishes**, read the two public fingerprint lines from the guest Preferences in `scratch/classic/check.png`. Set `FP` to those 64 lowercase hexadecimal digits in order. The [certificate checker](../tests/classic_public_ca.c) deliberately fails the initial untrusted TLS handshake, saves the public root only on a match and sends no MCP data before verification. All subsequent TLS requests validate the server name and chain.
 
@@ -230,7 +230,7 @@ tools/classic-suite.sh second
 tools/classic-suite.sh third
 ```
 
-The trust phase repeats the workflows over HTTPS with and without a bearer token. It enables startup and checks that only the custom port responds. The second boot verifies the alias, saved settings and copied URL, then disables startup. On the third boot verify that Finder is frontmost and Classic MCP is absent. The test starts the local copy manually after the IP change and checks the original trust, bearer, port and absence of the alias. It then restores the default port and checks the copied address. The first phase also saves the two synthetic documentation windows under `scratch/classic/guest-*.png`. Normal shutdown removes the temporary overlay, fixture token, CD and CA. Check that `scratch/classic/live` and `scratch/classic/lab.sock` are gone.
+The trust phase repeats the workflows over HTTPS with and without a bearer token. It enables startup and checks that only the custom port responds. The second boot verifies the alias, saved settings and copied URL, then disables startup. On the third boot verify that Finder is frontmost and Classic MCP is absent. The test starts the local copy manually after the IP change and checks the original trust, bearer, port and absence of the alias. It then switches the guest to HTTP at the default port, checks that the token is still required, turns it off and verifies the copied address. The first phase also saves the two synthetic documentation windows under `scratch/classic/guest-*.png`. Normal shutdown removes the temporary overlay, fixture token, CD and CA. Check that `scratch/classic/live` and `scratch/classic/lab.sock` are gone.
 
 For a single-boot smoke test without the previous binary, run `tools/classic-qemu.sh 2`. In the second terminal set `NATIVE_CLASSIC=1` as above, wait for Finder, then run the following with fresh guest settings.
 
@@ -259,9 +259,22 @@ tools/classic-suite.sh volume
 tools/classic-suite.sh volume-trust "$FP"
 ```
 
-The [test](../tools/classic-volume-test.mjs) starts each MCP wait before driving Finder's Put Away command or closing the emulated CD tray. It verifies both transitions against `get_volumes`, then checks that stopping locally interrupts a pending wait and the server can start again. The test uses the new app, one loopback forward and the scratch boot disk. Each mode also runs the usual SDK, security and 40-tool workflow checks.
+The [test](../tools/classic-volume-test.mjs) starts each MCP wait before driving Finder's Put Away command or closing the emulated CD tray. It verifies both transitions against `get_volumes`, then checks that stopping locally interrupts a pending wait and the server can start again. The test uses the new app, one loopback forward and the scratch boot disk. Each mode also runs the usual SDK, security and full tool workflow checks.
 
 For a quick default-HTTP run, use the single-boot smoke commands above with `tools/classic-qemu.sh volume` in terminal 1. In terminal 2, substitute `node tools/classic-volume-test.mjs` for `node tools/classic-ui-test.mjs --workflow`.
+
+## Verification for 0.4.8
+
+The key-free `ClassicMCP-0.4.8.bin` is 729,856 bytes. Its data fork is 717,128 bytes and its resource fork is 12,522 bytes. SHA-256 `504419da4f40221224770aa31facb55bcb6adb5a1f7be24e51502d71dd2eac6b`.
+
+- **Host automation.** The [native sanitizer suite](../tests/secure_unit.c) checked all 58 schemas and 101 invalid argument cases, including a large unsigned integer that would otherwise wrap to resource ID −1. The [resource and editing tests](../tests/classic_resource_map.c) cover 85 truncated lengths, 13 invalid offsets or counts, signed IDs, paging, names, overlapping text matches and the 32 KiB boundary. The 10,000-request journal test, earlier 38-tool and 30-tool suites, 15 Python tests and MacBinary icon and fork checks passed.
+- **Mac OS 9.2.1 in isolated QEMU.** The [client workflow](../tools/classic-ui-test.mjs) invoked all 58 tools over HTTP and HTTPS, with and without bearer authentication. The stock SDK's tool list matched the README. Each bearer mode refused all 12 new calls without a token. Untrusted certificates and an incorrect server name failed verification.
+- **Automation.** SimpleText showed a save prompt instead of exiting. The client read the document name in the message, clicked Cancel by label, saved and confirmed exit. The tests also exercised foreground guards, enabled and disabled menu commands, file stability, a live window change during a pending screen wait, timeouts and cancellation by Stop Server.
+- **Screenshots.** The guest tests decoded RGB, 1-bit monochrome and indexed PNGs and checked the signature path with changed and unchanged pixels. The first HTTP status window sample used 4,389 bytes in RGB, 3,353 in indexed color and 1,069 in monochrome, before base64. The unchanged region returned zero PNG bytes. Sizes depend on the screen content. Free application heap before and after 144 pings was 1,193 KiB in both HTTP modes and 1,167 KiB in both HTTPS modes. Those samples do not measure peak memory or physical Mac performance.
+- **Files.** The reader retrieved the app's actual icon family byte for byte and decoded its version and SIZE records. Tests distinguished changes in the data and resource forks, including equal-length differences. A staged Mac Roman edit preserved the resource fork, and missing or ambiguous search text left the file intact.
+- **Upgrade and restart.** The [three-boot suite](../tools/classic-suite.sh) read the 0.4.7 request journal, checked the startup alias with the listener stopped, retained HTTPS trust, token and custom port on a new guest subnet and verified the token remained required after switching to HTTP. The disposable overlay was removed at shutdown. No physical Mac was used for this release.
+
+One earlier HTTP run with a bearer token lost its connection during a chunked upload. No partial file appeared at the destination. The workflow passed on a fresh fixture, followed by eight successful 65,539-byte transfers with offset rejection and exact readback. A clean three-boot run then passed all four workflows without a retry. The cause of the earlier reset is unknown.
 
 ## Verification for 0.4.7
 

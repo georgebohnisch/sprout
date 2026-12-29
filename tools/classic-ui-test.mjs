@@ -1,4 +1,6 @@
 // Disposable lab only. Start after pressing Start Server with Server Status in front.
+import {crc32,inflateSync} from 'node:zlib';
+import {readFileSync} from 'node:fs';
 import {connect} from './classic-client.mjs';
 import {profile} from './classic-profile.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
@@ -15,7 +17,7 @@ const call=async (name,args={},error=false)=>{
 };
 try{
   const {tools}=await client.listTools();
-  assert.equal(tools.length,46);
+  assert.equal(tools.length,58);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
   const status='Classic MCP', history='Request Log';
   const controls=async title=>{
@@ -88,6 +90,177 @@ try{
   }
 }finally{await close();}
 
+
+// Decode the guest's output independently of its PNG writer. Validate
+// chunk checksums, color format, packed row widths and unfiltered data.
+function verifyPng(response, depth, format) {
+  assert.ok(!response.isError);
+  const block=response.content[0], info=response.structuredContent;
+  assert.equal(block.mimeType,'image/png');
+  const bytes=Buffer.from(block.data,'base64');
+  assert.equal(bytes.length,info.pngBytes);
+  assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  const width=Math.ceil(info.width/info.step), height=Math.ceil(info.height/info.step);
+  assert.equal(bytes.readUInt32BE(16),width);
+  assert.equal(bytes.readUInt32BE(20),height);
+  assert.equal(bytes[24],depth);
+  assert.equal(bytes[25],format);
+  assert.match(info.signature,/^[0-9a-f]{8}$/);
+  const blocks=[];
+  let palette=false, end=false;
+  for(let p=8;p<bytes.length;){
+    const n=bytes.readUInt32BE(p),tag=bytes.toString('ascii',p+4,p+8);
+    const data=bytes.subarray(p+8,p+8+n);
+    assert.equal(crc32(bytes.subarray(p+4,p+8+n)),bytes.readUInt32BE(p+8+n));
+    if(tag==='IDAT')blocks.push(data);
+    if(tag==='PLTE')palette=n===248*3;
+    p+=12+n;
+    if(tag==='IEND')end=p===bytes.length;
+  }
+  assert.equal(palette,format===3);
+  assert.ok(end);
+  const pixels=inflateSync(Buffer.concat(blocks));
+  const stride=1+Math.ceil(width*depth*(format===2?3:1)/8);
+  assert.equal(pixels.length,stride*height);
+  for(let i=0;i<height;i++)assert.equal(pixels[i*stride],0);
+  assert.ok(pixels.some(x=>x!==0));
+  return info;
+}
+
+async function visual(){
+  const owner='Classic MCP', title=owner;
+  const guard={owner,title};
+  const page=await call('get_window_controls',guard);
+  const {bounds}=page.controls.find(b=>b.label==='Hide Log');
+  const region={x:bounds.left,y:bounds.top,width:bounds.right-bounds.left,height:bounds.bottom-bounds.top};
+  const png=async(args,depth,format)=>verifyPng(await client.callTool({name:'screenshot',arguments:args}),depth,format);
+  const sizes=[];
+  for(const [color,depth,format] of [['rgb',8,2],['mono',1,0],['indexed',8,3]]){
+    const info=await png({window:true,...guard,color},depth,format);
+    assert.equal(info.x,page.bounds.left);
+    assert.equal(info.width,page.bounds.right-page.bounds.left);
+    assert.equal(info.height,page.bounds.bottom-page.bounds.top);
+    sizes.push(info.pngBytes);
+  }
+  // Exercise packed tail bits and a large, multi-IDAT screenshot as well as small windows.
+  await png({...region,width:101,step:2,color:'mono'},1,0);
+  const desktop=await png({color:'indexed'},8,3);
+  assert.ok(desktop.width>=640 && desktop.height>=480 && desktop.pngBytes>4096);
+  await call('screenshot',{window:true,owner:'Missing App'},true);
+  await call('get_dialog_text',guard,true);
+  await call('click_control',{...guard,label:'Missing Button'},true);
+  await call('click_control',{label:'Hide Log',owner:'Finder'},true);
+  assert.ok((await call('list_windows')).includes('Request Log'));
+  const since=(await png({...region,detailed:true},8,2)).signature;
+  const same=await call('screenshot',{...region,since});
+  assert.ok(!same.changed && same.pngBytes===0 && same.signature===since);
+  const timeout=await call('wait_for_screen_change',{...region,timeout_ms:200},true);
+  assert.ok(timeout.timedOut && !timeout.changed && timeout.pngBytes===0 && timeout.elapsedMs>=200);
+  assert.equal(await call('click_control',{...guard,label:'Hide Log'}),'OK');
+  assert.equal(exchanges.at(-1).connection,'close');
+  const next=await call('wait_for_screen_change',{...region,since,timeout_ms:1500});
+  assert.ok(next.matched && next.changed && next.signature!==since);
+  assert.equal(exchanges.at(-1).reused,false);
+  assert.ok(!(await call('list_windows')).includes('Request Log'));
+  assert.ok((await png({...region,since},8,2)).changed);
+  assert.equal(await call('click_control',{...guard,label:'Show Log'}),'OK');
+  assert.ok((await call('wait_for_window',{owner,title:'Request Log'})).matched);
+  const quit=await call('get_menu_state',{owner,menu:'File',item:'Quit'});
+  assert.ok(quit.enabled && !quit.checked && quit.shortcut==='Q');
+  assert.equal((await call('get_menu_state',{owner,menu:'Edit',item:'Paste'})).enabled,false);
+  await call('get_menu_state',{owner,menu:'Edit',item:'Missing Item'},true);
+  console.log('PASS native guarded controls, menu state, screen wait, unchanged, window PNGs RGB/mono/indexed bytes',...sizes);
+}
+
+async function development(){
+  const path='MCP TLS:Classic MCP';
+  const bin=readFileSync('scratch/classic/ClassicMCP.bin');
+  const file=await call('get_file_info',{path});
+  assert.equal(file.file_type,'APPL');
+  assert.equal(file.creator,'McPk');
+  assert.equal(file.dataBytes,bin.readUInt32BE(83));
+  assert.equal(file.resourceBytes,bin.readUInt32BE(87));
+  const app=await call('get_application_info',{path});
+  assert.equal(app.version,'0.4.8');
+  assert.equal(app.architecture,'PowerPC');
+  assert.equal(app.preferredBytes,1536*1024);
+  assert.equal(app.minimumBytes,1024*1024);
+  let offset=0;
+  const entries=[];
+  do{
+    const r=await call('list_resources',{path,offset,limit:5});
+    assert.equal(r.offset,offset);
+    assert.ok(r.total<=128 && r.items.length && r.items.length<=5);
+    entries.push(...r.items);
+    offset=r.nextOffset;
+    assert.equal(offset,entries.length<r.total?entries.length:null);
+  }while(offset!==null);
+  assert.equal(new Set(entries.map(r=>r.type+r.id)).size,entries.length);
+  const sizes=await call('list_resources',{path,resource_type:'SIZE'});
+  assert.equal(sizes.total,1);
+  assert.ok(sizes.items[0].id===-1 && sizes.items[0].bytes===10);
+  assert.equal((await call('list_resources',{path,resource_type:'NONE'})).total,0);
+  const resource=async(resource_type,id)=>{
+    const data=[];
+    let offset=0;
+    do{
+      const part=await call('get_resource',{path,resource_type,id,offset,length:7});
+      const bytes=Buffer.from(part.data,'base64');
+      data.push(bytes);
+      assert.ok(part.total<256 && bytes.length>0 && bytes.length<=7 && part.nextOffset===offset+bytes.length);
+      offset=part.nextOffset;
+      if(part.eof)break;
+    }while(true);
+    return Buffer.concat(data);
+  };
+  const icon=await call('get_resource',{path,resource_type:'icns',id:128,length:32768});
+  const family=Buffer.from(icon.data,'base64');
+  assert.ok(icon.eof && !icon.compressed && family.readUInt32BE(4)===family.length);
+  assert.equal(family.toString('ascii',0,4),'icns');
+  assert.ok(bin.includes(family),'Returned icon bytes must match the packaged resource fork');
+  const size=await resource('SIZE',-1);
+  assert.equal(size.readUInt32BE(2),app.preferredBytes);
+  assert.equal(size.readUInt32BE(6),app.minimumBytes);
+  assert.ok((await resource('vers',1)).includes('Classic MCP 0.4.8'));
+  await call('get_resource',{path,resource_type:'SIZE',id:99},true);
+  await call('get_resource',{path,resource_type:'SIZE',id:-1,offset:11},true);
+  await call('edit_text',{path,old_text:'Classic',new_text:'No'},true);
+  console.log('PASS Finder info, PowerPC, SIZE, version, resource listing and raw pages, missing/invalid ranges');
+}
+
+async function textEdits(dir,file,clone,initial){
+  const same={source:file,destination:clone};
+  const before=await call('compare_files',same);
+  assert.ok(before.equal && before.dataEqual && before.resourceEqual);
+  const from=initial.subarray(128,128+initial.readUInt32BE(83)).toString('ascii');
+  const path=dir+':Data only';
+  await call('write_text',{path,text:from});
+  const different=await call('compare_files',{source:file,destination:path});
+  assert.ok(!different.equal && different.dataEqual && !different.resourceEqual);
+  assert.equal((await call('list_resources',{path})).total,0);
+  await call('edit_text',{path,old_text:from,new_text:'X'.repeat(from.length)});
+  const sameLength=await call('compare_files',{source:file,destination:path});
+  assert.ok(!sameLength.dataEqual && !sameLength.resourceEqual);
+  await call('get_application_info',{path},true);
+  await call('edit_text',{path:clone,old_text:'Not present',new_text:'no'},true);
+  assert.equal(await call('edit_text',{path:clone,old_text:from,new_text:'Café\nrepeat repeat'}),'Saved');
+  await call('edit_text',{path:clone,old_text:'repeat',new_text:'ambiguous'},true);
+  assert.equal(await call('read_text',{path:clone}),'Café\nrepeat repeat');
+  const edited=await call('compare_files',same);
+  assert.ok(!edited.equal && !edited.dataEqual && edited.resourceEqual);
+  const after=await call('get_file_info',{path:clone});
+  assert.equal(after.creator,'ttxt');
+  assert.equal(after.resourceBytes,initial.readUInt32BE(87));
+  assert.equal(await call('edit_text',{path:clone,old_text:'Café\nrepeat repeat',new_text:from}),'Saved');
+  assert.ok((await call('compare_files',same)).equal);
+  const missing=dir+':No file';
+  assert.ok((await call('wait_for_file',{path:missing,state:'absent',timeout_ms:0})).matched);
+  assert.ok((await call('wait_for_file',{path:missing,timeout_ms:200},true)).timedOut);
+  assert.ok((await call('wait_for_file',{path:clone,timeout_ms:0})).matched);
+  const stable=await call('wait_for_file',{path:clone,state:'stable',stable_ms:200,timeout_ms:750});
+  assert.ok(stable.matched && stable.elapsedMs>=200 && stable.resourceBytes===after.resourceBytes);
+  console.log('PASS existing/absent/stable files, unique Mac Roman edits, both forks verified independently');
+}
 
 // The English OS 9.2.1 lab has a known set of extensions, panels, additions
 // and suitcases. Check actual catalog names independently of the new routes.
@@ -240,6 +413,8 @@ async function scripting() {
 // Only the restricted Classic MCP snapshot has this disposable profile. Leave
 // files inside the overlay, which QEMU discards on exit.
 async function workflow(){
+  await visual();
+  await development();
   await scripting();
   await inventory();
   const editor='SimpleText';
@@ -282,7 +457,10 @@ async function workflow(){
     await call('key_press',{key,modifiers});
     await pause(350);
   };
+  assert.ok((await call('wait_for_process',{name:editor,state:'exited',timeout_ms:0})).matched);
+  assert.ok((await call('wait_for_process',{name:editor,timeout_ms:150},true)).timedOut);
   await call('launch_app',{creator:'ttxt'});
+  assert.ok((await call('wait_for_process',{name:editor})).matched);
   await front(editor);
   await call('send_appleevent',{app:editor,event:'oapp'});
   await call('open_document',{app:editor,path:file});
@@ -347,13 +525,22 @@ async function workflow(){
   await quit();
   assert.ok((await call('wait_for_dialog',{owner:editor,timeout_ms:3000})).matched);
   assert.ok((await call('list_processes')).includes(editor));
-  await key('escape','');
+  const prompt=await call('get_dialog_text',{owner:editor});
+  assert.ok(prompt.owner===editor && !prompt.truncated);
+  assert.match(prompt.text,/Save changes/i);
+  assert.ok(prompt.text.includes(leaf),'Dialog text: '+prompt.text);
+  await call('click_control',{owner:'Finder',label:'Cancel'},true);
+  assert.ok((await call('wait_for_process',{name:editor,state:'exited',timeout_ms:200},true)).timedOut);
+  assert.equal(await call('click_control',{owner:editor,label:'Cancel'}),'OK');
+  assert.equal(exchanges.at(-1).connection,'close');
+  await pause(350);
   await front(editor);
   assert.ok((await call('get_front_window')).includes(leaf));
   await key('s');
   assert.equal((await call('read_text',{path:file})).trim(),'Unsaved example');
   await quit();
-  await pause(600);
+  assert.ok((await call('wait_for_process',{name:editor,state:'exited',timeout_ms:4000})).matched);
+  console.log('PASS process start, blocked quit, save message with document name, named Cancel and exit');
   assert.ok(!(await call('list_processes')).includes(editor));
   await call('activate_app',{name:'Classic MCP'});
   await front('Classic MCP');
@@ -373,6 +560,7 @@ async function workflow(){
   await call('copy_file',{source:file,destination:clone});
   await call('copy_file',{source:file,destination:clone},true);
   assert.deepEqual(await get(clone),initial);
+  await textEdits(dir,file,clone,initial);
   const newName='Moved.txt';
   await call('rename_file',{source:clone,new_name:newName});
   await call('move_file',{source:folder+':'+newName,destination:dir+':'+newName});

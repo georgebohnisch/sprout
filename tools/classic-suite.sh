@@ -121,10 +121,14 @@ case "$1" in
         lab off
         if [ "$1" = third ]; then
             # Exercise rollback to the old profile format and default port.
-            q status-window preferences stop-server toggle-https toggle-bearer port-19862 close-preferences toggle-server
+            # Switching transport and port must not disable the saved token.
+            q status-window preferences stop-server toggle-https port-19862 close-preferences toggle-server
             boundary closed
-            export CLASSIC_MCP_PORT=19862 CLASSIC_MCP_LAB_MODE=http
+            export CLASSIC_MCP_PORT=19862 CLASSIC_MCP_LAB_MODE=http-bearer
             unset NODE_EXTRA_CA_CERTS
+            boundary live 10.0.3.15
+            q status-window preferences stop-server toggle-bearer close-preferences toggle-server
+            export CLASSIC_MCP_LAB_MODE=http
             q copy-url-shortcut
             lab url 10.0.3.15
         fi

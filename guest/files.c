@@ -1,4 +1,7 @@
 #include "bridge.h"
+#ifdef CLASSIC_MCP
+#include "kit.h"
+#endif
 
 enum { kMaxFile = 128 * 1024 * 1024 };
 static uint8_t filebuf[kChunk];
@@ -182,9 +185,14 @@ static int copy_resources(FSSpec *src, FSSpec *dst, int32_t size) {
     if (!err) {
         while (!err && size) {
             int32_t n = size < kChunk ? size : kChunk;
+            int32_t wanted = n;
             err = FSRead(in, &n, filebuf);
+            if (!err && n != wanted)
+                err = ioErr;
             if (!err)
                 err = FSWrite(out, &n, filebuf);
+            if (!err && n != wanted)
+                err = dskFulErr;
             size -= n;
         }
         int e = FSClose(out);
@@ -223,7 +231,19 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
     bool plain = !strcmp(r->op, "write");
     int32_t data = num(r, 3), resources = num(r, 4), flags = num(r, 5);
     OSType type = num(r, 1), creator = num(r, 2);
-    if (r->count != 7 || data < 0 || resources < 0 || data > kMaxFile || resources > kMaxFile - data ||
+    int expected = 7;
+#ifdef CLASSIC_MCP
+    const HFileInfo *original = NULL;
+    if (plain && r->count == 8 && r->len[7] == sizeof(HFileInfo)) {
+        expected = 8;
+        original = (const HFileInfo *)r->arg[7];
+        if (!exists) {
+            fail("File disappeared before edit", fnfErr);
+            return;
+        }
+    }
+#endif
+    if (r->count != expected || data < 0 || resources < 0 || data > kMaxFile || resources > kMaxFile - data ||
         (plain && resources)) {
         fail("Invalid fork sizes", 0);
         return;
@@ -268,6 +288,21 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
             err = FSpSetFInfo(&tmp, &info);
         }
     }
+#ifdef CLASSIC_MCP
+    if (!err && original) {
+        CInfoPBRec now;
+        err = catalog(dst, &now);
+        HFileInfo *f = &now.hFileInfo;
+        if (!err && (!kit_live() || (f->ioFlAttrib & 17) ||
+                     f->ioVRefNum != original->ioVRefNum || f->ioDirID != original->ioDirID ||
+                     f->ioFlLgLen != original->ioFlLgLen || f->ioFlRLgLen != original->ioFlRLgLen ||
+                     f->ioFlMdDat != original->ioFlMdDat ||
+                     memcmp(&f->ioFlFndrInfo, &original->ioFlFndrInfo, sizeof(FInfo))))
+            err = userCanceledErr;
+    }
+    if (!err && !kit_live())
+        err = userCanceledErr;
+#endif
     if (!err)
         err = exists ? FSpExchangeFiles(dst, &tmp) : FSpRename(&tmp, dst->name);
     if (err || exists) {

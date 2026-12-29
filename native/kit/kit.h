@@ -73,6 +73,8 @@ enum ToolID {
     T_ControlPanels,
     T_ScriptingAdditions,
     T_Fonts,
+    T_ClickControl, T_DialogText, T_WaitProcess, T_WaitFile, T_WaitScreen, T_MenuState,
+    T_FileInfo, T_Resources, T_Resource, T_AppInfo, T_EditText, T_Compare,
 #endif
 #endif
     ToolCount
@@ -123,13 +125,15 @@ enum Field {
     PreviousNames,
     ScriptSource,
     Detailed,
+    Label, ProcessState, FileState, StableMs, ScreenWindow, ScreenMode, ScreenToken,
+    ResourceType, ResourceID, OldText, NewText,
 #endif
     FieldCount
 };
 typedef struct {
     const char *name, *description;
     bool read, destructive;
-    int fields[10]; /* positive = required, negative = optional */
+    int fields[12]; /* positive = required, negative = optional */
 } Tool;
 extern const Tool tools[ToolCount];
 struct yyjson_val;
@@ -141,6 +145,7 @@ typedef struct {
     uint32_t n[FieldCount];
     bool present[FieldCount];
 #ifdef CLASSIC_MCP
+    const void *edit_file; /* Only set by edit_text. Original HFileInfo until the staged save ends. */
     struct yyjson_val *previous; /* borrowed from this request's parser arena */
 #endif
 } Call;
@@ -154,6 +159,17 @@ void wait_for_volume(Call *, Output *);
 void network_info(Output *);
 void execute_applescript(Call *, Output *);
 void script_dictionary(Call *, Output *);
+enum { ScreenRGB, ScreenMono, ScreenIndexed };
+void capture_screen(Call *, Output *, uint16_t *line);
+void wait_for_item(Call *, Output *);
+void developer_tool(Call *, Output *, uint8_t *work);
+void menu_state(Call *, Output *);
+const char *control_point(Call *, bool verify);
+void dialog_text(Call *, Output *, uint8_t *buffer);
+bool screen_window(Call *, int *x, int *y, int *width, int *height);
+void png_options(int mode);
+uint32_t png_bytes(void);
+bool png_line(Output *, const uint16_t *, unsigned, unsigned, unsigned);
 #endif
 bool emit(Output *, const void *, size_t);
 bool puts_json(Output *, const char *);

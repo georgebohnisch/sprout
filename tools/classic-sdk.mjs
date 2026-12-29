@@ -23,10 +23,10 @@ try{
   const info=client.getServerVersion();
   assert.equal(info?.name,'ClassicMCP');
   assert.equal(info.title,'Classic MCP');
-  assert.equal(info.version,'0.4.7');
+  assert.equal(info.version,'0.4.8');
   const {tools}=await client.listTools();
-  assert.equal(tools.length,46);
-  assert.equal(new Set(tools.map(t=>t.name)).size,46);
+  assert.equal(tools.length,58);
+  assert.equal(new Set(tools.map(t=>t.name)).size,58);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
   for(const name of ['list_extensions','list_control_panels','list_scripting_additions','list_fonts']){
     const tool=tools.find(t=>t.name===name);
@@ -39,6 +39,18 @@ try{
     assert.equal(schema.properties.name.maxLength,name==='list_fonts'?255:31);
     assert.equal(schema.properties.limit.maximum,32);
   }
+  for(const name of ['click_control','get_dialog_text','wait_for_process','wait_for_file',
+          'wait_for_screen_change','get_menu_state','get_application_info','get_file_info',
+          'list_resources','get_resource','edit_text','compare_files']){
+    const tool=tools.find(t=>t.name===name);
+    const changes=name==='edit_text'||name==='click_control';
+    assert.equal(tool.annotations.readOnlyHint,!changes);
+    assert.equal(tool.annotations.destructiveHint,changes);
+    assert.equal(tool.inputSchema.additionalProperties,false);
+  }
+  const screen=tools.find(t=>t.name==='screenshot').inputSchema;
+  assert.deepEqual(screen.properties.color.enum,['rgb','mono','indexed']);
+  assert.deepEqual(screen.required,[]);
   const script=tools.find(t=>t.name==='execute_applescript');
   assert.equal(script.annotations.destructiveHint,true);
   assert.equal(script.annotations.readOnlyHint,false);
@@ -67,5 +79,5 @@ try{
   assert.deepEqual(catalog.sort(),tools.map(t=>t.name).sort(),'README vs tools/list');
   const response=await client.callTool({name:'ping',arguments:{}});
   assert.equal(response.content[0].text,'pong');
-  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 46 tools and pong');
+  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 58 tools and pong');
 }finally{await client.close();}

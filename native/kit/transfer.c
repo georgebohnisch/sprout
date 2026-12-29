@@ -12,6 +12,9 @@ static struct {
 } stage;
 static struct {
     uint8_t *memory;
+#ifdef CLASSIC_MCP
+    bool editing;
+#endif
     uint32_t at, data_left, resource_at, resource_left;
 } feed;
 static uint8_t block[KitBlock];
@@ -78,7 +81,12 @@ static bool read_at(int16_t fd, uint32_t pos, uint8_t *dst, uint32_t n) {
     return !SetFPos(fd, fsFromStart, pos) && !FSRead(fd, &size, dst) && size == (int32_t)n;
 }
 int receive_chunk(void **out) {
-    yield_tool();
+#ifdef CLASSIC_MCP
+    /* The validated TEXT replacement fits one in-memory block. Keep the
+       original read and staged save in one cooperative time slice. */
+    if (!feed.editing)
+#endif
+        yield_tool();
     if (!kit_live())
         return -1;
     uint32_t *remaining = feed.data_left ? &feed.data_left : &feed.resource_left;
@@ -178,6 +186,9 @@ static void upload(Call *c, Output *out) {
         info.data = total;
     }
     feed.memory = data;
+#ifdef CLASSIC_MCP
+    feed.editing = c->edit_file != NULL;
+#endif
     feed.data_left = info.data;
     feed.resource_left = info.resources;
     feed.at = binary ? 128 : 0;

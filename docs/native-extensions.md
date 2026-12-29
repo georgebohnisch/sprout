@@ -1,6 +1,6 @@
 # Additional native tools for Mac OS 9
 
-[Classic MCP](classic-mcp.md) offers all 46 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The tools in this guide use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Classic MCP](classic-mcp.md) offers all 58 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The tools in this guide use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -13,6 +13,64 @@
 Title and process name matching is exact, case-insensitive and accent-sensitive. Waits default to 3,000 ms with a 10,000 ms maximum. Zero performs one sample. The Mac yields between samples and rechecks local approval. One cooperative Toolbox call or a foreground task that holds the CPU can delay a response. A timed-out wait returns `matched: false`, `timedOut: true` and elapsed guest milliseconds. A successful match includes owner, title, dialog flag and global bounds. Only one request executes at a time. Do the action that triggers a dialog **before** waiting for it.
 
 [Inspection](../native/secure/inspect.c) copies a bounded snapshot before yielding to another task. It checks at most 128 windows, 128 dialog items and 32 controls. Standard button, checkbox and radio labels are supported. Unknown definitions in ordinary windows return null type and label. Dialog text, editable values, custom items, private control data and background application windows are excluded. Check `limitations`, `omitted` and `truncated`. There is no accessibility tree for arbitrary custom drawing.
+
+## Automation and development
+
+Classic MCP 0.4.8 adds twelve tools and extends `screenshot`. All operations use the same listener and local controls. Reconnect or refresh tool discovery after upgrading.
+
+### Work with the foreground application
+
+For a save prompt, use a sequence like this. Read the results between steps. Send only the action you intend.
+
+| Call | Example arguments | Result |
+| --- | --- | --- |
+| `wait_for_dialog` | `{"owner":"SimpleText"}` | Wait for a standard dialog. |
+| `get_dialog_text` | `{"owner":"SimpleText"}` | Read the front dialog’s static message, including available [ParamText substitutions](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-417.html). |
+| `get_window_controls` | `{"owner":"SimpleText"}` | Check button labels and whether they are enabled. |
+| `click_control` | `{"owner":"SimpleText","label":"Cancel"}` | Send one click to a unique standard control. |
+| `wait_for_window` | `{"owner":"SimpleText","title":"Example.txt"}` | Check for the expected window, then verify it is frontmost with `get_front_window`. |
+
+Use optional `owner` and `title` guards to avoid acting on the wrong window. Text inspection omits offscreen and editable items and custom drawing. Static items are joined with newlines, with `truncated` set when exceeding 128 dialog items or 32 KiB. A placeholder may remain if its substitution is unavailable. For a custom dialog, inspect a window screenshot.
+
+A named click requires a visible, enabled standard button, checkbox or radio control. The server rechecks foreground process, window, title, control position and pointer before pressing. Custom control definitions and truncated lists are unsupported. A successful click means the gesture was sent. Verify its effect before another action.
+
+`get_menu_state` takes `menu`, `item` and optional `owner`, for example `{"owner":"SimpleText","menu":"Edit","item":"Select All"}`. It reports the current [menu flags](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-109.html), [item mark](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-156.html), standard checkmark, submenu indicator, index and printable Command key. Applications may update menus only when opening them. The tool never opens a menu or starts tracking a mouse.
+
+### Wait for a result
+
+* `wait_for_process` takes an exact `name` and `state` of `running` (default) or `exited`. For example, after a normal quit request try `{"name":"SimpleText","state":"exited","timeout_ms":2000}`. Exit requires that no matching process remains. If it times out, check for a save dialog.
+* `wait_for_file` accepts a full HFS file `path` and `state` of `exists` (default), `absent` or `stable`. For example, try `{"path":"Disk:Build:Example","state":"stable","stable_ms":500,"timeout_ms":5000}`. Stability means the same catalog identity, both fork lengths and modification date were observed throughout the interval. A writer could still be open or paused. The interval defaults to 500 ms and must fit within the timeout, with a minimum of 100 ms. Use a resolvable parent folder.
+* `wait_for_screen_change` takes a region or front window and an optional `since` signature. With no signature, the first sample starts a fresh baseline. It watches the initial screen rectangle, so moving the window can count as a change. The result contains the new signature without an image.
+
+These three waits default to 3,000 ms and allow up to 10,000 ms. Zero samples once, except that stability needs time to observe multiple samples. A timeout has `isError: true`, `matched: false`, `timedOut: true` and the elapsed time. The app handles one request at a time. Start the operation before waiting. The event loop remains active and a local Stop disconnects the client.
+
+### Smaller screenshots
+
+Existing `screenshot` calls still return a PNG image as the first content block. For the visible portion of a front window, try `{"window":true,"owner":"SimpleText","color":"indexed","step":2}`. Window capture uses the main display’s visible pixels in the clipped window rectangle, including anything covering it. Use either `window:true` with optional owner and title, or `x`, `y`, `width`, `height` in full-resolution coordinates.
+
+| Option | Behavior |
+| --- | --- |
+| `color` | `rgb` (default), `indexed` (216 colors and 32 grays) or `mono` (1-bit luminance threshold). |
+| `step` | Sample every 1, 2 or 4 pixels. A larger step can miss small changes. |
+| `detailed` | Set true for `structuredContent` with the source rectangle, step, signature, total elapsed milliseconds and compressed PNG bytes before base64. This is also included for window, explicit color and conditional requests. Time uses 60 Hz ticks, so very short captures can report zero. |
+| `since` | Pass the eight lowercase hex digits from a prior capture with the same region and step. Unchanged pixels give a text response, `changed:false` and `pngBytes:0`. Changed pixels produce a new image. |
+
+[Capture](../native/classic/capture.c) reuses a transfer buffer and [encodes one row at a time](../native/kit/png.c). It retains no previous frame. A signature is a CRC of the geometry and sampled RGB555 pixels before the output color conversion. It is a hint that can collide. Use a fresh screenshot for consequential decisions. Conditional captures scan once for comparison and again for encoding when changed. Select a stable rectangle away from clocks, cursors and the request log.
+
+### Inspect and edit classic files
+
+| Tool | Example arguments | Behavior |
+| --- | --- | --- |
+| `get_file_info` | `{"path":"Disk:Code:Main.txt"}` | Type, creator, Finder flags, lock and alias status, catalog IDs, fork lengths and raw classic timestamps in seconds since 1904. |
+| `get_application_info` | `{"path":"Disk:Apps:Classic MCP"}` | The same metadata for an APPL file, plus version, architecture and memory sizes. No launch. |
+| `list_resources` | `{"path":"Disk:Apps:Classic MCP","resource_type":"vers"}` | Filter by optional four-character type. Use `offset` and `limit` (1–32, default 32), following `nextOffset` until null. |
+| `get_resource` | `{"path":"Disk:Apps:Classic MCP","resource_type":"SIZE","id":-1}` | Signed resource ID from −32768 to 32767. Base64 on-disk bytes with `compressed`, `total`, `nextOffset` and `eof`. Byte `length` defaults to 16 KiB with a 32 KiB maximum. |
+| `edit_text` | `{"path":"Disk:Code:Main.txt","old_text":"Dim i As Integer","new_text":"Dim count As Integer"}` | One exact, case-sensitive literal replacement. Include context for uniqueness. Use an empty replacement to remove the matched text. |
+| `compare_files` | `{"source":"Disk:Code:Main.txt","destination":"Disk:Backup:Main.txt"}` | Compare each fork byte for byte with two 16 KiB buffers. Returns `dataEqual`, `resourceEqual` and combined `equal`. Finder metadata is excluded. Comparison is limited to 128 MiB per same-sized fork. |
+
+The [resource reader](../native/classic/resource_map.c) checks offsets in the specified fork and returns raw data. It never runs a decompressor or consults another application’s resources. [Application inspection](../native/classic/developer.c) uses `vers` 1, `SIZE` 0, 1 or −1, the first `cfrg` member and `CODE` 0 as indicators. Unknown values are null. A custom loader or multiple fragments can make the architecture incomplete.
+
+Edit only unlocked, non-alias, Mac Roman TEXT documents with classic CR newlines. Tool arguments accept LF or CRLF. Original and result must fit 32 KiB. Empty search strings, multiple matches (including overlaps), binary data with NUL bytes and non-classic file newlines are refused. The app stages the change, retains the resource fork and rechecks file metadata before exchanging files. Close other editors first. Native REALbasic binary projects require their own editor. The local request log includes the search and replacement strings.
 
 ## System inventory
 

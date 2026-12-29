@@ -32,16 +32,17 @@ if(CLASSIC_MCP)
     set(START ../classic/confirm.r ../classic/network.c ../classic/volume.c
         ../classic/script.c ../classic/dictionary.c ../classic/terminology.c
         ../classic/inventory.c ../classic/inventory_mac.c
+        ../classic/waits.c ../classic/capture.c ../classic/developer.c ../classic/resource_map.c
         ../classic/journal.c ../classic/journal_mac.c ../classic/main.c ../classic/identity.c ../classic/auth.c ../classic/activity.c ../classic/windows.c ../classic/startup.c ${MONO}/monocypher.c)
     set(CREATOR_CODE McPk)
 else()
     set(APP SecureMac)
-    set(START main.c identity.c)
+    set(START main.c identity.c ${OLD}/screen.c)
     set(CREATOR_CODE McSc)
 endif()
 add_application(${APP} ${START} https.c inspect.c file_tools.c system.c ../transport.c ../http.c ../rpc.c ${KIT}/schema.c ${KIT}/text.c ${KIT}/png.c
     ${KIT}/binary.c ${KIT}/glue.c ${KIT}/transfer.c ${YY}/yyjson.c
-    ${OLD}/controls.c ${OLD}/files.c ${OLD}/screen.c secure.r CREATOR ${CREATOR_CODE})
+    ${OLD}/controls.c ${OLD}/files.c secure.r CREATOR ${CREATOR_CODE})
 target_include_directories(${APP} PRIVATE ${YY} ${KIT} ${Z} ${OLD})
 target_compile_definitions(${APP} PRIVATE KIT_HTTPS=1 YYJSON_DISABLE_INCR_READER=1
     YYJSON_DISABLE_FAST_FP_CONV=1 YYJSON_DISABLE_UTILS=1 YYJSON_DISABLE_NON_STANDARD=1

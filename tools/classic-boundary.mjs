@@ -82,6 +82,24 @@ if(process.argv[2]==='closed'){
       await status(401,{},JSON.stringify({jsonrpc:'2.0',id:7,method:'tools/call',params:{name,arguments:{detailed:true}}}));
     await pause(3300); // The four inventory requests plus the reused socket reach the retry limit.
     console.log('PASS',mode,'all four inventory calls refused without a bearer token');
+    // Use harmless fixtures even if a request is unexpectedly accepted. Check a
+    // valid ping after each group, below the five-failure throttle tested above.
+    const path='MCP TLS:Classic MCP';
+    const requests=[
+      ['get_dialog_text',{}],['get_menu_state',{menu:'File',item:'Quit'}],
+      ['click_control',{label:'No Such Button'}],['wait_for_process',{name:'Finder',timeout_ms:0}],
+      ['wait_for_file',{path,timeout_ms:0}],['wait_for_screen_change',{width:8,height:8,timeout_ms:0}],
+      ['get_application_info',{path}],['get_file_info',{path}],
+      ['list_resources',{path}],['get_resource',{path,resource_type:'SIZE',id:-1}],
+      ['edit_text',{path:'MCP TLS:Missing.txt',old_text:'one',new_text:'two'}],
+      ['compare_files',{source:path,destination:path}]
+    ];
+    for(let i=0;i<requests.length;i++){
+      const [name,args]=requests[i];
+      await status(401,{},JSON.stringify({jsonrpc:'2.0',id:8+i,method:'tools/call',params:{name,arguments:args}}));
+      if((i+1)%4===0)await status(200,{authorization},ping);
+    }
+    console.log('PASS',mode,requests.length,'automation and development calls refused without a bearer token');
     console.log('PASS Host, Origin, duplicate, missing and wrong token, sensitive call, throttling and same-socket reauthorization');
   }else{
     await status(400,{authorization});

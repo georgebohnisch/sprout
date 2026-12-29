@@ -13,6 +13,9 @@ typedef struct {
 } ItemView;
 static struct {
     Str255 owner, title;
+#ifdef CLASSIC_MCP
+    uintptr_t windowIdentity;
+#endif
     Rect bounds;
     bool dialog, truncated;
     int count, omitted;
@@ -113,10 +116,70 @@ static void controls(WindowPeek window) {
             view.truncated = true;
     }
 }
-static bool snapshot(Call *c) {
+
+#ifdef CLASSIC_MCP
+/* Only statText is safe to copy. In particular, don't touch editable fields,
+   hidden items, arbitrary user items or the application's drawing routines. */
+static void copy_message(WindowPeek w, uint8_t *buffer, size_t *length, Handle *params) {
+    int n = CountDITL((DialogPtr)w);
+    Rect content = w->port.portRect;
+    if (n > MaxItems) {
+        view.truncated = true;
+        n = MaxItems;
+    }
+    for (int i = 1; i <= n; ++i) {
+        int16_t tag;
+        Handle h = NULL;
+        Rect bounds, visible;
+        GetDialogItem((DialogPtr)w, i, &tag, &h, &bounds);
+        if ((tag & 127) != statText || !h || !*h || !SectRect(&content, &bounds, &visible))
+            continue;
+        Size size = GetHandleSize(h);
+        if (size <= 0)
+            continue;
+        if ((size_t)size + *length + 1 > KitBlock) {
+            view.truncated = true;
+            break;
+        }
+        if (*length)
+            buffer[(*length)++] = '\r';
+        for (Size j = 0; j < size; ++j) {
+            unsigned char ch = (*h)[j];
+            if (ch == '^' && j + 1 < size && (*h)[j+1] >= '0' && (*h)[j+1] <= '3') {
+                Handle arg = params[(*h)[j+1] - '0'];
+                if (arg && *arg) {
+                    Size bytes = GetHandleSize(arg);
+                    const unsigned char *s = (const unsigned char *)*arg;
+                    if (bytes > 0 && s[0] + 1 <= bytes) {
+                        if (*length + s[0] > KitBlock) {
+                            view.truncated = true;
+                            return;
+                        }
+                        memcpy(buffer + *length, s + 1, s[0]);
+                        *length += s[0];
+                        ++j;
+                        continue;
+                    }
+                }
+            }
+            if (*length == KitBlock) {
+                view.truncated = true;
+                return;
+            }
+            buffer[(*length)++] = ch;
+        }
+    }
+}
+#endif
+static bool snapshot(Call *c, uint8_t *message, size_t *length) {
+#ifndef CLASSIC_MCP
+    (void)message;
+    (void)length;
+#endif
     WindowPeek w;
     memset(&view, 0, sizeof view);
-    if (!foreground_windows(&w, view.owner) || !matches(c->s[Owner], view.owner))
+    Handle params[4] = {0};
+    if (!foreground_windows(&w, view.owner, message ? params : NULL) || !matches(c->s[Owner], view.owner))
         return false;
     for (int i = 0; w && i < MaxWindows; i++, w = w->nextWindow) {
         if (!w->visible || !w->strucRgn || !*w->strucRgn)
@@ -129,11 +192,18 @@ static bool snapshot(Call *c) {
             continue;
         GetWTitle((WindowPtr)w, view.title);
         if (!matches(c->s[Title], view.title)) {
-            if (c->id == T_Controls)
+            if (c->id != T_WaitDialog && c->id != T_WaitWindow)
                 return false;
             continue;
         }
         view.bounds = r;
+#ifdef CLASSIC_MCP
+        view.windowIdentity = (uintptr_t)w;
+        if (message && view.dialog)
+            copy_message(w, message, length, params);
+        if (c->id == T_ClickControl)
+            controls(w);
+#endif
         if (c->id == T_Controls)
             controls(w);
         return true;
@@ -156,7 +226,7 @@ void inspect_window(Call *c, Output *out) {
             out->failed = true;
             return;
         }
-        found = snapshot(c);
+        found = snapshot(c, NULL, NULL);
         uint32_t elapsed = (uint32_t)(TickCount() - start);
         if (found || elapsed >= limit)
             break;
@@ -216,3 +286,80 @@ void inspect_window(Call *c, Output *out) {
     }
     puts_json(out, "}");
 }
+
+#ifdef CLASSIC_MCP
+/* No window/control handles survive a yield. Recheck the entire selection
+   after positioning the pointer and before dispatching a single click. */
+const char *control_point(Call *c, bool verify) {
+    static Rect earlier;
+    static uintptr_t identity;
+    static Str255 title;
+    if (!snapshot(c, NULL, NULL))
+        return "No matching front window";
+    if (view.truncated)
+        return "Incomplete control list. Inspect the front window first.";
+    const ItemView *found = NULL;
+    for (int i = 0; i < view.count; ++i) {
+        const ItemView *v = &view.items[i];
+        if (!v->visible || !v->kind || !matches(c->s[Label], v->label))
+            continue;
+        if (found)
+            return "Multiple visible controls have that label";
+        found = v;
+    }
+    if (!found)
+        return "No visible standard control with that label";
+    if (!found->enabled)
+        return "Control is disabled";
+    Rect r = found->bounds;
+    Point p = {(r.top + r.bottom) / 2, (r.left + r.right) / 2};
+    Rect screen = (*GetMainDevice())->gdRect;
+    if (!PtInRect(p, &r) || !PtInRect(p, &view.bounds) || !PtInRect(p, &screen))
+        return "Control is outside the visible window";
+    if (verify) {
+        if (identity != view.windowIdentity || !EqualRect(&earlier, &r) ||
+            !EqualString(title, view.title, true, true))
+            return "Control or window changed before click";
+    } else {
+        identity = view.windowIdentity;
+        earlier = r;
+        memcpy(title, view.title, 1 + view.title[0]);
+        c->n[X] = p.h;
+        c->n[Y] = p.v;
+    }
+    return NULL;
+}
+
+void dialog_text(Call *c, Output *out, uint8_t *buffer) {
+    size_t length = 0;
+    if (!snapshot(c, buffer, &length) || !view.dialog) {
+        error_result(out, "No matching front standard dialog");
+        return;
+    }
+    const char *empty = "No accessible static message. Edit fields and custom drawing are omitted.";
+    puts_json(out, "\"content\":[{\"type\":\"text\",\"text\":");
+    if (length)
+        quote_mac(out, buffer, length);
+    else
+        quote_mac(out, empty, strlen(empty));
+    puts_json(out, "}],\"structuredContent\":{\"owner\":");
+    quote_mac(out, view.owner + 1, view.owner[0]);
+    puts_json(out, ",\"title\":");
+    quote_mac(out, view.title + 1, view.title[0]);
+    puts_json(out, ",\"text\":");
+    quote_mac(out, buffer, length);
+    print_json(out, ",\"truncated\":%s}", flag(view.truncated));
+    memset(buffer, 0, length);
+}
+
+bool screen_window(Call *c, int *x, int *y, int *width, int *height) {
+    Rect r, screen = (*GetMainDevice())->gdRect;
+    if (!snapshot(c, NULL, NULL) || !SectRect(&screen, &view.bounds, &r))
+        return false;
+    *x = r.left - screen.left;
+    *y = r.top - screen.top;
+    *width = r.right - r.left;
+    *height = r.bottom - r.top;
+    return true;
+}
+#endif

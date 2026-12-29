@@ -6,7 +6,7 @@
 #include <string.h>
 static bool verified, consent, revoke;
 static int invoked;
-static char sink[32768];
+static char sink[65536];
 static size_t used;
 static Exchange x;
 #ifdef CLASSIC_MCP
@@ -454,7 +454,7 @@ static void test_activity(void) {
     assert(post(PING, LEGACY) == 200);
     assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
            latest()->bytes == strlen(PING));
-    puts("PASS 10,000 exchanges, 64-row index cache, all 46 names, source IP, clock, errors, "
+    puts("PASS 10,000 exchanges, 64-row index cache, all 58 names, source IP, clock, errors, "
          "private names and mid-call clear");
 }
 
@@ -753,6 +753,37 @@ int main(void) {
 #endif
     const char *invalid[][2] = {
 #ifdef CLASSIC_MCP
+        {"click_control", "{}"},
+        {"click_control", "{\"label\":\"X\",\"x\":4}"},
+        {"get_dialog_text", "{\"owner\":123}"},
+        {"get_menu_state", "{\"menu\":\"File\"}"},
+        {"wait_for_process", "{\"name\":\"Finder\",\"state\":\"stopped\"}"},
+        {"wait_for_process", "{\"name\":\"Finder\",\"timeout_ms\":-1}"},
+        {"wait_for_file", "{\"path\":\"Disk:file\",\"stable_ms\":200}"},
+        {"wait_for_file", "{\"path\":\"Disk:file\",\"state\":\"stable\",\"stable_ms\":0}"},
+        {"wait_for_file", "{\"path\":\"Disk:file\",\"state\":\"stable\",\"timeout_ms\":100}"},
+        {"wait_for_file", "{\"path\":\"Disk:file\",\"state\":\"missing\"}"},
+        {"wait_for_screen_change", "{\"since\":\"ZZ\"}"},
+        {"wait_for_screen_change", "{\"step\":3}"},
+        {"screenshot", "{\"window\":true,\"x\":0}"},
+        {"screenshot", "{\"window\":false,\"owner\":\"Finder\"}"},
+        {"screenshot", "{\"color\":\"gray\"}"},
+        {"screenshot", "{\"since\":\"ABCD1234\"}"},
+        {"screenshot", "{\"detailed\":1}"},
+        {"get_file_info", "{\"path\":\"Disk:System Folder:Preferences:MCP TLS Server\"}"},
+        {"get_application_info", "{\"path\":\"relative\"}"},
+        {"get_resource", "{\"path\":\"Disk:item\",\"id\":32768,\"resource_type\":\"SIZE\"}"},
+        {"get_resource", "{\"path\":\"Disk:item\",\"id\":18446744073709551615,\"resource_type\":\"SIZE\"}"},
+        {"get_resource", "{\"path\":\"Disk:item\",\"id\":-32769,\"resource_type\":\"SIZE\"}"},
+        {"get_resource", "{\"path\":\"Disk:item\",\"id\":1,\"resource_type\":\"txt\"}"},
+        {"get_resource", "{\"path\":\"Disk:item\",\"id\":1.5,\"resource_type\":\"vers\"}"},
+        {"list_resources", "{\"path\":\"Disk:item\",\"limit\":33}"},
+        {"get_resource", "{\"path\":\"Disk:item\",\"resource_type\":\"vers\"}"},
+        {"compare_files", "{\"source\":\"Disk:item\",\"destination\":\"Disk:System Folder:Preferences:MCP TLS Log Index\"}"},
+        {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"\",\"new_text\":\"A\"}"},
+        {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"x\"}"},
+        {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"x\",\"new_text\":false}"},
+        {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"x\",\"new_text\":\"Y\",\"overwrite\":true}"},
         {"list_extensions", "{\"name\":\"\"}"},
         {"list_extensions", "{\"name\":\"01234567890123456789012345678901\"}"},
         {"list_extensions", "{\"name\":\"Bad:Path\"}"},
@@ -842,7 +873,8 @@ int main(void) {
 #ifdef CLASSIC_MCP
     assert(T_System == 37 && T_WaitVolume == 38 && T_Network == 39 &&
            T_ExecuteScript == 40 && T_Dictionary == 41 && T_Extensions == 42 &&
-           T_ControlPanels == 43 && T_ScriptingAdditions == 44 && T_Fonts == 45 && ToolCount == 46);
+           T_ControlPanels == 43 && T_ScriptingAdditions == 44 && T_Fonts == 45 &&
+           T_ClickControl == 46 && T_Compare == 57 && ToolCount == 58);
 #else
     assert(ToolCount == 38);
 #endif
