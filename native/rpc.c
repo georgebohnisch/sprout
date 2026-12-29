@@ -18,7 +18,8 @@ static uint64_t arena[6400];
 #ifdef KIT_HTTPS
 #include "secure/secure.h"
 #ifdef CLASSIC_MCP
-#define SERVER_INFO "{\"name\":\"ClassicMCP\",\"title\":\"Classic MCP\",\"version\":\"0.4.8\"}"
+#include "classic/version.h"
+#define SERVER_INFO "{\"name\":\"ClassicMCP\",\"title\":\"Classic MCP\",\"version\":\"" CLASSIC_VERSION "\"}"
 #else
 #define SERVER_INFO "{\"name\":\"classic-mac-https\",\"version\":\"0.2.0\"}"
 #endif

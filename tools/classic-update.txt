@@ -1,8 +1,14 @@
-Classic MCP 0.4.8 - version change
+Classic MCP 0.4.9 - version change
 
 Quit the previous version first. Disable Launch at startup in that copy before changing applications. The new app recognizes existing settings, tokens, certificates and logs on the same Mac. Its creator and URL are unchanged. Enable startup on the new copy only if desired.
 
-Refresh the tool list for named control clicks, static dialog text, menu state, waiting for processes, files or screen changes, window and reduced-color screenshots, file and application info, resource reading, exact text edits and fork comparisons. Existing screenshot calls still return a PNG. Check the foreground app before sending input and verify the result before sending another click.
+Refresh the tool list. Use get_status in place of heartbeat and get_about. Remove list_targets and omit target on all calls. Use get_front_state to inspect the app, window, menus, controls and dialog together. Use max_width for a smaller screenshot.
+
+The request log recovers an interrupted final write. About and Clear Log let the server continue answering. Command-L switches the server on or off from Server Status. Command-S no longer stops it. Upload overwrites apply the incoming Finder type, creator and supported flags.
+
+For a clock warning, check Date & Time and the time zone, then choose Retry Clock. To renew a certificate, choose Replace Keys while stopped. Use fresh random input and click OK. Remove old client trust, export the new CA and verify the new fingerprint.
+
+Other tools include named control clicks, static dialog text, menu state, waiting for processes, files or screen changes, window and reduced-color screenshots, file and application info, resource reading, exact text edits and fork comparisons. Existing screenshot calls still return a PNG. Check the foreground app before sending input and verify the result before sending another click.
 
 Previous additions include list_extensions, list_control_panels, list_scripting_additions and list_fonts. Supply name for an exact match or detailed for versions and file information. Folder placement indicates enabled status. It does not prove that a component loaded at startup.
 

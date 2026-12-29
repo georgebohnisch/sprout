@@ -27,6 +27,12 @@ static const char *region(Call *c, CaptureRegion *r) {
     if (r->x < 0 || r->y < 0 || r->w <= 0 || r->h <= 0 || r->w > right - r->x ||
         r->h > bottom - r->y || r->w > 4096 || r->h > 4096)
         return "Invalid capture bounds";
+    if (c->n[MaxWidth]) {
+        int cap = c->n[MaxWidth];
+        int stride = (r->w + cap - 1) / cap;
+        if (stride > r->step)
+            r->step = stride;
+    }
     r->columns = (r->w + r->step - 1) / r->step;
     r->rows = (r->h + r->step - 1) / r->step;
     if (r->columns * r->rows > 4194304)
@@ -89,7 +95,7 @@ void capture_screen(Call *c, Output *out, uint16_t *line) {
     bool wait = c->id == T_WaitScreen, unchanged = false;
     char baseline[9];
     const char *since = c->s[ScreenToken];
-    bool info = wait || since || c->n[Detailed] || c->n[ScreenWindow] || c->present[ScreenMode];
+    bool info = wait || since || c->n[MaxWidth] || c->n[Detailed] || c->n[ScreenWindow] || c->present[ScreenMode];
     uint32_t start = TickCount(), limit = (c->n[TimeoutMs] * 60 + 999) / 1000, bytes = 0;
     CaptureRegion r = {0};
     const char *err = region(c, &r);

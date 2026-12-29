@@ -1,6 +1,6 @@
 # Additional native tools for Mac OS 9
 
-[Classic MCP](classic-mcp.md) offers all 58 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The tools in this guide use the short names shown below and accept the optional `target` value `local`. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Classic MCP](classic-mcp.md) offers all 57 tools in the selected LAN mode after **Start Server**. The earlier [SecureMac test build](native-https.md) requires a client certificate and foreground **Allow Control**. The original paired and offline programs keep their 30-tool interfaces. The separate NativeLab HTTP demo still has two read-only tools. The native app serves a single Mac at its connection URL. Omit `target`. `get_status` combines the former `heartbeat` and `get_about` reports. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -16,9 +16,11 @@ Title and process name matching is exact, case-insensitive and accent-sensitive.
 
 ## Automation and development
 
-Classic MCP 0.4.8 adds twelve tools and extends `screenshot`. All operations use the same listener and local controls. Reconnect or refresh tool discovery after upgrading.
+Classic MCP 0.4.9 adds `get_front_state` and `max_width` to the automation and development tools introduced in 0.4.8. All operations use the same listener and local controls. Reconnect or refresh tool discovery after upgrading.
 
 ### Work with the foreground application
+
+Use `get_front_state` for a single observation of the foreground application. Optional `owner` and `title` guards reject an unexpected app or window. The structured result contains `owner`, `title`, `bounds`, `dialog`, static `text`, menu titles in `menus` and accessible `controls`. A foreground app without a visible window returns null title and bounds. Standard checkboxes and radio buttons include their numeric `value`. Editable text is excluded. Custom drawing may be missing. The app can change state after the reply, so use guards again when clicking.
 
 For a save prompt, use a sequence like this. Read the results between steps. Send only the action you intend.
 
@@ -51,6 +53,7 @@ Existing `screenshot` calls still return a PNG image as the first content block.
 | Option | Behavior |
 | --- | --- |
 | `color` | `rgb` (default), `indexed` (216 colors and 32 grays) or `mono` (1-bit luminance threshold). |
+| `max_width` | Optional integer from 1 to 4096 in `screenshot` or `wait_for_screen_change`. The larger of `step` and the source width divided by this limit rounded up becomes the sampling interval on both axes. Read the effective `step` from the result. A 333-pixel region capped at 120 produces 111 pixels. No upscaling. |
 | `step` | Sample every 1, 2 or 4 pixels. A larger step can miss small changes. |
 | `detailed` | Set true for `structuredContent` with the source rectangle, step, signature, total elapsed milliseconds and compressed PNG bytes before base64. This is also included for window, explicit color and conditional requests. Time uses 60 Hz ticks, so very short captures can report zero. |
 | `since` | Pass the eight lowercase hex digits from a prior capture with the same region and step. Unchanged pixels give a text response, `changed:false` and `pngBytes:0`. Changed pixels produce a new image. |
@@ -130,7 +133,7 @@ The [reader](../native/classic/dictionary.c) uses the Resource Manager without l
 
 ## Network information
 
-Call `get_network_info` with `{}` to inspect the current TCP/IP connection on the Mac. It runs on the interface serving MCP. It accepts only the optional local `target`. No packet is sent to a test host. The reply includes a readable summary and `structuredContent`.
+Call `get_network_info` with `{}` to inspect the current TCP/IP connection on the Mac. It runs on the interface serving MCP. No packet is sent to a test host. The reply includes a readable summary and `structuredContent`.
 
 | Field | Meaning |
 | --- | --- |
@@ -171,7 +174,7 @@ Both `get_volumes` and the wait skip offline entries in the [File Manager volume
 
 ## File operations
 
-[File Manager implementation](../native/secure/file_tools.c) uses full HFS paths with colon separators and Mac Roman names. No tool accepts an overwrite option. No delete tool is provided.
+[File Manager implementation](../native/secure/file_tools.c) uses full HFS paths with colon separators and Mac Roman names. Move, rename and copy refuse existing destinations. No delete tool is provided. An explicit `upload_file` overwrite replaces both forks and the incoming type, creator, bundle, custom icon and stationery flags. It preserves the destination file ID. Replacing text with `write_text` or `edit_text` keeps resource data and the existing type and creator.
 
 | Tool | Arguments and behavior |
 | --- | --- |
@@ -186,7 +189,7 @@ Copies use two 16 KiB buffers, with a 128 MiB combined fork limit. The app compa
 
 ## System information
 
-`get_system_info` takes no arguments beyond the optional target. [System reporting](../native/secure/system.c) uses [Gestalt](https://www.ioi-xd.net/os9docs/Gestalt_8h.html) and QuickDraw. It reports Mac OS version, recognized PowerPC model, reported processor code and clock in hertz, physical and logical memory, available temporary memory, mounted disk capacity and free bytes, and active display geometry and depth. Volume indices replace disk names. The limits are 32 volumes and 16 display records. Missing measurements are null. In particular, `TempFreeMem` measures temporary allocation space, so `freePhysicalBytes` is null.
+`get_system_info` takes no arguments. [System reporting](../native/secure/system.c) uses [Gestalt](https://www.ioi-xd.net/os9docs/Gestalt_8h.html) and QuickDraw. It reports Mac OS version, recognized PowerPC model, reported processor code and clock in hertz, physical and logical memory, available temporary memory, mounted disk capacity and free bytes, and active display geometry and depth. Volume indices replace disk names. The limits are 32 volumes and 16 display records. Missing measurements are null. In particular, `TempFreeMem` measures temporary allocation space, so `freePhysicalBytes` is null.
 
 ## Earlier SecureMac tests in the disposable Vega lab
 

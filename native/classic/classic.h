@@ -10,7 +10,9 @@ enum {
     BadCode = -200,
     NoState = -202,
     BadClock = -204,
-    BadChain = -205
+    BadChain = -205,
+    ExpiredCertificate = -206,
+    FutureCertificate = -207
 };
 extern uint8_t unlock_code[CodeBytes];
 typedef struct {
@@ -19,7 +21,7 @@ typedef struct {
     char token[TokenChars + 1];
 } Options;
 extern Options options;
-extern char fingerprint[65];
+extern char fingerprint[65], certificate_end[16];
 bool has_certificate(void);
 
 bool stored_keys(void);

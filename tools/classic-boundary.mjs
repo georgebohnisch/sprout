@@ -86,7 +86,7 @@ if(process.argv[2]==='closed'){
     // valid ping after each group, below the five-failure throttle tested above.
     const path='MCP TLS:Classic MCP';
     const requests=[
-      ['get_dialog_text',{}],['get_menu_state',{menu:'File',item:'Quit'}],
+      ['get_front_state',{}],['get_dialog_text',{}],['get_menu_state',{menu:'File',item:'Quit'}],
       ['click_control',{label:'No Such Button'}],['wait_for_process',{name:'Finder',timeout_ms:0}],
       ['wait_for_file',{path,timeout_ms:0}],['wait_for_screen_change',{width:8,height:8,timeout_ms:0}],
       ['get_application_info',{path}],['get_file_info',{path}],
@@ -130,7 +130,7 @@ if(process.argv[2]==='closed'){
     });
     await assert.rejects(call('get_network_info',{host:'example.invalid'}),{code:-32602});
     console.log('PASS',mode,'get_network_info matches QEMU NIC and private DHCP on',ip);
-    const resp=await call('get_about');
+    const resp=await call('get_status');
     assert.ok(!resp.isError && /Mac OS 9\.2\.1/.test(resp.content[0].text));
     if(encrypted){
       const pem=await call('read_text',{path:'Untitled:Desktop Folder:ClassicMCP.pem'});
@@ -140,5 +140,5 @@ if(process.argv[2]==='closed'){
       assert.deepEqual(new X509Certificate(text).raw,new X509Certificate(readPrivate(dir,'ca.crt')).raw);
     }
   }finally{await close();}
-  console.log('PASS routes and about'+(encrypted?', exported public CA matches verified TLS root':''));
+  console.log('PASS routes and status'+(encrypted?', exported public CA matches verified TLS root':''));
 }

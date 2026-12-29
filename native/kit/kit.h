@@ -24,57 +24,70 @@ bool kit_remote(char *input, size_t length, Output *out);
 bool bench_consent(void);
 bool kit_fixture(char *input, size_t length, Output *out);
 #endif
+/* Permanent journal IDs. Never reuse or renumber a released item. */
 enum ToolID {
-    T_Targets,
-    T_Ping,
-    T_Heartbeat,
-    T_AboutMac,
-    T_Screen,
-    T_Processes,
-    T_Windows,
-    T_FrontWindow,
-    T_Menus,
-    T_MenuItems,
-    T_MenuSelect,
-    T_Move,
-    T_Click,
-    T_Drag,
-    T_Key,
-    T_TypeText,
-    T_GetClip,
-    T_SetClip,
-    T_Launch,
-    T_Activate,
-    T_QuitApp,
-    T_AppleEventTool,
-    T_OpenDocument,
-    T_Volumes,
-    T_Folder,
-    T_CreateFolder,
-    T_ReadText,
-    T_WriteText,
-    T_Upload,
-    T_Download,
+    T_Targets = 0,
+    T_Ping = 1,
+    T_Heartbeat = 2,
+    T_AboutMac = 3,
+    T_Screen = 4,
+    T_Processes = 5,
+    T_Windows = 6,
+    T_FrontWindow = 7,
+    T_Menus = 8,
+    T_MenuItems = 9,
+    T_MenuSelect = 10,
+    T_Move = 11,
+    T_Click = 12,
+    T_Drag = 13,
+    T_Key = 14,
+    T_TypeText = 15,
+    T_GetClip = 16,
+    T_SetClip = 17,
+    T_Launch = 18,
+    T_Activate = 19,
+    T_QuitApp = 20,
+    T_AppleEventTool = 21,
+    T_OpenDocument = 22,
+    T_Volumes = 23,
+    T_Folder = 24,
+    T_CreateFolder = 25,
+    T_ReadText = 26,
+    T_WriteText = 27,
+    T_Upload = 28,
+    T_Download = 29,
 #ifdef KIT_HTTPS
-    T_WaitWindow,
-    T_WaitDialog,
-    T_Controls,
-    T_Search,
-    T_MoveFile,
-    T_RenameFile,
-    T_CopyFile,
-    T_System,
+    T_WaitWindow = 30,
+    T_WaitDialog = 31,
+    T_Controls = 32,
+    T_Search = 33,
+    T_MoveFile = 34,
+    T_RenameFile = 35,
+    T_CopyFile = 36,
+    T_System = 37,
 #ifdef CLASSIC_MCP
-    T_WaitVolume,
-    T_Network,
-    T_ExecuteScript, /* Append only. Tool numbers are stored in the on-disk journal. */
-    T_Dictionary,
-    T_Extensions,
-    T_ControlPanels,
-    T_ScriptingAdditions,
-    T_Fonts,
-    T_ClickControl, T_DialogText, T_WaitProcess, T_WaitFile, T_WaitScreen, T_MenuState,
-    T_FileInfo, T_Resources, T_Resource, T_AppInfo, T_EditText, T_Compare,
+    T_WaitVolume = 38,
+    T_Network = 39,
+    T_ExecuteScript = 40,
+    T_Dictionary = 41,
+    T_Extensions = 42,
+    T_ControlPanels = 43,
+    T_ScriptingAdditions = 44,
+    T_Fonts = 45,
+    T_ClickControl = 46,
+    T_DialogText = 47,
+    T_WaitProcess = 48,
+    T_WaitFile = 49,
+    T_WaitScreen = 50,
+    T_MenuState = 51,
+    T_FileInfo = 52,
+    T_Resources = 53,
+    T_Resource = 54,
+    T_AppInfo = 55,
+    T_EditText = 56,
+    T_Compare = 57,
+    T_FrontState = 58,
+    T_Status = 59,
 #endif
 #endif
     ToolCount
@@ -126,14 +139,14 @@ enum Field {
     ScriptSource,
     Detailed,
     Label, ProcessState, FileState, StableMs, ScreenWindow, ScreenMode, ScreenToken,
-    ResourceType, ResourceID, OldText, NewText,
+    ResourceType, ResourceID, OldText, NewText, MaxWidth,
 #endif
     FieldCount
 };
 typedef struct {
     const char *name, *description;
     bool read, destructive;
-    int fields[12]; /* positive = required, negative = optional */
+    int fields[13]; /* positive = required, negative = optional */
 } Tool;
 extern const Tool tools[ToolCount];
 struct yyjson_val;
@@ -165,6 +178,8 @@ void wait_for_item(Call *, Output *);
 void developer_tool(Call *, Output *, uint8_t *work);
 void menu_state(Call *, Output *);
 const char *control_point(Call *, bool verify);
+void front_state(Call *, Output *, uint8_t *buffer);
+size_t sampled_menus(uint8_t *dest, size_t capacity, bool *truncated);
 void dialog_text(Call *, Output *, uint8_t *buffer);
 bool screen_window(Call *, int *x, int *y, int *width, int *height);
 void png_options(int mode);

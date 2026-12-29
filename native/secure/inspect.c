@@ -10,6 +10,9 @@ typedef struct {
     Str255 label;
     const char *kind;
     bool enabled, visible;
+#ifdef CLASSIC_MCP
+    int16_t value;
+#endif
 } ItemView;
 static struct {
     Str255 owner, title;
@@ -58,6 +61,10 @@ static void capture(ControlHandle h, WindowPtr w, Point origin, const char *type
     v->enabled = enabled && (*h)->contrlHilite != 255;
     v->visible = (*h)->contrlVis != 0;
     v->kind = type;
+#ifdef CLASSIC_MCP
+    if (type)
+        v->value = (*h)->contrlValue;
+#endif
     if (type) {
         size_t n = (*h)->contrlTitle[0] + 1;
         if ((size_t)GetHandleSize((Handle)h) >= offsetof(ControlRecord, contrlTitle) + n)
@@ -201,13 +208,17 @@ static bool snapshot(Call *c, uint8_t *message, size_t *length) {
         view.windowIdentity = (uintptr_t)w;
         if (message && view.dialog)
             copy_message(w, message, length, params);
-        if (c->id == T_ClickControl)
+        if (c->id == T_ClickControl || c->id == T_FrontState)
             controls(w);
 #endif
         if (c->id == T_Controls)
             controls(w);
         return true;
     }
+#ifdef CLASSIC_MCP
+    if (c->id == T_FrontState && !c->s[Title] && !w)
+        return true; /* Finder can own the menu bar with no open windows. */
+#endif
     return false;
 }
 static void bounds(Output *out, Rect r) {
@@ -216,6 +227,33 @@ static void bounds(Output *out, Rect r) {
 }
 static const char *flag(bool value) {
     return value ? "true" : "false";
+}
+static void control_list(Output *out) {
+    puts_json(out, ",\"controls\":[");
+    for (int i = 0; i < view.count && !out->failed; i++) {
+        ItemView *v = view.items + i;
+        if (i)
+            puts_json(out, ",");
+        puts_json(out, "{\"type\":");
+        if (v->kind) {
+            print_json(out, "\"%s\",\"label\":", v->kind);
+            quote_mac(out, v->label + 1, v->label[0]);
+        } else
+            puts_json(out, "null,\"label\":null");
+#ifdef CLASSIC_MCP
+        if (v->kind && (!strcmp(v->kind, "checkbox") || !strcmp(v->kind, "radio")))
+            print_json(out, ",\"value\":%d", v->value);
+#endif
+        print_json(out, ",\"visible\":%s,\"enabled\":%s,\"bounds\":", flag(v->visible),
+                   flag(v->enabled));
+        bounds(out, v->bounds);
+        puts_json(out, "}");
+    }
+    print_json(
+        out,
+        "],\"truncated\":%s,\"omitted\":%d,\"limitations\":\"Standard buttons only. Custom drawing "
+        "and edit text are not inspected. Unknown definitions have null type and label.\"",
+        flag(view.truncated), view.omitted);
 }
 void inspect_window(Call *c, Output *out) {
     bool inspect = c->id == T_Controls;
@@ -261,29 +299,8 @@ void inspect_window(Call *c, Output *out) {
     quote_mac(out, view.title + 1, view.title[0]);
     print_json(out, ",\"dialog\":%s,\"bounds\":", flag(view.dialog));
     bounds(out, view.bounds);
-    if (inspect) {
-        puts_json(out, ",\"controls\":[");
-        for (int i = 0; i < view.count && !out->failed; i++) {
-            ItemView *v = view.items + i;
-            if (i)
-                puts_json(out, ",");
-            puts_json(out, "{\"type\":");
-            if (v->kind) {
-                print_json(out, "\"%s\",\"label\":", v->kind);
-                quote_mac(out, v->label + 1, v->label[0]);
-            } else
-                puts_json(out, "null,\"label\":null");
-            print_json(out, ",\"visible\":%s,\"enabled\":%s,\"bounds\":", flag(v->visible),
-                       flag(v->enabled));
-            bounds(out, v->bounds);
-            puts_json(out, "}");
-        }
-        print_json(
-            out,
-            "],\"truncated\":%s,\"omitted\":%d,\"limitations\":\"Standard buttons only. Custom drawing "
-            "and edit text are not inspected. Unknown definitions have null type and label.\"",
-            flag(view.truncated), view.omitted);
-    }
+    if (inspect)
+        control_list(out);
     puts_json(out, "}");
 }
 
@@ -328,6 +345,53 @@ const char *control_point(Call *c, bool verify) {
         c->n[Y] = p.v;
     }
     return NULL;
+}
+
+/* One foreground sample. Copy both the dialog and the menu titles into
+   the shared transfer scratch before the first write can yield to another app. */
+void front_state(Call *c, Output *out, uint8_t *buffer) {
+    size_t length = 0;
+    if (!snapshot(c, buffer, &length)) {
+        error_result(out, "Cannot sample matching foreground application and window");
+        return;
+    }
+    size_t menus = sampled_menus(buffer + length, KitBlock - length, &view.truncated);
+    puts_json(out, "\"content\":[{\"type\":\"text\",\"text\":\"");
+    escape_mac(out, view.owner + 1, view.owner[0]);
+    if (view.title[0]) {
+        puts_json(out, " | ");
+        escape_mac(out, view.title + 1, view.title[0]);
+    }
+    if (length) {
+        puts_json(out, "\\n");
+        escape_mac(out, buffer, length);
+    }
+    puts_json(out, "\"}],\"structuredContent\":{\"owner\":");
+    quote_mac(out, view.owner + 1, view.owner[0]);
+    puts_json(out, ",\"title\":");
+    if (view.windowIdentity)
+        quote_mac(out, view.title + 1, view.title[0]);
+    else
+        puts_json(out, "null");
+    puts_json(out, ",\"bounds\":");
+    if (view.windowIdentity)
+        bounds(out, view.bounds);
+    else
+        puts_json(out, "null");
+    print_json(out, ",\"dialog\":%s,\"text\":", flag(view.dialog));
+    quote_mac(out, buffer, length);
+    puts_json(out, ",\"menus\":[");
+    for (size_t i = 0; i < menus; ) {
+        const uint8_t *name = buffer + length + i;
+        if (i)
+            puts_json(out, ",");
+        quote_mac(out, name + 1, *name);
+        i += 1 + *name;
+    }
+    puts_json(out, "]");
+    control_list(out);
+    puts_json(out, "}");
+    memset(buffer, 0, length + menus);
 }
 
 void dialog_text(Call *c, Output *out, uint8_t *buffer) {

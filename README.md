@@ -1,6 +1,6 @@
 # <img src="assets/fruit/bondi-blue-32.png" alt="" width="32" height="32"> Classic MCP
 
-Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **58 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
+Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](https://modelcontextprotocol.io/) client. One native application serves **57 tools** for inspecting the screen, controlling applications, transferring files and editing source code. Connect directly over Streamable HTTP or HTTPS. The Mac runs the tools itself, with no shared folder, Python process or helper on the client computer.
 
 [Install](#install) · [Connect](#connect-a-local-client) · [Tools](#tools) · [Build](#build-from-source) · [Test](#tests) · [Detailed guide](docs/classic-mcp.md)
 
@@ -10,7 +10,7 @@ Control a PowerPC Mac running Mac OS 9 from a local [Model Context Protocol](htt
 
 ## Install
 
-1. Use the key-free **`ClassicMCP-0.4.8.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
+1. Use the key-free **`ClassicMCP-0.4.9.bin`** from a verified build or [make a local package](#build-from-source). No public binary is distributed by this checkout.
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Classic MCP**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
 4. When upgrading, disable **Launch at startup** in the previous copy before quitting it. Re-enable it in the new copy if desired. Existing default-port settings, trust and request history carry forward. [Upgrade and rollback notes](docs/classic-mcp.md#upgrading-to-048).
@@ -29,6 +29,8 @@ Stop the server before editing. **OK** saves, **Cancel** discards edits. Start a
 | Use HTTPS | Off | Set up a per-installation identity, export the public CA and verify its displayed fingerprint. Only the selected transport listens. |
 | Require bearer token | Off | Supply a unique 32-digit hexadecimal token or generate one after key setup. Use the Authorization header on every request. HTTP exposes tokens to observers. |
 | Launch at startup | Off | Installs a Finder alias in Startup Items. The app opens with the server stopped. |
+
+Preferences shows the certificate expiry date. To renew, choose **Replace Keys…**, supply fresh random input and click **OK**. Export the new public CA and [verify it on each client](docs/classic-mcp.md#client-trust). For a clock warning, correct the Mac’s date and time zone first and choose **Retry Clock**. Command-L starts or stops the server from Server Status. Command-S has no server action.
 
 **Window → Request Log** (Command-2) shows each request’s time, client IP, tool and outcome. Start leaves the log closed unless you already opened it. Double-click a row for the body or exact error. Accepted bodies are recorded in plaintext on the Mac even while the window is hidden. They can contain uploaded files, typed text and AppleScript source. Keep secrets out of scripts. Headers and rejected bodies are excluded. History survives quit until you confirm **Clear Log**. [Storage, privacy and recovery](docs/classic-mcp.md#server-status-and-request-log).
 
@@ -53,9 +55,11 @@ The QEMU tests use the official TypeScript MCP client. CLI examples describe con
 - “After I click Mount, wait for the new CD to appear and list its top-level files.”
 - “In the folder I specify, find files created by SimpleText. Copy one to an unused name and verify both fork lengths.”
 
-For example, a client can call `screenshot` with `{"step":4}`, then `screenshot` with `{"x":16,"y":48,"width":320,"height":120}` for detail. Use full-resolution coordinates for input even after a preview.
+For example, a client can call `screenshot` with `{"max_width":320,"color":"indexed"}`, then `screenshot` with `{"x":16,"y":48,"width":320,"height":120}` for detail. Use full-resolution coordinates for input even after a preview.
 
 ## Tools
+
+**Upgrading to 0.4.9** — Refresh the catalog. Use `get_status` for the former `heartbeat` and `get_about` calls. Each URL identifies one Mac, so remove `list_targets` and all `target` arguments. `ping` still returns `pong`.
 
 The short names below match `tools/list`. The [native descriptors](native/kit/schema.c) specify the exact inputs. Clients can add their own namespace.
 
@@ -63,10 +67,8 @@ The short names below match `tools/list`. The [native descriptors](native/kit/sc
 
 | Tool | Purpose |
 | --- | --- |
-| `list_targets` | Identify the one local Mac served by this application. |
 | `ping` | Check that the server can dispatch a tool. |
-| `heartbeat` | Check the front app, memory, uptime, screen and pointer. |
-| `get_about` | Get the Mac OS version, machine ID, RAM and display mode. |
+| `get_status` | Check the Mac OS version, front app, memory, uptime, screen and pointer. |
 | `get_system_info` | Inspect reported CPU, clock, memory, disks and displays. Unavailable values are null. |
 | `get_network_info` | Read the active IPv4 address, subnet mask, gateway, primary DNS, MAC address, MTU and DHCP details. [Fields and limits](docs/native-extensions.md#network-information) |
 | `list_processes` | List running applications, creator codes and memory use. |
@@ -75,9 +77,10 @@ The short names below match `tools/list`. The [native descriptors](native/kit/sc
 
 | Tool | Purpose |
 | --- | --- |
-| `screenshot` | Capture a screen, rectangle or visible front window. Use `step` 2 or 4, `mono` or `indexed` color, or skip unchanged images. |
+| `screenshot` | Capture a screen, rectangle or visible front window. Use `max_width`, `step` 2 or 4, `mono` or `indexed` color, or skip unchanged images. |
 | `wait_for_screen_change` | Wait for sampled pixels to change without sending another PNG. |
 | `list_windows` | List visible foreground windows and bounds. |
+| `get_front_state` | Read the front app, window, menu titles, standard controls and static dialog text in one call. |
 | `get_front_window` | Identify the front process and its front visible window. |
 | `wait_for_window` | Wait for an optional exact owner and title with a bounded timeout. |
 | `wait_for_dialog` | Wait for a standard foreground dialog. |
@@ -209,7 +212,7 @@ tools/kit-test.sh
 "$TEST_PYTHON" -IB tests/classic_icons.py
 ```
 
-Host tests cover resource map parsing, exact text edits, inventory paging, filtering, version parsing, AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python unit suite covers the historical paired implementation. QEMU exercises the guest UI, all 58 native tools in four transport and authentication combinations, startup and persistent state. The lab requires an independent certificate fingerprint check. A [separate volume test](docs/classic-mcp.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
+Host tests cover resource map parsing, exact text edits, inventory paging, filtering, version parsing, AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python unit suite covers the historical paired implementation. QEMU exercises the guest UI, all 57 native tools in four transport and authentication combinations, startup and persistent state. The lab requires an independent certificate fingerprint check. A [separate volume test](docs/classic-mcp.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
 
 ## Troubleshooting
 

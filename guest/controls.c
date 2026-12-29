@@ -523,6 +523,44 @@ static void windows(bool first) {
 }
 
 #ifdef CLASSIC_MCP
+/* Uses the same sample as foreground_windows(). Pack Pascal strings before
+   yielding, retaining no application pointers in the result. */
+size_t sampled_menus(uint8_t *dest, size_t capacity, bool *truncated) {
+    Handle bar = job.menus;
+    if (!bar || !*bar || GetHandleSize(bar) < 6) {
+        *truncated = true;
+        return 0;
+    }
+    int8_t state = HGetState(bar);
+    HLock(bar);
+    size_t used = 0;
+    int bytes = *(uint16_t *)*bar;
+    for (int off = 6; off <= bytes; off += 6) {
+        if (off + 6 > GetHandleSize(bar) || off > 6 * 32) {
+            *truncated = true;
+            break;
+        }
+        MenuHandle menu;
+        memcpy(&menu, *bar + off, sizeof menu);
+        if (!menu || !*menu)
+            continue;
+        const Byte *title = (*menu)->menuData;
+        if (title[0] && title[1] == 0x14)
+            title = (const Byte *)"\005Apple";
+        else if (!title[0] || title[1] < 32)
+            continue;
+        size_t n = 1 + title[0];
+        if (n > capacity - used) {
+            *truncated = true;
+            break;
+        }
+        memcpy(dest + used, title, n);
+        used += n;
+    }
+    HSetState(bar, state);
+    return used;
+}
+
 /* Sample the installed menu bar without starting MenuSelect tracking. */
 void menu_state(Call *c, Output *out) {
     Str255 wanted, item;

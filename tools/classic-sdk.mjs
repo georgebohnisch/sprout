@@ -23,23 +23,23 @@ try{
   const info=client.getServerVersion();
   assert.equal(info?.name,'ClassicMCP');
   assert.equal(info.title,'Classic MCP');
-  assert.equal(info.version,'0.4.8');
+  assert.equal(info.version,'0.4.9');
   const {tools}=await client.listTools();
-  assert.equal(tools.length,58);
-  assert.equal(new Set(tools.map(t=>t.name)).size,58);
+  assert.equal(tools.length,57);
+  assert.equal(new Set(tools.map(t=>t.name)).size,57);
   assert.ok(tools.every(t=>!t.name.startsWith('classic_mac_')));
   for(const name of ['list_extensions','list_control_panels','list_scripting_additions','list_fonts']){
     const tool=tools.find(t=>t.name===name);
     assert.ok(tool.annotations.readOnlyHint && !tool.annotations.destructiveHint);
     const schema=tool.inputSchema;
     assert.deepEqual(schema.required,[]);
-    assert.deepEqual(Object.keys(schema.properties),['name','detailed','offset','limit','target']);
+    assert.deepEqual(Object.keys(schema.properties),['name','detailed','offset','limit']);
     assert.equal(schema.additionalProperties,false);
     assert.deepEqual(schema.properties.detailed,{type:'boolean',default:false});
     assert.equal(schema.properties.name.maxLength,name==='list_fonts'?255:31);
     assert.equal(schema.properties.limit.maximum,32);
   }
-  for(const name of ['click_control','get_dialog_text','wait_for_process','wait_for_file',
+  for(const name of ['get_front_state','click_control','get_dialog_text','wait_for_process','wait_for_file',
           'wait_for_screen_change','get_menu_state','get_application_info','get_file_info',
           'list_resources','get_resource','edit_text','compare_files']){
     const tool=tools.find(t=>t.name===name);
@@ -51,6 +51,10 @@ try{
   const screen=tools.find(t=>t.name==='screenshot').inputSchema;
   assert.deepEqual(screen.properties.color.enum,['rgb','mono','indexed']);
   assert.deepEqual(screen.required,[]);
+  assert.equal(screen.properties.max_width.maximum,4096);
+  assert.equal(screen.properties.max_width.minimum,1);
+  assert.ok(tools.every(t=>!('target' in t.inputSchema.properties)));
+  assert.ok(tools.some(t=>t.name==='get_status'));
   const script=tools.find(t=>t.name==='execute_applescript');
   assert.equal(script.annotations.destructiveHint,true);
   assert.equal(script.annotations.readOnlyHint,false);
@@ -63,7 +67,7 @@ try{
   const network=tools.find(t=>t.name==='get_network_info');
   assert.equal(network.annotations.readOnlyHint,true);
   assert.equal(network.annotations.destructiveHint,false);
-  assert.deepEqual(Object.keys(network.inputSchema.properties),['target']);
+  assert.deepEqual(Object.keys(network.inputSchema.properties),[]);
   assert.equal(network.inputSchema.additionalProperties,false);
   const volume=tools.find(t=>t.name==='wait_for_volume');
   assert.equal(volume.annotations.readOnlyHint,true);
@@ -79,5 +83,5 @@ try{
   assert.deepEqual(catalog.sort(),tools.map(t=>t.name).sort(),'README vs tools/list');
   const response=await client.callTool({name:'ping',arguments:{}});
   assert.equal(response.content[0].text,'pong');
-  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 58 tools and pong');
+  console.log('PASS',mode,'stock SDK transport, no client certificate, README matches 57 tools and pong');
 }finally{await client.close();}

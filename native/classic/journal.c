@@ -28,6 +28,14 @@ static uint32_t checksum(const LogRow *row) {
     crypto_blake2b((uint8_t *)&sig, sizeof sig, (const uint8_t *)row, offsetof(LogRow, check));
     return sig;
 }
+static bool valid_row(const LogRow *r, unsigned ordinal) {
+    /* Newer clients can add tools without changing the record layout. */
+    return r->file && r->file <= ordinal + 1 && r->stored <= KitLimit &&
+           (!r->stored || r->stored == r->bytes) && r->diagnostic < ErrorBytes &&
+           (!r->diagnostic || r->result >= LogInvalid) &&
+           r->end >= (uint32_t)HeaderBytes + r->stored + r->diagnostic && r->end <= LOG_FILE_MAX &&
+           r->result <= LogFailed && r->check == checksum(r);
+}
 int journal_rows(unsigned first, unsigned n, LogRow *out) {
     if (directory == -1 || first > rows || n > rows - first)
         return InvalidLog;
@@ -36,11 +44,7 @@ int journal_rows(unsigned first, unsigned n, LogRow *out) {
         return err;
     for (unsigned i = 0; i < n; i++) {
         const LogRow *r = out + i;
-        if (!r->file || r->file > first + i + 1 || r->stored > KitLimit ||
-            (r->stored && r->stored != r->bytes) || r->diagnostic >= ErrorBytes ||
-            (r->diagnostic && r->result < LogInvalid) ||
-            r->end < (uint32_t)HeaderBytes + r->stored + r->diagnostic || r->end > LOG_FILE_MAX ||
-            r->kind >= LogToolBase + ToolCount || r->result > LogFailed || r->check != checksum(r))
+        if (!valid_row(r, first + i))
             return InvalidLog;
     }
     return 0;
@@ -57,24 +61,39 @@ int journal_open(unsigned *count) {
     fault = log_open_file(&directory, 0, true, &size);
     if (fault)
         return fault;
-    if (size < HeaderBytes || (size - HeaderBytes) % sizeof(LogRow))
+    if (size < HeaderBytes)
         return fault = InvalidLog;
+    uint32_t indexSize = size;
     rows = (size - HeaderBytes) / sizeof(LogRow);
-    if (rows) {
-        LogRow last;
-        fault = journal_rows(rows - 1, 1, &last);
-        if (fault)
+    /* A crash can leave one torn final write. Check its predecessor before
+       shortening either file. Never turn an I/O or header error into a trim. */
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        LogRow last = {0};
+        if (rows && (fault = log_read_at(directory, index_at(rows - 1), &last, sizeof last)))
             return fault;
-        segment = last.file;
-        end = last.end;
+        if (!rows || valid_row(&last, rows - 1)) {
+            segment = rows ? last.file : 1;
+            end = rows ? last.end : HeaderBytes;
+            fault = log_open_file(&data, segment, !rows, &size);
+            if (fault)
+                return fault;
+            if (size >= end) {
+                if (indexSize != index_at(rows))
+                    fault = log_trim(directory, index_at(rows));
+                if (!fault && size > end)
+                    fault = log_trim(data, end);
+                if (!fault)
+                    *count = rows;
+                return fault;
+            }
+            if ((fault = finish(&data)))
+                return fault;
+        }
+        if (!rows || attempt || indexSize != index_at(rows))
+            return fault = InvalidLog;
+        --rows;
     }
-    *count = rows;
-    fault = log_open_file(&data, segment, !rows, &size);
-    if (!fault && size < end)
-        fault = InvalidLog;
-    if (!fault && size > end)
-        fault = log_trim(data, end); /* incomplete append */
-    return fault;
+    return fault = InvalidLog;
 }
 static int read_data(const LogRow *row, uint32_t at, void *dest, unsigned length) {
     if (at < HeaderBytes || at > row->end || length > row->end - at || row->check != checksum(row))
@@ -123,9 +142,11 @@ int journal_add(LogRow *row, const void *raw, unsigned n, const char *reason) {
         int err = log_open_file(&next, segment + 1, true, &size);
         if (err)
             return err;
-        if (size != HeaderBytes) {
+        /* This validated segment can contain an unindexed first write left
+           behind by an interruption at rollover. No committed row uses it. */
+        if (size != HeaderBytes && (err = log_trim(next, HeaderBytes))) {
             log_close_file(next);
-            return InvalidLog;
+            return err;
         }
         if ((err = finish(&data))) {
             log_close_file(next);
@@ -155,14 +176,29 @@ int journal_add(LogRow *row, const void *raw, unsigned n, const char *reason) {
     end += total;
     return 0;
 }
+/* User-confirmed reset is also the recovery path for a faulted index.
+   Validate ownership of the index and contiguous segments before changing
+   anything. Re-open each by number, never touch arbitrary or foreign files. */
 int journal_clear(void) {
-    if (fault)
-        return fault;
-    /* All filenames and headers must match this app before truncating.
-       Leave valid empty files for reuse. Never delete by wildcard. */
-    int err = 0;
-    for (uint32_t i = 1; i < segment; i++) {
-        uint32_t size;
+    int err = journal_close();
+    if (err)
+        return fault = err;
+    uint32_t size, last = 0;
+    if ((err = log_open_file(&directory, 0, false, &size)))
+        return fault = err;
+    for (;;) {
+        LogFile fd;
+        err = log_open_file(&fd, last + 1, false, &size);
+        if (err == -43) /* fnfErr: normal end of the sequence */
+            break;
+        if (err || (err = log_close_file(fd)))
+            return fault = err;
+        ++last;
+    }
+    if ((err = log_trim(directory, HeaderBytes)))
+        return fault = err;
+    rows = 0;
+    for (uint32_t i = last; i; --i) {
         LogFile fd;
         if ((err = log_open_file(&fd, i, false, &size)))
             return fault = err;
@@ -171,8 +207,6 @@ int journal_clear(void) {
         if (err || closeErr)
             return fault = err ? err : closeErr;
     }
-    if ((err = log_trim(data, HeaderBytes)) || (err = log_trim(directory, HeaderBytes)))
-        return fault = err;
     if ((err = journal_close()))
         return fault = err;
     unsigned count;

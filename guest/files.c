@@ -233,6 +233,7 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
     OSType type = num(r, 1), creator = num(r, 2);
     int expected = 7;
 #ifdef CLASSIC_MCP
+    FInfo prior = {0};
     const HFileInfo *original = NULL;
     if (plain && r->count == 8 && r->len[7] == sizeof(HFileInfo)) {
         expected = 8;
@@ -260,6 +261,13 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
             fail("File required", e);
             return;
         }
+#ifdef CLASSIC_MCP
+        prior = pb.hFileInfo.ioFlFndrInfo;
+        if (!plain && (prior.fdFlags & 0x8000)) {
+            fail("Cannot overwrite an alias", paramErr);
+            return;
+        }
+#endif
         if (plain) {
             type = pb.hFileInfo.ioFlFndrInfo.fdType;
             creator = pb.hFileInfo.ioFlFndrInfo.fdCreator;
@@ -305,6 +313,38 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
 #endif
     if (!err)
         err = exists ? FSpExchangeFiles(dst, &tmp) : FSpRename(&tmp, dst->name);
+#ifdef CLASSIC_MCP
+    /* Exchange replaces both forks but preserves the destination's catalog
+       identity. Apply only the upload's supported Finder fields. Keep the
+       original forks until the catalog change has been read back. */
+    if (!err && exists && !plain) {
+        FInfo info = prior;
+        info.fdType = type;
+        info.fdCreator = creator;
+        info.fdFlags = (prior.fdFlags & ~0x2C00) | (flags & 0x2C00);
+        err = FSpSetFInfo(dst, &info);
+        if (!err)
+            err = FSpGetFInfo(dst, &info);
+        if (!err && (info.fdType != type || info.fdCreator != creator ||
+                     ((info.fdFlags ^ flags) & 0x2C00)))
+            err = ioErr;
+        if (err) {
+            int rollback = FSpExchangeFiles(dst, &tmp);
+            if (rollback) {
+                char message[96];
+                snprintf(message, sizeof message, "Finder info failed. Original forks remain in %.*s",
+                         (int)tmp.name[0], (char *)tmp.name + 1);
+                fail(message, rollback);
+                return;
+            }
+            rollback = FSpSetFInfo(dst, &prior);
+            if (rollback) {
+                fail("Original forks restored. Check Finder info and staging file", rollback);
+                return;
+            }
+        }
+    }
+#endif
     if (err || exists) {
         int cleanup = FSpDelete(&tmp);
         if (!err && cleanup) {

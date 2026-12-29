@@ -49,6 +49,9 @@ target_compile_definitions(${APP} PRIVATE KIT_HTTPS=1 YYJSON_DISABLE_INCR_READER
     YYJSON_DISABLE_UNALIGNED_MEMORY_ACCESS=1)
 target_link_libraries(${APP} kit_z tls OpenTransportLib OpenTptInternetLib)
 if(CLASSIC_MCP)
+    # Retro68 tracks the Rez file but not the version header it includes.
+    add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/confirm.r.rsrc.bin" APPEND
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../classic/version.h")
     target_include_directories(${APP} PRIVATE ${MONO})
     target_compile_definitions(${APP} PRIVATE CLASSIC_MCP=1)
 endif()

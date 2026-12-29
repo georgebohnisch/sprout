@@ -18,7 +18,7 @@ static mbedtls_x509_crt server, issuer;
 static uint8_t seed[CodeBytes];
 uint8_t unlock_code[CodeBytes];
 Options options;
-char fingerprint[65];
+char fingerprint[65], certificate_end[16];
 static bool cleared;
 typedef struct {
     int32_t latitude, longitude;
@@ -122,6 +122,10 @@ int load_options(void) {
     if (FindFolder(-32768, kPreferencesFolderType, true, &volume, &folder))
         return NoState;
     int e = FSMakeFSSpec(volume, folder, filename, &file);
+    /* Losing an existing profile while reloading a cancelled draft must
+       never be interpreted as a fresh HTTP installation. */
+    if (existing && e)
+        return NoState;
     existing = !e;
     crypto_wipe(&profile, sizeof profile);
     crypto_wipe(&options, sizeof options);
@@ -365,8 +369,15 @@ int load_identity(void) {
     if (e)
         return e;
     uint32_t flags = 0;
-    if (mbedtls_x509_crt_verify(&server, &issuer, NULL, CLASSIC_HOST, &flags, NULL, NULL) || flags)
+    snprintf(certificate_end, sizeof certificate_end, "%04d-%02d-%02d", server.valid_to.year,
+             server.valid_to.mon, server.valid_to.day);
+    if (mbedtls_x509_crt_verify(&server, &issuer, NULL, CLASSIC_HOST, &flags, NULL, NULL) || flags) {
+        if (flags == MBEDTLS_X509_BADCERT_EXPIRED)
+            return ExpiredCertificate;
+        if (flags == MBEDTLS_X509_BADCERT_FUTURE)
+            return FutureCertificate;
         return BadChain;
+    }
     uint8_t digest[32];
     size_t bytes;
     if (psa_hash_compute(PSA_ALG_SHA_256, profile.root, profile.rootLen, digest, sizeof digest,
@@ -399,6 +410,7 @@ void free_identity(void) {
     mbedtls_psa_crypto_free();
     cleared = false;
     remaining = 0;
+    certificate_end[0] = 0;
     crypto_wipe(fingerprint, sizeof fingerprint);
     crypto_wipe(&profile, sizeof profile);
     crypto_wipe(&options, sizeof options);

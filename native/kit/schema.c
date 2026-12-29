@@ -16,9 +16,9 @@ const Tool tools[ToolCount] = {
     [T_AboutMac] = {"get_about", "Read system version, machine ID, RAM and display mode.", READ, {0}},
 #ifdef CLASSIC_MCP
     [T_Screen] = {"screenshot", "PNG of main screen, region, or window=true for the visible front window. "
-                  "Use step 2 or 4 for previews. detailed adds signature, bounds, time and PNG bytes. "
+                  "Use max_width for a bounded preview or step 2 or 4. detailed adds signature, bounds, time and PNG bytes. "
                   "Pass the same signature as since to skip unchanged images.",
-                  READ, {-X,-Y,-Width,-Height,-Step,-ScreenWindow,-Owner,-Title,-ScreenMode,-ScreenToken,-Detailed}},
+                  READ, {-X,-Y,-Width,-Height,-Step,-ScreenWindow,-Owner,-Title,-ScreenMode,-ScreenToken,-Detailed,-MaxWidth}},
 #else
     [T_Screen] =
         {"screenshot",
@@ -183,7 +183,7 @@ const Tool tools[ToolCount] = {
     [T_WaitScreen] = {"wait_for_screen_change", "Wait for sampled pixels to change. Supply a screenshot "
                       "signature as since with the same region and step, or start a new baseline. "
                       "Returns a signature without image data.",
-                      READ, {-X, -Y, -Width, -Height, -Step, -ScreenWindow, -Owner, -Title, -ScreenToken, -TimeoutMs}},
+                      READ, {-X, -Y, -Width, -Height, -Step, -ScreenWindow, -Owner, -Title, -ScreenToken, -TimeoutMs, -MaxWidth}},
     [T_MenuState] = {"get_menu_state", "Inspect the current enabled state, checkmark and shortcut of one "
                      "exact item on a foreground menu. Optional owner guard.", READ, {Menu, Item, -Owner}},
     [T_FileInfo] = {"get_file_info", "Inspect an HFS file's Finder metadata, dates and both fork sizes.", READ, {Path}},
@@ -197,6 +197,10 @@ const Tool tools[ToolCount] = {
     [T_EditText] = {"edit_text", "Replace exactly one literal old_text in a Mac Roman TEXT file up to "
                     "32 KiB. Preserve the resource fork. Missing or ambiguous matches fail.", CHANGE,
                     {Path, OldText, NewText}},
+    [T_Status] = {"get_status", "Read Mac OS version, foreground app, memory, uptime, display and pointer.",
+                  READ, {0}},
+    [T_FrontState] = {"get_front_state", "One foreground sample: app, window, dialog message, standard "
+                      "controls and menu titles. Optional owner/title guards. No editable text.", READ, {-Owner, -Title}},
     [T_Compare] = {"compare_files", "Compare data and resource forks byte for byte at two HFS paths. "
                    "Reports each fork separately.", READ, {SourcePath, DestPath}},
 #endif
@@ -211,7 +215,7 @@ static const char *names[FieldCount] = {
 #ifdef CLASSIC_MCP
     "state", "previous_names", "source", "detailed",
     "label", "state", "state", "stable_ms", "window", "color", "since",
-    "resource_type", "id", "old_text", "new_text",
+    "resource_type", "id", "old_text", "new_text", "max_width",
 #endif
 };
 #define STR "\"type\":\"string\""
@@ -225,6 +229,8 @@ static const char *schema(enum ToolID t, int f) {
         return STR ",\"enum\":[\"running\",\"exited\"],\"default\":\"running\"";
     case FileState:
         return STR ",\"enum\":[\"exists\",\"absent\",\"stable\"],\"default\":\"exists\"";
+    case MaxWidth:
+        return INT ",\"minimum\":1,\"maximum\":4096";
     case StableMs:
         return INT ",\"minimum\":100,\"maximum\":10000,\"default\":500";
     case ResourceID:
@@ -311,17 +317,30 @@ static int field_at(int t, int i) {
     int n = tools[t].fields[i];
     return n < 0 ? -n : n;
 }
+/* Keep retired names at their original journal IDs for existing logs.
+   Discovery and method resolution must always agree. */
+static bool published(int id) {
+#ifdef CLASSIC_MCP
+    return id != T_Targets && id != T_Heartbeat && id != T_AboutMac;
+#else
+    (void)id;
+    return true;
+#endif
+}
 enum ToolID tool_id(yyjson_val *name) {
     for (int i = 0; i < ToolCount; i++)
-        if (yyjson_equals_str(name, tools[i].name))
+        if (published(i) && yyjson_equals_str(name, tools[i].name))
             return (enum ToolID)i;
     return ToolCount;
 }
 static void catalog(Output *o) {
     puts_json(o, "\"tools\":[");
+    unsigned listed = 0;
     for (int t = 0; t < ToolCount; t++) {
+        if (!published(t))
+            continue;
         const Tool *tool = tools + t;
-        print_json(o, "%s{\"name\":\"%s\",\"description\":", t ? "," : "", tool->name);
+        print_json(o, "%s{\"name\":\"%s\",\"description\":", listed++ ? "," : "", tool->name);
         quote_mac(o, tool->description, strlen(tool->description));
         print_json(
             o,
@@ -333,8 +352,10 @@ static void catalog(Output *o) {
             int f = field_at(t, n);
             print_json(o, "%s\"%s\":{%s}", n ? "," : "", names[f], schema(t, f));
         }
+#ifndef CLASSIC_MCP
         if (t != T_Targets)
             print_json(o, "%s\"target\":{%s}", n ? "," : "", schema(t, Target));
+#endif
         puts_json(o, "},\"required\":[");
         bool first = true;
         for (int i = 0; tool->fields[i]; i++)
@@ -430,6 +451,12 @@ static bool volume_name(yyjson_val *v) {
 #endif
 static bool value(Call *c, int f, yyjson_val *v) {
 #ifdef CLASSIC_MCP
+    if (f == MaxWidth) {
+        if (!yyjson_is_uint(v) || !yyjson_get_uint(v) || yyjson_get_uint(v) > 4096)
+            return false;
+        c->n[f] = (uint32_t)yyjson_get_uint(v);
+        return true;
+    }
     if (f == StableMs || f == ResourceID) {
         /* A uint64 outside the signed range must never wrap to a valid negative ID. */
         if (!yyjson_is_int(v) || (yyjson_is_uint(v) && yyjson_get_uint(v) > INT64_MAX))
@@ -603,8 +630,10 @@ static bool arguments(Call *c, yyjson_val *args) {
     if (args)
         yyjson_obj_foreach(args, i, max, key, v) {
             int f = 0;
+#ifndef CLASSIC_MCP
             if (c->id != T_Targets && yyjson_equals_str(key, "target"))
                 f = Target;
+#endif
             for (int j = 0; tool->fields[j]; j++) {
                 int candidate = field_at(c->id, j);
                 if (yyjson_equals_str(key, names[candidate]))

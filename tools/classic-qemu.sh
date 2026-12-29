@@ -22,16 +22,16 @@ case "$mode" in
     2|3) subnets=${1:-2} ;;
     paste) subnets=2 ;;
     upgrade|upgrade-startup|suite)
-        # Only the previously verified, unprovisioned 0.4.7 MacBinary.
-        prior=${CLASSIC_MCP_PREVIOUS:?Supply the absolute path of the verified 0.4.7 MacBinary}
+        # Only the previously verified, unprovisioned 0.4.8 MacBinary.
+        prior=${CLASSIC_MCP_PREVIOUS:?Supply the absolute path of the verified 0.4.8 MacBinary}
         test -f "$prior" && test ! -L "$prior"
-        test "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" = cb07d7498b23668098a4e1008fb8a77ab2f538f0f0aecb7e6db933f222aacdee
+        test "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" = 504419da4f40221224770aa31facb55bcb6adb5a1f7be24e51502d71dd2eac6b
         case "$1" in
             suite) subnets="2 2 3" ;;
             upgrade-startup) subnets="2 2 2" ;;
             *) subnets=2 ;;
         esac ;;
-    startup) subnets="2 2 2" ;;
+    startup|clock) subnets="2 2 2" ;;
     move) subnets="2 3" ;;
     *) exit 2 ;;
 esac
@@ -48,14 +48,23 @@ trap 'exit 1' HUP INT TERM
 basename "$run" > classic/live
 disk=os9.qcow2
 snapshot=-snapshot
-if [ "$mode" = suite ] || [ "$mode" = upgrade-startup ] || [ "$mode" = startup ] || [ "$mode" = move ]; then
+if [ "$mode" = suite ] || [ "$mode" = upgrade-startup ] || [ "$mode" = startup ] || [ "$mode" = move ] || [ "$mode" = clock ]; then
     # A single disposable overlay survives three boots, sharing only its own
     # app settings and keys. The base disk stays read-only throughout.
     disk="$run/startup.qcow2"
     qemu-img create -q -f qcow2 -F qcow2 -b "$PWD/os9.qcow2" "$disk"
     snapshot=
 fi
+boot=0
 for subnet in $subnets; do
+    boot=$((boot + 1))
+    clock=localtime
+    # Generate a disposable identity in the past. Check a broken clock,
+    # then a normal clock with an expired certificate. Never touch host time.
+    case "$mode:$boot" in
+        clock:1) clock=2024-07-15T12:00:00 ;;
+        clock:2) clock=2015-07-15T12:00:00 ;;
+    esac
     echo "Restricted QEMU boot on 10.0.$subnet.0/24"
     if [ ! -f "$run/app.iso" ]; then (
         export HOME="$run"
@@ -94,7 +103,7 @@ for subnet in $subnets; do
         extra=",hostfwd=tcp:127.0.0.1:60443-10.0.$subnet.15:60443"
     fi
     qemu-system-ppc -name ClassicMCP-Test -M mac99,via=pmu -m 96 \
-        -boot c -rtc base=localtime $snapshot \
+        -boot c -rtc base="$clock" $snapshot \
         -drive file="$disk",format=qcow2,media=disk \
         -drive file="$run/app.iso",format=raw,id=cd,if=ide,index=2,media=cdrom,readonly=on \
         "$@" -g 640x480x32 -prom-env 'vga-ndrv?=true' -prom-env 'auto-boot?=true' \

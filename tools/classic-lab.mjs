@@ -12,8 +12,8 @@ async function call(name, args={}) {
 }
 const folder='Untitled:Desktop Folder:MCPLab42';
 try {
-  assert.equal(client.getServerVersion().version,'0.4.8');
-  assert.equal((await client.listTools()).tools.length,58);
+  assert.equal(client.getServerVersion().version,'0.4.9');
+  assert.equal((await client.listTools()).tools.length,57);
   assert.equal(await call('ping'),'pong');
   const action=process.argv[2];
   if(action==='install'){

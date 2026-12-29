@@ -34,7 +34,7 @@ const char *activity_name(uint8_t kind) {
     if (kind < LogToolBase)
         return operations[kind];
     unsigned id = kind - LogToolBase;
-    return id < ToolCount ? tools[id].name : operations[LogUnknown];
+    return id < ToolCount ? tools[id].name : "Unknown tool";
 }
 const char *activity_result(uint8_t status) {
     static const char *const labels[] = {"Running", "OK", "Invalid", "Denied", "Error", "Failed"};

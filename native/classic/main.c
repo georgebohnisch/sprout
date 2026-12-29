@@ -13,19 +13,37 @@ static bool networkChanged, stopping;
 void reset_keys(void) {
     secure_teardown();
     int err = load_options();
-    if (err || options.https) {
-        panel.problem = err ? err : NoState;
-        panel.phase = SetupFailure;
-    }
+    if (!err && options.https)
+        err = secure_setup();
+    panel.problem = err;
+    panel.phase = err ? SetupFailure : AskControl;
 }
-int prepare_keys(void) {
-    if (has_certificate())
-        return 0;
-    if (panel.phase == Serving || panel.phase == SetupFailure)
+int prepare_keys(bool replace) {
+    if (panel.phase == Serving || (!replace && panel.phase == SetupFailure))
         return NoState;
+    if (!replace && has_certificate())
+        return 0;
+    if (replace) {
+        if (!stored_keys() || panel.digits != 2 * CodeBytes)
+            return NoState;
+        /* Keep the committed profile on disk until OK. Preserve the
+           transport, port and bearer settings across TLS teardown. */
+        Options saved = options;
+        uint8_t fresh[CodeBytes];
+        memcpy(fresh, unlock_code, sizeof fresh);
+        secure_teardown();
+        options = saved;
+        memcpy(unlock_code, fresh, sizeof fresh);
+        crypto_wipe(&saved, sizeof saved);
+        crypto_wipe(fresh, sizeof fresh);
+    }
     int e = secure_setup();
     if (e)
         reset_keys();
+    else if (replace) {
+        panel.problem = 0;
+        panel.phase = AskControl;
+    }
     return e;
 }
 void stop_server(void) {

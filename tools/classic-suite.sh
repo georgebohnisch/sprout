@@ -29,7 +29,10 @@ subnet=2
 if [ "$1" = third ]; then subnet=3; fi
 status=$(q status)
 echo "$status" | grep -F 'running: true' >/dev/null
-if "$volume"; then
+if [ "$1" = clock-trust ]; then
+    ports=19862
+    count=1
+elif "$volume"; then
     q fixture-status
     ports=19862
     count=1
@@ -79,7 +82,7 @@ case "$1" in
         mode http-bearer
         setup_tls
         ;;
-    trust|volume-trust)
+    trust|volume-trust|clock-trust)
         # Compare the public root against the independently read display.
         test "${#2}" -eq 64
         ssl=${OPENSSL_PREFIX:-/opt/homebrew/opt/openssl}
@@ -88,6 +91,15 @@ case "$1" in
         q close-preferences toggle-server
         export NODE_EXTRA_CA_CERTS="$run/ca.crt"
         scratch/classic/check-ca "$2" > "$NODE_EXTRA_CA_CERTS"
+        if [ "$1" = clock-trust ]; then
+            export CLASSIC_MCP_LAB_MODE=https
+            node tools/classic-sdk.mjs
+            boundary live
+            q status-window quit-app
+            boundary closed
+            q power-key return
+            exit 0
+        fi
         mode https-bearer
         q status-window preferences stop-server toggle-bearer close-preferences toggle-server
         mode https

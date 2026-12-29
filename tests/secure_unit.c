@@ -11,6 +11,7 @@ static size_t used;
 static Exchange x;
 #ifdef CLASSIC_MCP
 #include "classic.h"
+#include "journal.h"
 #include "lan.h"
 #include "terminology.h"
 #include "inventory.h"
@@ -454,7 +455,7 @@ static void test_activity(void) {
     assert(post(PING, LEGACY) == 200);
     assert(latest()->kind == LogToolBase + T_Ping && latest()->result == LogOK &&
            latest()->bytes == strlen(PING));
-    puts("PASS 10,000 exchanges, 64-row index cache, all 58 names, source IP, clock, errors, "
+    puts("PASS 10,000 exchanges, 64-row index cache, current and retired tool IDs, source IP, clock, errors, "
          "private names and mid-call clear");
 }
 
@@ -525,6 +526,61 @@ static void test_diagnostics(void) {
     assert_no_text(reason);
     puts("PASS exact tool errors, RPC code and message, transport status, no rejected data, partial "
          "error/body/index writes, restart and clear");
+}
+
+static void test_recovery(void) {
+    /* Simulate death between writes, without journal_add's orderly cleanup. */
+    assert(activity_clear());
+    activity_close();
+    unsigned n;
+    char result[8];
+    LogRow one = {.kind = LogPing, .result = LogOK, .bytes = 4};
+    LogRow future = {.kind = 249, .result = LogOK, .bytes = 4};
+    assert(!journal_open(&n) && !n);
+    assert(!journal_add(&one, "keep", 4, NULL));
+    assert(!journal_add(&future, "next", 4, NULL));
+    assert(!journal_close());
+    assert(!log_write_at(1, future.end, "unindexed", 9));
+    assert(!log_write_at(0, 8 + 2 * sizeof one, &one, 9));
+    activity_open();
+    assert(!log_problem && log_stats.count == 2);
+    assert(!strcmp(activity_name(latest()->kind), "Unknown tool"));
+    assert(activity_read(1, 0, result, 4) && !memcmp(result, "next", 4));
+    activity_close();
+    extern void assert_body_file(unsigned, const void *, unsigned);
+    assert_body_file(1, "keepnext", 8);
+    assert(!log_trim(1, future.end - 1));
+    activity_open();
+    assert(!log_problem && log_stats.count == 1 && activity_read(0, 0, result, 4));
+    assert(!memcmp(result, "keep", 4) && post(PING, LEGACY) == 200 && log_stats.count == 2);
+    activity_close();
+    LogRow bad = {0};
+    assert(!log_write_at(0, 8 + sizeof one, &bad, sizeof bad));
+    activity_open();
+    assert(!log_problem && log_stats.count == 1);
+    activity_close();
+    assert(!log_write_at(0, 8 + sizeof one, &bad, sizeof bad));
+    assert(!log_write_at(0, 8 + 2 * sizeof one, &bad, sizeof bad));
+    activity_open();
+    assert(log_problem && !log_stats.count);
+    assert(activity_clear() && !log_problem);
+    assert(post(PING, LEGACY) == 200 && log_stats.count == 1);
+    assert(activity_clear());
+    /* A crash just after rolling to a new segment must not poison it. */
+    activity_close();
+    assert(!journal_open(&n) && !n);
+    static char big[KitLimit];
+    one.bytes = sizeof big;
+    assert(!journal_add(&one, big, sizeof big, NULL));
+    LogFile fd;
+    uint32_t size;
+    assert(!log_open_file(&fd, 2, true, &size) && !log_write_at(fd, 8, "orphan", 6));
+    assert(!log_close_file(fd) && !journal_close() && !journal_open(&n) && n == 1);
+    assert(!journal_add(&one, big, sizeof big, NULL) && one.file == 2);
+    assert(!journal_close());
+    activity_open();
+    assert(log_stats.count == 2 && activity_clear());
+    puts("PASS torn index, future tool ID, orphaned body, short body, damaged tail, explicit recovery and rollover");
 }
 
 static void test_bodies(void) {
@@ -753,6 +809,11 @@ int main(void) {
 #endif
     const char *invalid[][2] = {
 #ifdef CLASSIC_MCP
+        {"get_front_state", "{\"owner\":42}"},
+        {"get_front_state", "{\"label\":\"Passwords\"}"},
+        {"screenshot", "{\"max_width\":0}"},
+        {"screenshot", "{\"max_width\":4097}"},
+        {"wait_for_screen_change", "{\"max_width\":-1}"},
         {"click_control", "{}"},
         {"click_control", "{\"label\":\"X\",\"x\":4}"},
         {"get_dialog_text", "{\"owner\":123}"},
@@ -784,6 +845,10 @@ int main(void) {
         {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"x\"}"},
         {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"x\",\"new_text\":false}"},
         {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"x\",\"new_text\":\"Y\",\"overwrite\":true}"},
+        {"list_targets", "{}"},
+        {"heartbeat", "{}"},
+        {"get_about", "{}"},
+        {"ping", "{\"target\":\"local\"}"},
         {"list_extensions", "{\"name\":\"\"}"},
         {"list_extensions", "{\"name\":\"01234567890123456789012345678901\"}"},
         {"list_extensions", "{\"name\":\"Bad:Path\"}"},
@@ -874,17 +939,24 @@ int main(void) {
     assert(T_System == 37 && T_WaitVolume == 38 && T_Network == 39 &&
            T_ExecuteScript == 40 && T_Dictionary == 41 && T_Extensions == 42 &&
            T_ControlPanels == 43 && T_ScriptingAdditions == 44 && T_Fonts == 45 &&
-           T_ClickControl == 46 && T_Compare == 57 && ToolCount == 58);
+           T_ClickControl == 46 && T_Compare == 57 && T_FrontState == 58 && T_Status == 59 && ToolCount == 60);
+    const int published_count = 57;
 #else
     assert(ToolCount == 38);
+    const int published_count = ToolCount;
 #endif
-    assert(yyjson_arr_size(listing) == ToolCount);
+    assert(yyjson_arr_size(listing) == (size_t)published_count);
+    int row = 0;
     for (int i = 0; i < ToolCount; i++) {
-        yyjson_val *name = yyjson_obj_get(yyjson_arr_get(listing, i), "name");
+#ifdef CLASSIC_MCP
+        if (i == T_Targets || i == T_Heartbeat || i == T_AboutMac)
+            continue;
+#endif
+        yyjson_val *name = yyjson_obj_get(yyjson_arr_get(listing, row++), "name");
         assert(yyjson_equals_str(name, tools[i].name));
         assert(tool_id(name) == (enum ToolID)i && !strstr(tools[i].name, "classic_mac_"));
     }
-    printf("PASS all %d short names match dispatch, protocol ping separate, stale names rejected\n", ToolCount);
+    printf("PASS all %d short names match dispatch, protocol ping separate, stale names rejected\n", published_count);
     yyjson_doc_free(catalog);
 #ifdef CLASSIC_MCP
     assert(log_stats.count == valid_count + sizeof invalid / sizeof invalid[0] + 1 &&
@@ -895,6 +967,7 @@ int main(void) {
     test_inventory();
     test_activity();
     test_bodies();
+    test_recovery();
     test_diagnostics();
     int before = invoked;
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{"
@@ -905,7 +978,7 @@ int main(void) {
     activity_close();
     puts("PASS internal server preference paths refused before Toolbox dispatch");
 #endif
-    printf("PASS %d tool schemas and %zu invalid extension argument cases\n", ToolCount,
+    printf("PASS %d tool schemas and %zu invalid extension argument cases\n", published_count,
            sizeof invalid / sizeof invalid[0]);
     puts("PASS HTTPS guards, mid-call revocation, byte fragmentation, framing, metadata and routing");
 }

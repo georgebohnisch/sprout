@@ -148,7 +148,9 @@ static void draw_status(void) {
         font(geneva, 10, 0);
         text(12, 38,
              panel.problem == NoState    ? "Check MCP TLS Server in Preferences."
-             : panel.problem == BadClock ? "Check Date & Time and the time zone."
+             : panel.problem == BadClock || panel.problem == FutureCertificate
+                 ? "Check Date & Time, then retry in Preferences."
+             : panel.problem == ExpiredCertificate ? "Certificate expired. Open Preferences."
                                          : "Check the saved HTTPS identity and local disk.");
     } else {
         font(monaco, 9, 0);
@@ -646,8 +648,32 @@ void refresh_windows(void) {
     }
     SetPort(saved);
 }
-static void clear_log(void) {
-    if (!log_stats.count || CautionAlert(142, NULL) != 1)
+/* Modeless Dialog Manager windows. A modal alert would run a nested event
+   loop, leaving the network unserviced until a local user dismissed it. */
+static DialogPtr aboutDialog, clearDialog;
+static bool is_notice(WindowPtr w) {
+    return w && (w == aboutDialog || w == clearDialog);
+}
+static void show_notice(bool clear) {
+    if (clear && !log_stats.count && !log_problem)
+        return;
+    DialogPtr *slot = clear ? &clearDialog : &aboutDialog;
+    if (!*slot) {
+        *slot = GetNewDialog(clear ? 142 : 143, NULL, (WindowPtr)-1);
+        if (!*slot) {
+            SysBeep(1);
+            return;
+        }
+        SetDialogDefaultItem(*slot, 1);
+        if (clear)
+            SetDialogCancelItem(*slot, 2);
+    }
+    ShowWindow(*slot);
+    SelectWindow(*slot);
+}
+static void dismiss_notice(DialogPtr dialog, int item) {
+    HideWindow(dialog);
+    if (dialog != clearDialog || item != 1)
         return;
     close_detail();
     selected = false;
@@ -659,9 +685,9 @@ static void clear_log(void) {
     refresh_windows();
 }
 
-static ControlHandle launch, done, cancel, reveal, change, generate, export, stop, tlsChoice,
+static ControlHandle launch, done, cancel, reveal, change, generate, export, renew, stop, tlsChoice,
     authChoice;
-static bool preferencesOpen, visibleToken, editing, seeding, stagingKeys, wantToken;
+static bool preferencesOpen, visibleToken, editing, seeding, stagingKeys, wantToken, replacing;
 static StartupSetting startup;
 static Options draft;
 static unsigned entered;
@@ -687,6 +713,16 @@ static bool can_save(void) {
     return panel.phase != Serving && panel.phase != SetupFailure && !seeding &&
            (!editing || entered == TokenChars) && valid_options(&draft) &&
            (!draft.https || has_certificate());
+}
+static bool retry_clock(void) {
+    return panel.phase == SetupFailure && stored_keys() &&
+           (panel.problem == BadClock || panel.problem == FutureCertificate ||
+            panel.problem == ExpiredCertificate);
+}
+static bool can_replace(void) {
+    return draft.https && stored_keys() && !seeding && !editing && !stagingKeys &&
+           (panel.phase == AskControl || panel.phase == Paused ||
+            (retry_clock() && panel.problem == ExpiredCertificate));
 }
 static void draw_preferences(void) {
     SetPort(preferences);
@@ -765,10 +801,17 @@ static void draw_preferences(void) {
     rule(106, 411, 272);
     font(geneva, 10, 0);
     if (seeding) {
-        text(20, 297, "Paste 512 secure random hex digits. This clears the Clipboard.");
+        text(20, 297, "Paste 512 random hex digits.");
         char s[32];
         snprintf(s, sizeof s, "%u of 512 digits", panel.digits);
         text(20, 317, s);
+        text(20, 332, replacing ? "New CA requires new client trust. Cancel keeps the old keys."
+                                : "Use a fresh private value from a secure random generator.");
+    } else if (retry_clock()) {
+        text(20, 301, panel.problem == ExpiredCertificate ? "Certificate expired."
+                      : panel.problem == FutureCertificate ? "Certificate not yet valid."
+                                                          : "Invalid Mac clock.");
+        text(20, 317, "Check Date & Time and zone.");
     } else if (draft.https && has_certificate()) {
         text(20, 292, "Public CA fingerprint (SHA-256)");
         font(monaco, 9, 0);
@@ -783,6 +826,12 @@ static void draw_preferences(void) {
     } else {
         text(20, 301, "HTTP needs no certificate.");
         text(20, 317, "Select HTTPS for encryption.");
+    }
+    if (!seeding && draft.https && *certificate_end) {
+        char expires[40];
+        snprintf(expires, sizeof expires, "Valid until %s UTC", certificate_end);
+        font(geneva, 9, 0);
+        text(20, 333, expires);
     }
     rule(14, 412, 338);
     font(geneva, 10, 0);
@@ -806,6 +855,7 @@ static void action_title(void) {
     title(reveal, visibleToken ? "Hide" : "Show");
     title(change, editing ? "Clear" : "Change");
     title(export, seeding             ? "Create Keys"
+                  : retry_clock()      ? "Retry Clock"
                   : has_certificate() ? "Export Certificate"
                                       : "Set Up Keys\311");
 }
@@ -822,9 +872,12 @@ static void pref_controls(void) {
     HiliteControl(change, token ? 0 : 255);
     HiliteControl(generate, token ? 0 : 255);
     HiliteControl(reveal, token && draft.token[0] ? 0 : 255);
-    HiliteControl(export, can && (seeding ? panel.digits == 2 * CodeBytes : draft.https && !stagingKeys)
-                              ? 0
-                              : 255);
+    bool keyAction = seeding ? panel.digits == 2 * CodeBytes : draft.https && !stagingKeys;
+    HiliteControl(export, (can || retry_clock()) && keyAction ? 0 : 255);
+    if (can_replace())
+        ShowControl(renew);
+    else
+        HideControl(renew);
     if (live)
         ShowControl(stop);
     else
@@ -838,7 +891,7 @@ static void pref_controls(void) {
     draw_preferences();
 }
 static void show_preferences(bool open) {
-    if (open && panel.phase == SetupFailure)
+    if (open && panel.phase == SetupFailure && !retry_clock())
         return;
     if (open && preferencesOpen) {
         SelectWindow(preferences);
@@ -847,7 +900,7 @@ static void show_preferences(bool open) {
     if (open == preferencesOpen)
         return;
     preferencesOpen = open;
-    visibleToken = editing = seeding = wantToken = false;
+    visibleToken = editing = seeding = wantToken = replacing = false;
     code_input(27);
     notice[0] = 0;
     if (open) {
@@ -873,8 +926,7 @@ static void show_preferences(bool open) {
         if (stagingKeys) {
             stagingKeys = false;
             reset_keys();
-            if (panel.phase == SetupFailure)
-                panel_changed();
+            panel_changed();
         }
     }
     if (open || showing)
@@ -897,22 +949,23 @@ static void setup_keys(bool forToken) {
     if (!stored_keys() && !seeding) {
         seeding = true;
         code_input(27);
-        strcpy(notice, "Use a fresh private random value.");
+        strcpy(notice, "Pasting clears the Clipboard.");
         return;
     }
     if (seeding && panel.digits != 2 * CodeBytes)
         return;
-    bool creating = !stored_keys();
-    int err = prepare_keys();
+    bool creating = replacing || !stored_keys();
+    int err = prepare_keys(replacing);
     code_input(27);
     if (err) {
-        snprintf(notice, sizeof notice, "Key setup failed (%d). Check setup.", err);
+        seeding = replacing = false;
+        snprintf(notice, sizeof notice, "Check clock or key setup (%d).", err);
         if (panel.phase == SetupFailure)
             panel_changed();
         return;
     }
     stagingKeys = stagingKeys || creating;
-    seeding = false;
+    seeding = replacing = false;
     if (wantToken || (draft.bearer && !draft.token[0]))
         new_token();
     if (stagingKeys)
@@ -930,8 +983,29 @@ static void pref_click(ControlHandle button) {
             stop_server();
         return;
     }
-    if (panel.phase == SetupFailure)
+    if (button == renew) {
+        if (can_replace()) {
+            replacing = seeding = true;
+            visibleToken = wantToken = false;
+            code_input(27);
+            strcpy(notice, "Pasting clears the Clipboard.");
+            pref_controls();
+        }
         return;
+    }
+    if (panel.phase == SetupFailure) {
+        if (button == export && retry_clock()) {
+            if (seeding)
+                setup_keys(false);
+            else {
+                reset_keys();
+                panel_changed();
+                strcpy(notice, has_certificate() ? "Certificate verified." : "Check Date & Time.");
+            }
+            pref_controls();
+        }
+        return;
+    }
     if (button == done) {
         if (!can_save())
             return;
@@ -958,7 +1032,7 @@ static void pref_click(ControlHandle button) {
     if (button == launch && !startup.problem)
         SetControlValue(launch, !GetControlValue(launch));
     else if (button == tlsChoice || button == authChoice) {
-        seeding = wantToken = visibleToken = false;
+        seeding = replacing = wantToken = visibleToken = false;
         code_input(27);
         notice[0] = 0;
         if (button == tlsChoice) {
@@ -1086,6 +1160,8 @@ void panel_changed(void) {
         priorPhase = panel.phase;
         title(primary, panel.phase == Serving ? "Stop Server" : "Start Server");
         HiliteControl(primary, panel.phase == SetupFailure ? 255 : 0);
+        Str255 label;
+        SetMenuItemText(fileMenu, 3, pascal_text(panel.phase == Serving ? "Stop Server" : "Start Server", label));
         if (preferencesOpen && (panel.phase == AskControl || panel.phase == Paused)) {
             draft = options;
             reset_port();
@@ -1102,6 +1178,16 @@ void panel_changed(void) {
 }
 static void paste_random(void);
 static void update_paste(void) {
+    WindowPtr front = FrontWindow();
+    if (is_notice(front) || front == inspector || front == preferences || showing)
+        EnableItem(fileMenu, 1);
+    else
+        DisableItem(fileMenu, 1);
+    if ((front == statusWindow && !preferencesOpen && panel.phase != SetupFailure) ||
+        ((front == preferences || front == statusWindow) && panel.phase == Serving))
+        EnableItem(fileMenu, 3);
+    else
+        DisableItem(fileMenu, 3);
     if (FrontWindow() == preferences && (editing || seeding) && panel.phase != Serving)
         EnableItem(edit, 4);
     else
@@ -1121,7 +1207,7 @@ static void menu_choice(int32_t choice) {
     HiliteMenu(0);
     if (menu == AppleID && number > 0) {
         if (number == 1)
-            Alert(143, NULL);
+            show_notice(false);
         else if (number > 2) {
             Str255 name;
             GetMenuItemText(appleMenu, number, name);
@@ -1129,14 +1215,19 @@ static void menu_choice(int32_t choice) {
         }
     } else if (menu == FileID) {
         if (number == 1) {
-            if (FrontWindow() == preferences)
+            if (is_notice(FrontWindow()))
+                dismiss_notice(FrontWindow(), 2);
+            else if (FrontWindow() == preferences)
                 show_preferences(false);
             else if (FrontWindow() == inspector)
                 close_detail();
             else if (showing)
                 show_log(false, false);
         }
-        if (number == 3)
+        if (number == 3 && (panel.phase == Serving ||
+                            (FrontWindow() == statusWindow && !preferencesOpen)))
+            primary_action();
+        if (number == 5)
             quitting = true;
     } else if (menu == EditID && FrontWindow() == statusWindow && number == 1)
         copy_url();
@@ -1159,7 +1250,7 @@ static void menu_choice(int32_t choice) {
         if (number == 2)
             show_log(true, true);
         if (number == 4)
-            clear_log();
+            show_notice(true);
     }
 }
 
@@ -1212,6 +1303,12 @@ static void paste_random(void) {
 
 static void key_event(EventRecord *event) {
     unsigned key = event->message & 255;
+    if (is_notice(FrontWindow()) && (key == 27 || key == 13 || key == 3 ||
+                                    (key == '.' && (event->modifiers & cmdKey)))) {
+        if (event->what == keyDown)
+            dismiss_notice(FrontWindow(), (key == 13 || key == 3) ? 1 : 2);
+        return;
+    }
     if (event->modifiers & cmdKey) {
         if (event->what == autoKey)
             return;
@@ -1224,23 +1321,20 @@ static void key_event(EventRecord *event) {
                 TESetSelect(0, (*portText)->teLength, portText);
                 pref_controls();
             }
-        } else if (FrontWindow() == preferences && key == 'e')
+        } else if (FrontWindow() == preferences && key == 'r')
+            pref_click(renew);
+        else if (FrontWindow() == preferences && key == 'e')
             pref_click(export);
         else if (FrontWindow() == preferences && key == 't')
             pref_click(tlsChoice);
         else if (FrontWindow() == preferences && key == 'b')
             pref_click(authChoice);
-        else if (FrontWindow() == preferences && key == 's')
-            pref_click(stop);
         else if (FrontWindow() == preferences && key == 'g')
             pref_click(generate);
         else if (key == '.' && FrontWindow() == preferences)
             pref_click(cancel);
         else if (key == ',')
             show_preferences(true);
-        else if (key == 'l' && FrontWindow() == statusWindow &&
-                 (!preferencesOpen || panel.phase == Serving))
-            primary_action();
         else
             menu_choice(MenuKey(key));
         return;
@@ -1291,13 +1385,26 @@ static void mouse_event(EventRecord *event) {
         menu_choice(MenuSelect(where));
         return;
     }
-    if (!w || (w != statusWindow && w != logWindow && w != preferences && w != inspector))
+    if (is_notice(w) && area == inContent) {
+        if (w != FrontWindow())
+            SelectWindow(w);
+        else {
+            DialogPtr dialog;
+            short item;
+            if (DialogSelect(event, &dialog, &item) && dialog == w)
+                dismiss_notice(w, item);
+        }
+        return;
+    }
+    if (!w || (w != statusWindow && w != logWindow && w != preferences && w != inspector && !is_notice(w)))
         return;
     SetPort(w);
     switch (area) {
     case inGoAway:
         if (TrackGoAway(w, where)) {
-            if (w == preferences)
+            if (is_notice(w))
+                dismiss_notice(w, 2);
+            else if (w == preferences)
                 show_preferences(false);
             else if (w == logWindow)
                 show_log(false, false);
@@ -1378,7 +1485,7 @@ static void mouse_event(EventRecord *event) {
             else if (c == nextButton)
                 load_page(detailPage + 1);
             else if (c == clearButton)
-                clear_log();
+                show_notice(true);
         }
         break;
     }
@@ -1387,6 +1494,14 @@ static void mouse_event(EventRecord *event) {
 void window_event(EventRecord *event) {
     GrafPtr saved;
     GetPort(&saved);
+    if ((event->what == activateEvt || event->what == updateEvt) &&
+        is_notice((WindowPtr)event->message)) {
+        DialogPtr dialog;
+        short item;
+        DialogSelect(event, &dialog, &item);
+        SetPort(saved);
+        return;
+    }
     switch (event->what) {
     case activateEvt:
         if ((WindowPtr)event->message == inspector && bodyText) {
@@ -1508,18 +1623,23 @@ bool open_windows(void) {
     reveal = button_at(264, 202, 58, "Show");
     change = button_at(334, 202, 76, "Change");
     generate = button_at(299, 232, 111, "New Token");
-    export = button_at(243, 299, 167, "Export Certificate");
+    export = button_at(243, 282, 167, "Export Certificate");
+    renew = button_at(243, 308, 167, "Replace Keys\311");
     stop = button_at(277, 29, 133, "Stop Server");
     cancel = button_at(281, 353, 58, "Cancel");
     done = button_at(351, 353, 58, "OK");
     if (!tlsChoice || !authChoice || !launch || !done || !cancel || !reveal || !change || !generate ||
-        !export || !stop || !primary || !secondary || !clearButton || !scrollBar)
+        !export || !renew || !stop || !primary || !secondary || !clearButton || !scrollBar)
         return false;
 
     panel_changed();
     return true;
 }
 void close_windows(void) {
+    if (clearDialog)
+        DisposeDialog(clearDialog);
+    if (aboutDialog)
+        DisposeDialog(aboutDialog);
     release_body();
     DisposeWindow(inspector);
     TEDispose(portText);

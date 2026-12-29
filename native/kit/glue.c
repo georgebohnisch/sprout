@@ -340,6 +340,9 @@ void run_tool(Call *c, Output *o) {
         gesture(c, o);
         ack = true;
         break;
+    case T_FrontState:
+        front_state(c, o, response.data);
+        return;
     case T_DialogText:
         dialog_text(c, o, response.data);
         return;
@@ -406,6 +409,9 @@ void run_tool(Call *c, Output *o) {
     case T_Ping:
         r.op = "ping";
         break;
+#ifdef CLASSIC_MCP
+    case T_Status:
+#endif
     case T_Heartbeat:
     case T_AboutMac:
         r.op = "about";

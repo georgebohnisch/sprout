@@ -14,15 +14,15 @@ async function main() {
     const info=client.getServerVersion();
     assert.equal(info?.name,'ClassicMCP');
     assert.equal(info.title,'Classic MCP');
-    if(lab)assert.equal(info.version,'0.4.8');
+    if(lab)assert.equal(info.version,'0.4.9');
     console.log('PASS serverInfo',info.name,info.title,info.version);
     const {tools}=await client.listTools();
     // A connectivity check should still work before updating the app on disk.
-    const expected=['0.4.2','0.4.3'].includes(info.version)?38:info.version==='0.4.4'?39:info.version==='0.4.5'?40:info.version==='0.4.6'?42:info.version==='0.4.7'?46:58;
+    const expected=['0.4.2','0.4.3'].includes(info.version)?38:info.version==='0.4.4'?39:info.version==='0.4.5'?40:info.version==='0.4.6'?42:info.version==='0.4.7'?46:info.version==='0.4.8'?58:57;
     assert.equal(tools.length,expected);
     assert.equal(new Set(tools.map(t=>t.name)).size,expected);
     assert.ok(tools.every(t=>!t.name.startsWith("classic_mac_")), "Old tool catalog. Update Classic MCP and reconnect.");
-    const resp=await client.callTool({name:'ping',arguments:{target:'local'}});
+    const resp=await client.callTool({name:'ping',arguments:{}});
     assert.ok(!resp.isError && resp.content[0].text==='pong');
     console.log('PASS',mode,encrypted||lab?endpoint.href:'http://'+ip+':'+port+'/mcp','via',ip,'MCP',
       client.getNegotiatedProtocolVersion(),tools.length,'tools, pong');

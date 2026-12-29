@@ -65,6 +65,29 @@ const toggle=async()=>{
     assert.equal(await call('ping'),'pong');
   });
   await visible(false);
+  // These formerly ran a nested modal event loop, blocking the next request.
+  for(const [action,title,label] of [['about','About Classic MCP','OK'],['clear-log','Clear Log','Cancel']]){
+    q(action);
+    await guest(async call=>{
+      assert.equal(await call('ping'),'pong');
+      const state=await call('get_front_state',{owner:'Classic MCP',title});
+      assert.ok(state.dialog && state.controls.some(b=>b.label===label));
+      assert.match(state.text,action==='about'?/Classic MCP 0\.4\.9/:/cannot undo/);
+      const b=state.controls.find(c=>c.label===label).bounds;
+      await call('mouse_move',{x:(b.left+b.right)>>1,y:(b.top+b.bottom)>>1});
+      q('click');
+      assert.equal((await call('get_front_state')).title,'Classic MCP');
+    });
+  }
+  q('preferences','command-s');
+  await guest(async call=>{
+    const state=await call('get_front_state',{owner:'Classic MCP'});
+    const launch=state.controls.find(c=>c.label==='Launch at startup');
+    assert.ok(launch && launch.type==='checkbox');
+    assert.equal(launch.value,0);
+  });
+  q('cancel-preferences','status-window');
+  console.log('PASS About and Clear Log stay responsive, normal mouse dismissal, checkbox value and Command-S');
   q('show-log');
   await checkLog();
   q('status-window','toggle-server');closed();q('toggle-server');
@@ -277,7 +300,7 @@ const errors=async()=>{
   q('previous-page');
   console.log('PASS error and request pages both survived quit/relaunch. Actual tool reply:',expected);
 };
-// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.7 app.
+// Use only with tools/classic-qemu.sh upgrade, starting at the stopped 0.4.8 app.
 const upgrade=async()=>{
   const version=async expected=>{
     const {client,close}=await connect(profile(true),'127.0.0.1',true);
@@ -286,12 +309,12 @@ const upgrade=async()=>{
   closed();
   q('toggle-server','show-log');
   await pause(700);
-  await version('0.4.7');
+  await version('0.4.8');
   await inspect(example);
   assert.equal(await clipboard(),JSON.stringify(example));
   q('close-log','status-window');
   await restart();
-  await version('0.4.8');
+  await version('0.4.9');
   await firstRow();
   assert.equal(await clipboard(),JSON.stringify(example));
   showLog();await checkLog();
@@ -299,7 +322,7 @@ const upgrade=async()=>{
   await inspect(current);
   assert.equal(await clipboard(),JSON.stringify(current));
   q('close-log','status-window');
-  console.log('PASS 0.4.7 journal read intact, 0.4.8 recorded new JSON without conversion');
+  console.log('PASS 0.4.8 journal read intact, 0.4.9 recorded new JSON without conversion');
 };
 if(process.argv.includes('--upgrade')){
   assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');

@@ -123,6 +123,10 @@ try {
         assert.ok(classic);
         for (const c of action==='select-classic'?'classic':'earlier') await key(c);
         break;
+      case 'about': case 'replace-certificate': case 'command-s':
+        assert.ok(classic);
+        await key('meta_l',{'about':'i','replace-certificate':'r','command-s':'s'}[action]);
+        await pause(450);break;
       case 'export-certificate': assert.ok(classic);await key('meta_l','e');await pause(700);break;
       case 'preferences': case 'toggle-startup': case 'close-preferences':
         assert.ok(classic);
@@ -140,7 +144,7 @@ try {
         break;
       case 'toggle-https':case 'toggle-bearer':case 'stop-server':case 'new-token':
         assert.ok(classic);
-        await key('meta_l',{'toggle-https':'t','toggle-bearer':'b','stop-server':'s','new-token':'g'}[action]);
+        await key('meta_l',{'toggle-https':'t','toggle-bearer':'b','stop-server':'l','new-token':'g'}[action]);
         await pause(650);break;
       case 'toggle-server':
         assert.ok(classic);

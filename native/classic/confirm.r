@@ -1,19 +1,18 @@
+#include "version.h"
 #include "Menus.r"
 #include "Dialogs.r"
 
-resource 'ALRT' (142) {
-    {50, 80, 221, 508}, 142,
-    { OK, visible, silent; OK, visible, silent;
-      OK, visible, silent; OK, visible, silent; },
-    alertPositionMainScreen
+resource 'DLOG' (142) {
+    {50, 80, 221, 508}, noGrowDocProc, invisible, goAway, 0, 142,
+    "Clear Log", alertPositionMainScreen
 };
 resource 'DITL' (142) {
     {
         {134, 298, 154, 410}, Button { enabled, "Clear Log" };
         {134, 206, 154, 286}, Button { enabled, "Cancel" };
-        {14, 68, 34, 410}, StaticText { disabled, "Clear the entire request log?" };
-        {40, 68, 78, 410}, StaticText { disabled, "All saved entries and request bodies will be removed from this Mac." };
-        {80, 68, 128, 410}, StaticText { disabled, "You cannot undo this action." };
+        {14, 18, 34, 410}, StaticText { disabled, "Clear the entire request log?" };
+        {40, 18, 78, 410}, StaticText { disabled, "All saved entries and request bodies will be removed from this Mac." };
+        {80, 18, 128, 410}, StaticText { disabled, "You cannot undo this action." };
     }
 };
 
@@ -24,7 +23,7 @@ resource 'MENU' (128) {
     allEnabled, enabled;
     apple;
     {
-        "About Classic MCP\0xC9", noIcon, noKey, noMark, plain;
+        "About Classic MCP\0xC9", noIcon, "I", noMark, plain;
         "-", noIcon, noKey, noMark, plain;
     }
 };
@@ -34,6 +33,8 @@ resource 'MENU' (129) {
     "File";
     {
         "Close Window", noIcon, "W", noMark, plain;
+        "-", noIcon, noKey, noMark, plain;
+        "Start Server", noIcon, "L", noMark, plain;
         "-", noIcon, noKey, noMark, plain;
         "Quit", noIcon, "Q", noMark, plain;
     }
@@ -65,21 +66,19 @@ resource 'MENU' (130) {
 resource 'MBAR' (128) {
     { 128, 129, 131, 130 };
 };
-resource 'ALRT' (143) {
-    {50, 80, 165, 416}, 143,
-    { OK, visible, silent; OK, visible, silent;
-      OK, visible, silent; OK, visible, silent; },
-    alertPositionMainScreen
+resource 'DLOG' (143) {
+    {50, 80, 165, 416}, noGrowDocProc, invisible, goAway, 0, 143,
+    "About Classic MCP", alertPositionMainScreen
 };
 resource 'DITL' (143) {
     {
         {78, 238, 98, 318}, Button { enabled, "OK" };
-        {16, 18, 36, 318}, StaticText { disabled, "Classic MCP 0.4.8" };
+        {16, 18, 36, 318}, StaticText { disabled, "Classic MCP " CLASSIC_VERSION };
         {42, 18, 64, 318}, StaticText { disabled, "MCP server for PowerPC Macintosh" };
     }
 };
 
 /* Version shown in Finder Get Info. */
 resource 'vers' (1, purgeable) {
-    0x00, 0x48, release, 0, verUS, "0.4.8", "Classic MCP 0.4.8"
+    0x00, CLASSIC_VERSION_BCD, release, 0, verUS, CLASSIC_VERSION, "Classic MCP " CLASSIC_VERSION
 };
