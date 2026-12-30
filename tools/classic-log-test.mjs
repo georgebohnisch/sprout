@@ -1,6 +1,7 @@
 // Disposable QEMU only, first subnet. Start with the status window in front,
 // default window positions. Uses only synthetic content.
 import http from 'node:http';
+import {writeFileSync} from 'node:fs';
 import {appVersion} from './classic-release.mjs';
 import net from 'node:net';
 import {connect,bearer} from './classic-client.mjs';
@@ -46,12 +47,51 @@ const inspect=async(data,code=200)=>{
   q('double-click');
 };
 const example={jsonrpc:"2.0",id:76,method:"tools/call",params:{name:"screenshot",arguments:{x:22,y:43,width:40,height:20,step:2}}};
-const clipboard=async()=>{q("copy-detail");await pause(500);let s;await guest(async call=>s=await call("get_clipboard"));return s;};
+const displayed=data=>JSON.stringify(data,null,2);
+const clipboard=async()=>{q("copy-detail");await pause(500);let s;await guest(async call=>s=await call("get_clipboard"));return s.replaceAll('\r','\n');};
 const inspectControls=async enabled=>guest(async call=>{
   const controls=await call("get_window_controls",{title:"Request Detail",owner:"Sprout"});
   assert.ok(controls.matched && controls.controls.some(c=>c.label==="Copy All" && c.enabled===enabled));
 });
 const showLog=()=>q('close-log','show-log');
+const jsonDetail=async()=>{
+  const capture=async file=>{
+    await move(590,375);
+    const {client,close}=await connect(labProfile(),'127.0.0.1',true);
+    try{
+      const shot=await client.callTool({name:'screenshot',arguments:{window:true,owner:'Sprout',title:'Request Detail',color:'rgb'}});
+      assert.equal(shot.content[0].mimeType,'image/png');
+      const png=Buffer.from(shot.content[0].data,'base64');
+      if(file)writeFileSync('scratch/classic/'+file+'.png',png);
+      return png;
+    }finally{await close();}
+  };
+  q('show-log');await pause(500);
+  const request={...example,params:{name:'list_fonts',arguments:{name:'Geneva',detailed:true}}};
+  await inspect(request);
+  await inspectControls(true);
+  await capture('json-example');
+  assert.equal(await clipboard(),displayed(request));
+  await move(165,323);q('click');
+  await guest(async call=>assert.equal(await call('get_clipboard'),JSON.stringify(request)));
+  showLog();
+  const missing={...example,params:{name:'read_text',arguments:{path:'Untitled:Absent fixture 042'}}};
+  await inspect(missing);
+  q('next-page');
+  await capture('json-detail');
+  assert.equal(await clipboard(),displayed(missing));
+  showLog();
+  const rows={jsonrpc:'2.0',id:82,method:'ping',params:{items:Array.from({length:32},(_,i)=>i)}};
+  await inspect(rows);
+  const top=await capture();
+  q('newest'); // End
+  assert.ok(!top.equals(await capture()),'End should scroll the styled text');
+  q('oldest'); // Home
+  assert.ok(top.equals(await capture()),'Home should restore the first line');
+  assert.equal(await clipboard(),displayed(rows));
+  q('close-log','close-log','status-window');
+  console.log('PASS formatted request, original Copy All, request following an error and styled scrolling');
+};
 const checkLog=async()=>guest(async call=>{
   const win=await call('get_window_controls',{owner:'Sprout',title:'Request Log'});
   assert.ok(win.matched);
@@ -127,13 +167,13 @@ const restart=async()=>{
 const retained=async()=>{
   await guest(async call=>{for(let i=0;i<145;i++)assert.equal(await call('ping'),'pong');});
   await pause(450);
-  assert.equal(await clipboard(),JSON.stringify(example));
+  assert.equal(await clipboard(),displayed(example));
   await restart();
   await firstRow();
-  assert.equal(await clipboard(),JSON.stringify(example));
+  assert.equal(await clipboard(),displayed(example));
   q('close-log','show-log','clear-log','cancel-preferences');
   await firstRow();
-  assert.equal(await clipboard(),JSON.stringify(example));
+  assert.equal(await clipboard(),displayed(example));
   console.log("PASS 145 more requests, relaunch and cancelled Clear Log preserve the original body");
   showLog();
 };
@@ -161,11 +201,13 @@ const maximum=async()=>{
   assert.equal(expected.length,49152);
   await inspect(body);
   await inspectControls(true);
+  let shown='';
   for(let i=0;i<24;i++){
     if(i)q('next-page');
     const page=await clipboard();
-    assert.ok(page===expected.slice(2048*i,2048*(i+1)),'Incorrect page '+(i+1));
+    shown+=page;
   }
+  assert.ok(shown===displayed(body),'Formatted pages do not reassemble into a single request');
   q('previous-page');
   assert.equal(await clipboard(),expected.slice(-4096,-2048));
   console.log('PASS 49,152 bytes read back through 24 TextEdit pages, forward and back');
@@ -174,7 +216,7 @@ const demo=async()=>{
   await checkLog();
   await inspect(example);
   await inspectControls(true);
-  assert.equal(await clipboard(),JSON.stringify(example));
+  assert.equal(await clipboard(),displayed(example));
   console.log('PASS always-on body with two-button Request Log');
   await retained();
   await large();
@@ -226,7 +268,7 @@ const denied=async()=>{
   assert.equal(await post(ok,true),200);
   await pause(600);q('double-click');
   await inspectControls(true);
-  assert.equal(await clipboard(),JSON.stringify(ok));
+  assert.equal(await clipboard(),displayed(ok));
   q('close-log','status-window');
   console.log('PASS rejected and invalid requests have only safe reasons, authorized JSON matches without headers');
 };
@@ -254,7 +296,7 @@ const errors=async()=>{
   assert.equal(runtime.result.content[0].text,'AppleScript runtime (-1234): private-fixture');
   assert.equal(await firstDiagnostic(true),'AppleScript runtime (-1234)');
   q('next-page');
-  assert.equal(await clipboard(),JSON.stringify(script));
+  assert.equal(await clipboard(),displayed(script));
   q('close-log','status-window');
   console.log('PASS script request retained, diagnostic has stage and number without free-form response');
 
@@ -297,7 +339,7 @@ const errors=async()=>{
   assert.match(expected,/-43/);
   assert.equal(await firstDiagnostic(true),expected);
   q('next-page');
-  assert.equal(await clipboard(),JSON.stringify(missing));
+  assert.equal(await clipboard(),displayed(missing));
   q('previous-page');
   assert.equal(await clipboard(),expected);
   q('close-log','status-window');
@@ -305,7 +347,7 @@ const errors=async()=>{
   await firstRow();
   assert.equal(await clipboard(),expected);
   q('next-page');
-  assert.equal(await clipboard(),JSON.stringify(missing));
+  assert.equal(await clipboard(),displayed(missing));
   q('previous-page');
   console.log('PASS error and request pages both survived quit/relaunch. Actual tool reply:',expected);
 };
@@ -325,15 +367,18 @@ const upgrade=async()=>{
   await restart();
   await version(appVersion);
   await firstRow();
-  assert.equal(await clipboard(),JSON.stringify(example));
+  assert.equal(await clipboard(),displayed(example));
   showLog();await checkLog();
   const current={...example,id:402};
   await inspect(current);
-  assert.equal(await clipboard(),JSON.stringify(current));
+  assert.equal(await clipboard(),displayed(current));
   q('close-log','status-window');
   console.log('PASS 0.4.9 journal read intact,',appVersion,'recorded new JSON without conversion');
 };
-if(process.argv.includes('--upgrade')){
+if(process.argv.includes('--json')){
+  assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');
+  await jsonDetail();
+}else if(process.argv.includes('--upgrade')){
   assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');
   await upgrade();
 }else if(process.argv.includes('--errors')){

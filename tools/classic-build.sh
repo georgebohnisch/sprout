@@ -10,10 +10,20 @@ test ! -e scratch/classic/lab.sock || { echo "Stop the Sprout VM first." >&2; ex
 export HOME="$PWD/scratch/classic" TMPDIR="$PWD/scratch"
 prepare_kit
 prepare_mbedtls
+cn=aed0d5076f4eb024118f96b4fc8ff5652c5b83e5
+echo "7b63bfa5177cc166013ea521aecbf9dcaefa1661a063e40dc6d75ea4e694feaa  scratch/classicnet.tar.gz" | shasum -a 256 -c -
+mkdir -p scratch/classicnet
+tar -C scratch/classicnet -xzf scratch/classicnet.tar.gz --strip-components 1 \
+    "ClassicNet-$cn/include/classicnet" "ClassicNet-$cn/src/cn_http.c" "ClassicNet-$cn/src/cn_request.c" \
+    "ClassicNet-$cn/src/cn_ascii.h" "ClassicNet-$cn/LICENSE" "ClassicNet-$cn/NOTICE"
+echo "96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6  native/classic/isrg-root-x1.der" | shasum -a 256 -c -
+echo "69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470  native/classic/isrg-root-x2.der" | shasum -a 256 -c -
+xxd -i < native/classic/isrg-root-x1.der > scratch/classic/asset_root.inc
+xxd -i < native/classic/isrg-root-x2.der > scratch/classic/github_root.inc
 archive=${MONO_ARCHIVE:-"$PWD/../classic-mcp/scratch/monocypher-4.0.3.tar.gz"}
 echo "40904ada5c7ee4f7741733e38b69a30a4b0561cbffba5ffe7c2dce16136d540251ec0d9056ff606510d3b5b708fb8a40db7e0870d4a0b2dc17ba2bfb880f8965  $archive" | shasum -a 512 -c -
 tar -C scratch/classic -xzf "$archive" monocypher-4.0.3/src/monocypher.c monocypher-4.0.3/src/monocypher.h monocypher-4.0.3/LICENCE.md
-cmake -DCLASSIC_MCP=ON -G Ninja -S native/secure -B scratch/classic -DZLIB_SOURCE="$tree/binutils/zlib" \
+cmake -DCLASSIC_MCP=ON -DSPROUT_UPDATE_LAB="${SPROUT_UPDATE_LAB:-OFF}" -G Ninja -S native/secure -B scratch/classic -DZLIB_SOURCE="$tree/binutils/zlib" \
  -DCMAKE_TOOLCHAIN_FILE="$prefix/powerpc-apple-macos/cmake/retroppc.toolchain.cmake" \
  -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
 cmake --build scratch/classic --target Sprout_APPL -j6

@@ -89,6 +89,9 @@ try {
         await pause(580);
         break;
       case 'next-page': assert.ok(classic);await key('right');await pause(200);break;
+      case 'check-updates': assert.ok(classic);await key('meta_l','u');await pause(400);break;
+      case 'save-desktop': assert.ok(classic);await key('meta_l','d');await pause(600);break;
+      case 'toggle-updates': assert.ok(classic);await key('spc');await pause(300);break;
       case 'previous-page': assert.ok(classic);await key('left');await pause(200);break;
       case 'hold-mouse': case 'release-mouse':
         assert.ok(classic);

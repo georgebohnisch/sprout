@@ -845,6 +845,7 @@ int main(void) {
         {"screenshot", "{\"since\":\"ABCD1234\"}"},
         {"screenshot", "{\"detailed\":1}"},
         {"get_file_info", "{\"path\":\"Disk:System Folder:Preferences:MCP TLS Server\"}"},
+        {"get_file_info", "{\"path\":\"Disk:System Folder:Preferences:MCP TLS Updates\"}"},
         {"get_application_info", "{\"path\":\"relative\"}"},
         {"get_resource", "{\"path\":\"Disk:item\",\"id\":32768,\"resource_type\":\"SIZE\"}"},
         {"get_resource", "{\"path\":\"Disk:item\",\"id\":18446744073709551615,\"resource_type\":\"SIZE\"}"},

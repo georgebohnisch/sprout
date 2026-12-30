@@ -40,17 +40,9 @@ static void measurement(Output *out, OSType selector) {
     else
         print_json(out, "%lu", (unsigned long)(uint32_t)v);
 }
-/* Retro68's small printf consumes only the high word for %llu. Format
-   the full File Manager wide values without narrowing to a 32-bit long. */
 static void bytes64(Output *out, uint64_t value) {
     char digits[21];
-    char *p = digits + sizeof digits;
-    *--p = 0;
-    do {
-        *--p = '0' + value % 10;
-        value /= 10;
-    } while (value);
-    puts_json(out, p);
+    puts_json(out, decimal64(digits, value));
 }
 void system_info(Output *out) {
     int32_t system = 0, cpu = 0;

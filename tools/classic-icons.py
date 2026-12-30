@@ -37,16 +37,31 @@ def element(kind, payload):
     return struct.pack(">4sI", kind.encode("ascii"), 8 + len(payload)) + payload
 
 
+# Resource IDs are stable. The selected face is a per-file Finder override.
+FLAVORS = ("Classic", "Bondi Blue", "Blueberry", "Grape",
+           "Strawberry", "Tangerine", "Lime", "Indigo",
+           "Ruby", "Sage", "Graphite", "Snow", "Blue Dalmatian", "Flower Power")
+
+
 def resources():
-    from PIL import Image
     # Creator version zero. BNDL maps local icon 0 and FREF 0 to resource 128.
     yield "McPk", 0, b"\x06Sprout"
     yield "BNDL", 128, struct.pack(">4sHH", b"McPk", 0, 1) + b"".join(
         struct.pack(">4sHHH", kind, 0, 0, 128) for kind in (b"ICN#", b"FREF"))
     yield "FREF", 128, b"APPL\0\0\0"
+    names = [name.encode("mac_roman") for name in FLAVORS]
+    yield "STR#", 128, struct.pack(">H", len(names)) + b"".join(
+        bytes([len(name)]) + name for name in names)
+    for offset, name in enumerate(FLAVORS):
+        stem = "mark" if not offset else "flavors/" + name.replace(" ", "-")
+        yield from artwork(stem, 128 + offset)
+
+
+def artwork(stem, rid):
+    from PIL import Image
     family = bytearray()
     for size, letter, mono in [(32, "l", "ICN#"), (16, "s", "ics#")]:
-        with Image.open(f"assets/sprout/mark-{size}.png") as image:
+        with Image.open(f"assets/sprout/{stem}-{size}.png") as image:
             if image.mode != "RGBA" or image.size != (size, size):
                 raise ValueError("Expected a native-size RGBA icon")
             pixels = list(image.get_flattened_data() if hasattr(image, "get_flattened_data")
@@ -59,12 +74,21 @@ def resources():
             indices = (index(p[:3], depth) if v else 0 for p, v in zip(pixels, visible))
             suite[f"ic{letter}{depth}"] = bytes(packed(indices, depth))
         for kind, payload in suite.items():
-            yield kind, 128, payload
+            yield kind, rid, payload
+            if rid == 128:
+                # Fixed-size slots for Finder's custom icon. No fork resizing
+                # or changes to the application's bundle when switching.
+                yield kind, -16455, payload
             family += element(kind, payload)
+        # All flavors are lossless on the Mac 8-bit palette. Avoid storing
+        # a second true-color copy of each alternative drawing.
+        if rid != 128:
+            continue
         # Uncompressed xRGB, with the original separate 8-bit coverage mask.
         family += element(f"i{letter}32", b"".join(bytes((0, r, g, b)) for r, g, b, a in pixels))
         family += element(f"{letter}8mk", bytes(a for r, g, b, a in pixels))
-    yield "icns", 128, element("icns", family)
+    if rid == 128:
+        yield "icns", rid, element("icns", family)
 
 
 def mark_bundle():

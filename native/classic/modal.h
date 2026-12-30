@@ -6,6 +6,7 @@
 /* Only at a complete exchange boundary. The normal pump never grants
    access to the parser, tool workspace or TLS state a second time. */
 void idle_pump(int ticks);
+void modal_wait(bool active);
 bool modal_due(void);
 void modal_poll(void *unused);
 extern bool modal_service;

@@ -15,3 +15,10 @@ cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -fno-omit-frame-pointer -fsanitize=ad
    -Inative/classic -Inative/kit tests/classic_resource_map.c native/classic/resource_map.c \
    -o scratch/secure/classic-resources
 UBSAN_OPTIONS=halt_on_error=1 scratch/secure/classic-resources
+cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+   -Inative/classic tests/classic_json_view.c native/classic/json_view.c -o scratch/secure/classic-json-view
+UBSAN_OPTIONS=halt_on_error=1 scratch/secure/classic-json-view
+cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+   -Inative/classic -Iscratch/yyjson-0.11.1/src tests/classic_release.c native/classic/release.c \
+   scratch/yyjson-0.11.1/src/yyjson.c -o scratch/secure/classic-release
+UBSAN_OPTIONS=halt_on_error=1 scratch/secure/classic-release

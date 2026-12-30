@@ -35,6 +35,7 @@ resource 'MENU' (129) {
         "Close Window", noIcon, "W", noMark, plain;
         "-", noIcon, noKey, noMark, plain;
         "Start Server", noIcon, "L", noMark, plain;
+        "Check for Updates\0xC9", noIcon, "U", noMark, plain;
         "-", noIcon, noKey, noMark, plain;
         "Quit", noIcon, "Q", noMark, plain;
     }

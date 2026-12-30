@@ -22,8 +22,11 @@ option(CLASSIC_MCP "Build the provisioned private LAN endpoint" OFF)
 if(CLASSIC_MCP)
     target_compile_definitions(tls PUBLIC CLASSIC_MCP=1)
     set(APP Sprout)
+    set(CN "${ROOT}/scratch/classicnet")
     set(MONO "${ROOT}/scratch/classic/monocypher-4.0.3/src")
-    set(START ../classic/confirm.r ../classic/network.c ../classic/volume.c
+    set(START ../classic/confirm.r ../classic/network.c ../classic/volume.c ../classic/appearance.c
+        ../classic/updates.c ../classic/release.c ../classic/download.c ../classic/json_view.c
+        ${CN}/src/cn_http.c ${CN}/src/cn_request.c
         ../classic/script.c ../classic/dictionary.c ../classic/terminology.c
         ../classic/inventory.c ../classic/inventory_mac.c
         ../classic/waits.c ../classic/capture.c ../classic/developer.c ../classic/resource_map.c
@@ -42,8 +45,12 @@ if(CLASSIC_MCP)
     # Retro68 tracks the Rez file but not the version header it includes.
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/confirm.r.rsrc.bin" APPEND
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../classic/version.h")
-    target_include_directories(${APP} PRIVATE ${MONO})
+    target_include_directories(${APP} PRIVATE ${MONO} ${CN}/include ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(${APP} AppearanceLib)
     target_compile_definitions(${APP} PRIVATE CLASSIC_MCP=1)
+    if(SPROUT_UPDATE_LAB)
+        set_source_files_properties(../transport.c PROPERTIES COMPILE_DEFINITIONS SPROUT_UPDATE_LAB=1)
+    endif()
 endif()
 add_application(ToolTarget ../bench/target.c target.r CREATOR McTg)
 target_compile_definitions(ToolTarget PRIVATE SECURE_FIXTURE=1)

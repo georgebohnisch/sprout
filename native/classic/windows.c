@@ -1,6 +1,10 @@
 /* Classic Window, Control and Menu Manager UI. The data areas redraw only
    when the log changes, with no backing bitmap or persistent line strings. */
 #include "windows.h"
+#include "appearance.h"
+#include "json_view.h"
+#include "updates.h"
+#include "version.h"
 #include "secure.h"
 #include "startup.h"
 #include <monocypher.h>
@@ -102,6 +106,7 @@ static void heading(const char *s) {
 }
 
 static char statusURL[64];
+static Rect updateLink;
 static void make_url(char *dest, size_t size, const Options *config, const char *ip) {
     if (config->port && (config->https || (ip && *ip)))
         snprintf(dest, size, "%s://%s:%u/mcp", config->https ? "https" : "http",
@@ -120,6 +125,8 @@ static void copy_url(void) {
 }
 static void statistics(void) {
     char s[56];
+    const char *version = update_available();
+    updateLink = (Rect){0};
     paint_rect((Rect){6, 150, 24, MainWidth - 6}, &platinum);
     font(geneva, 10, 0);
     RGBForeColor(&darkGray);
@@ -129,7 +136,14 @@ static void statistics(void) {
         snprintf(s, sizeof s, "Log error %d", log_problem);
     else if (panel.phase == Paused)
         strcpy(s, "Network changed");
-    else
+    else if (version) {
+        snprintf(s, sizeof s, "Sprout %s available", version);
+        RGBForeColor(&blue);
+        TextFace(underline);
+        if (width_of(s) > MainWidth - 164)
+            strcpy(s, "Update available");
+        updateLink = (Rect){7, MainWidth - 14 - width_of(s), 24, MainWidth - 10};
+    } else
         snprintf(s, sizeof s, "Requests  %lu     Errors  %lu", (unsigned long)log_stats.requests,
                  (unsigned long)log_stats.errors);
     if (width_of(s) > MainWidth - 164) {
@@ -139,6 +153,7 @@ static void statistics(void) {
                      (unsigned long)log_stats.errors);
     }
     right_text(MainWidth - 12, 19, s);
+    TextFace(0);
     RGBForeColor(&black);
 }
 static void draw_status(void) {
@@ -169,6 +184,7 @@ static void draw_status(void) {
 static WindowPtr inspector;
 static ControlHandle viewButton, bodyScroll, copyButton, closeButton, previousButton, nextButton;
 static TEHandle bodyText;
+static JsonCursor pageStarts[(KitLimit + DetailBytes - 1) / DetailBytes + 1];
 static Rect bodyBox = {46, 16, 202, 371};
 static bool selected, inspectOpen, copyFailed, showingError;
 static unsigned detailPage;
@@ -335,6 +351,38 @@ static unsigned display_page(unsigned offset, unsigned length, char *page) {
     }
     return out;
 }
+static void set_body_text(char *textBytes, unsigned n, const JsonView *view) {
+    bool styled = view && view->count;
+    bodyText = styled ? TEStyleNew(&bodyBox, &bodyBox) : TENew(&bodyBox, &bodyBox);
+    if (!bodyText)
+        return;
+    TESetText((Ptr)textBytes, n, bodyText);
+    if ((*bodyText)->teLength != (int)n) {
+        release_body();
+        return;
+    }
+    if (styled) {
+        RGBColor purple = {0x7777, 0, 0x8888};
+        TextStyle style = {0};
+        for (unsigned i = 0; i < view->count; i++) {
+            JsonSpan s = view->spans[i];
+            style.tsColor = s.color == JsonKey ? blue : s.color == JsonString ? green : purple;
+            TESetSelect(s.start, s.end, bodyText);
+            TESetStyle(doColor, &style, false, bodyText);
+        }
+        TESetSelect(0, 0, bodyText);
+        /* All runs use Monaco 9. Set both metrics for TextEdit's fixed
+           spacing so selection and scrolling follow the same baselines. */
+        int16_t height, ascent;
+        TEGetStyle(0, &style, &height, &ascent, bodyText);
+        (*bodyText)->lineHeight = height;
+        (*bodyText)->fontAscent = ascent;
+    }
+    if ((*bodyText)->lineHeight <= 0)
+        release_body();
+    else if (view)
+        (*bodyText)->lineHeight += 2;
+}
 static void load_page(unsigned number) {
     const LogRow *row = activity_row(inspecting);
     unsigned length = row ? row->stored : 0;
@@ -355,20 +403,28 @@ static void load_page(unsigned number) {
         char page[DetailBytes + 3];
         unsigned n = showingError ? (activity_diagnostic(inspecting, page) ? strlen(page) : 0)
                                   : display_page((number - prefix) * DetailBytes, length, page);
-        if (n)
-            bodyText = TENew(&bodyBox, &bodyBox);
-        if (bodyText) {
-            TESetText((Ptr)page, n, bodyText);
-            if ((*bodyText)->teLength != (int)n || !(*bodyText)->lineHeight)
-                release_body();
-            else {
-                int visible = (bodyBox.bottom - bodyBox.top) / (*bodyText)->lineHeight;
-                last = (*bodyText)->nLines - visible;
-                if (last < 0)
-                    last = 0;
-                if (FrontWindow() == inspector)
-                    TEActivate(bodyText);
+        if (n && !showingError) {
+            /* Navigation is sequential. Save only the lexical state needed to
+               return to this page, never text from earlier requests. */
+            unsigned index = number - prefix;
+            JsonView *view = (JsonView *)NewPtr(sizeof(JsonView));
+            pageStarts[index + 1] = pageStarts[index];
+            if (json_view(&pageStarts[index + 1], page, n, view))
+                set_body_text(view->text, view->length, view);
+            if (view) {
+                crypto_wipe(view, sizeof *view);
+                DisposePtr((Ptr)view);
             }
+        }
+        if (n && !bodyText)
+            set_body_text(page, n, NULL);
+        if (bodyText) {
+            int visible = (bodyBox.bottom - bodyBox.top) / (*bodyText)->lineHeight;
+            last = (*bodyText)->nLines - visible;
+            if (last < 0)
+                last = 0;
+            if (FrontWindow() == inspector)
+                TEActivate(bodyText);
         }
         crypto_wipe(page, sizeof page);
     }
@@ -387,6 +443,7 @@ static void show_detail(void) {
     if (!selected || !activity_row(selection))
         return;
     inspecting = selection;
+    memset(pageStarts, 0, sizeof pageStarts);
     load_page(0);
     inspectOpen = true;
     ShowWindow(inspector);
@@ -666,7 +723,7 @@ static pascal void draw_about_header(DialogPtr dialog, short item) {
     GetPenState(&pen);
     GetForeColor(&fore);
     SetRect(&icon, bounds.left, bounds.top + 2, bounds.left + 32, bounds.top + 34);
-    PlotIconID(&icon, atNone, kTransformNone, 128);
+    PlotIconID(&icon, atNone, kTransformNone, FirstIcon + current_icon());
     RGBForeColor(&black);
     font(geneva, 18, bold);
     text(icon.right + 14, bounds.top + 16, "Sprout");
@@ -730,8 +787,24 @@ static void dismiss_notice(DialogPtr dialog, int item) {
 }
 
 static ControlHandle launch, autoStart, done, cancel, reveal, change, generate, export, renew, stop,
-    tlsChoice, authChoice;
+    tlsChoice, authChoice, tabs, restoreIcon;
+static ControlHandle autoCheck, checkNow, copyRelease, downloadButton;
+enum { General = 1, Appearance = 2, Updates = 3, TabLargeProc = 128 };
+/* Appearance Manager 1.0.1. Multiversal ships the import library only. */
+extern pascal OSErr SetControlData(ControlHandle, int16_t, OSType, Size, const void *);
+static bool appearance(void) {
+    return GetControlValue(tabs) == Appearance;
+}
+static bool general_tab(void) { return GetControlValue(tabs) == General; }
+static bool updates_tab(void) { return GetControlValue(tabs) == Updates; }
+static int iconChoice;
+static OSErr iconProblem;
 static bool preferencesOpen, visibleToken, editing, seeding, stagingKeys, wantToken, replacing;
+/* A window left open overnight should not suppress the next check.
+   Never consume entropy while key setup is editing a draft. */
+bool update_allowed(void) {
+    return !preferencesOpen || (!stagingKeys && !seeding && !replacing && GetControlValue(autoCheck));
+}
 static StartupSetting startup;
 static Options draft;
 static unsigned entered;
@@ -754,7 +827,9 @@ static void reset_port(void) {
     TESetText((Ptr)port, strlen(port), portText);
 }
 static bool can_save(void) {
-    return panel.phase != Serving && panel.phase != SetupFailure && !seeding &&
+    if (panel.phase == Serving)
+        return !general_tab() || iconChoice != current_icon() || GetControlValue(autoCheck) != automatic_updates();
+    return panel.phase != SetupFailure && !seeding &&
            (!editing || entered == TokenChars) && valid_options(&draft) &&
            (!draft.https || has_certificate());
 }
@@ -768,24 +843,20 @@ static bool can_replace(void) {
            (panel.phase == AskControl || panel.phase == Paused ||
             (retry_clock() && panel.problem == ExpiredCertificate));
 }
-static void draw_preferences(void) {
-    SetPort(preferences);
-    paint_rect(preferences->portRect, &platinum);
-    RGBForeColor(&black);
+static RGBColor tabFill = {0xeeee, 0xeeee, 0xeeee};
+static void draw_general(void) {
     bool live = panel.phase == Serving;
     font(0, 12, 0);
-    text(16, 22, "General");
-    rule(88, 411, 17);
     text(16, 90, "Connection");
     rule(106, 411, 85);
     text(307, 111, "Port:");
-    paint_rect(portField, live ? &platinum : &white);
+    paint_rect(portField, live ? &tabFill : &white);
     RGBForeColor(portFocused ? &blue : &darkGray);
     FrameRect(&portField);
     RGBForeColor(live ? &darkGray : &black);
-    RGBBackColor(live ? &platinum : &white);
+    RGBBackColor(live ? &tabFill : &white);
     TEUpdate(&portBox, portText);
-    RGBBackColor(&platinum);
+    RGBBackColor(&tabFill);
     RGBForeColor(&black);
     char url[72];
     make_url(url, sizeof url, &draft, localIP);
@@ -829,12 +900,12 @@ static void draw_preferences(void) {
     }
     text(25, 216, view);
     crypto_wipe(view, sizeof view);
-    RGBBackColor(&platinum);
+    RGBBackColor(&tabFill);
     RGBForeColor(&black);
     font(geneva, 10, 0);
     text(20, 245,
          editing        ? "32 hex digits. Paste clears the Clipboard."
-         : live         ? "Stop the server to change settings."
+         : live         ? "Stop the server to edit General settings."
          : draft.bearer ? "Keep your token private."
                         : "Check Require bearer token to use one.");
     font(0, 12, 0);
@@ -874,17 +945,127 @@ static void draw_preferences(void) {
         font(geneva, 9, 0);
         text(20, 333, expires);
     }
-    rule(14, 412, 338);
+}
+
+/* The two patterned cases share the last row. Keep drawing and hit
+   testing on the same integer grid, including those centered entries. */
+static Rect icon_cell(int n) {
+    int x = 21 + (n % IconColumns) * 96 + (n >= 12 ? 96 : 0);
+    int y = 62 + (n / IconColumns) * 59;
+    return (Rect){y, x, y + 58, x + 96};
+}
+static void draw_cell(int n) {
+    Rect cell = icon_cell(n);
+    int x = cell.left + 48, y = cell.top + 3;
+    paint_rect(cell, &white);
+    Rect face = {y, x - 16, y + 32, x + 16};
+    PlotIconID(&face, atNone, kTransformNone, FirstIcon + n);
+    Str255 label;
+    GetIndString(label, FirstIcon, n + 1);
+    font(geneva, 10, 0);
+    int width = StringWidth(label);
+    if (iconChoice == n) {
+        Rect selection = {y + 35, x - width / 2 - 4, y + 50, x - width / 2 + width + 4};
+        RGBForeColor(&blue);
+        PaintRoundRect(&selection, 6, 6);
+        RGBBackColor(&blue);
+        RGBForeColor(&white);
+    }
+    MoveTo(x - width / 2, y + 46);
+    DrawString(label);
+    RGBForeColor(&black);
+    RGBBackColor(&tabFill);
+}
+static void draw_appearance(void) {
+    font(0, 12, 0);
+    text(19, 49, "Application icon");
+    Rect area = {59, 18, 300, 408};
+    paint_rect(area, &white);
+    RGBForeColor(&darkGray);
+    FrameRect(&area);
+    RGBForeColor(&black);
+    for (int n = 0; n < IconCount; n++)
+        draw_cell(n);
     font(geneva, 10, 0);
     RGBForeColor(&darkGray);
-    if (startup.problem) {
+    if (iconProblem) {
+        RGBForeColor(&red);
+        if (iconProblem == OutsideIcon)
+            text(18, 320, "This copy has a custom or missing icon. Try a fresh copy.");
+        else {
+            char message[72];
+            snprintf(message, sizeof message, "Use an unlocked local copy of Sprout (error %d).", iconProblem);
+            text(18, 320, message);
+        }
+    } else
+        text(18, 320, "Reopen Sprout to refresh the Application menu.");
+}
+static void draw_updates(void) {
+    font(0, 12, 0);
+    text(20, 52, "Software Update");
+    rule(140, 406, 47);
+    Rect face = {69, 24, 101, 56};
+    PlotIconID(&face, atNone, kTransformNone, FirstIcon + current_icon());
+    text(70, 80, "Sprout " CLASSIC_VERSION);
+    font(geneva, 10, 0);
+    const char *message = update_message();
+    if (*message && !update_busy() && last_check_time() && stored_keys() && !stagingKeys) {
+        DateTimeRec when;
+        SecondsToDate(last_check_time(), &when);
+        char checked[48];
+        snprintf(checked, sizeof checked, "Last check  %04d-%02d-%02d  %02d:%02d",
+                 when.year, when.month, when.day, when.hour, when.minute);
+        RGBForeColor(&darkGray);
+        text(24, 127, checked);
+        RGBForeColor(&black);
+    }
+    if (!stored_keys())
+        message = "Set up keys once for secure connections to GitHub.";
+    else if (stagingKeys)
+        message = "Click OK to save your keys first.";
+    text(70, 99, *message ? message : "Check GitHub for a newer release.");
+    RGBForeColor(&darkGray);
+    text(43, 194, "At launch, then once a day while Sprout is open.");
+    font(0, 12, 0);
+    RGBForeColor(&black);
+    text(20, 230, "Releases");
+    rule(91, 406, 225);
+    font(geneva, 10, 0);
+    text(24, 254, RELEASE_LINK);
+    const Release *asset = download_info();
+    if (!stored_keys() && panel.phase == Serving)
+        text(24, 273, "Stop the server in General for one-time key setup.");
+    else if (asset) {
+        char detail[48];
+        snprintf(detail, sizeof detail, "Sprout-%s.bin  (%lu KB)",
+                 asset->version, (unsigned long)((asset->size + 1023) / 1024));
+        text(24, 273, detail);
+    } else if (!update_busy())
+        text(24, 273, "Check for updates to enable the download.");
+}
+static void draw_preferences(void) {
+    SetPort(preferences);
+    paint_rect(preferences->portRect, &platinum);
+    RGBForeColor(&black);
+    font(0, 12, 0);
+    RGBBackColor(&tabFill);
+    DrawControls(preferences);
+    if (appearance())
+        draw_appearance();
+    else if (updates_tab())
+        draw_updates();
+    else
+        draw_general();
+    RGBBackColor(&platinum);
+    font(geneva, 10, 0);
+    RGBForeColor(&darkGray);
+    if (general_tab() && startup.problem) {
         RGBForeColor(&red);
         text(16, 364, "Check Startup Items in Finder.");
-    } else
+    } else if (general_tab())
         text(16, 364, notice);
     RGBForeColor(&black);
     font(0, 12, 0);
-    DrawControls(preferences);
     if (can_save()) {
         Rect edge = {347, 345, 379, 415};
         PenSize(3, 3);
@@ -900,11 +1081,32 @@ static void action_title(void) {
                   : has_certificate() ? "Export Certificate"
                                       : "Set Up Keys\311");
 }
+static void visible_control(ControlHandle c, bool show) {
+    if (show)
+        ShowControl(c);
+    else
+        HideControl(c);
+}
 static void pref_controls(void) {
     SetPort(preferences);
     bool live = panel.phase == Serving;
     bool can = !live && panel.phase != SetupFailure;
     bool token = can && draft.bearer && !seeding;
+    bool general = general_tab();
+    ControlHandle controls[] = {launch, autoStart, tlsChoice, authChoice, change, generate, reveal};
+    for (unsigned i = 0; i < sizeof controls / sizeof *controls; i++)
+        visible_control(controls[i], general);
+    visible_control(restoreIcon, appearance());
+    visible_control(autoCheck, updates_tab());
+    visible_control(checkNow, updates_tab());
+    visible_control(copyRelease, updates_tab());
+    visible_control(downloadButton, updates_tab());
+    title(downloadButton, downloading() ? "Cancel Download" : "Download\311");
+    HiliteControl(downloadButton, downloading() || (can_download() && !stagingKeys) ? 0 : 255);
+    title(checkNow, !stored_keys() ? "Set Up Keys\311" : update_busy() && !downloading() ? "Cancel Check" : "Check Now");
+    HiliteControl(checkNow, !stagingKeys && !downloading() && (stored_keys() || can) ? 0 : 255);
+    HiliteControl(autoCheck, panel.phase == SetupFailure ? 255 : 0);
+    HiliteControl(restoreIcon, iconChoice && panel.phase != SetupFailure ? 0 : 255);
     SetControlValue(autoStart, draft.autoStart);
     HiliteControl(autoStart, can ? 0 : 255);
     SetControlValue(tlsChoice, draft.https);
@@ -917,21 +1119,22 @@ static void pref_controls(void) {
     HiliteControl(reveal, token && draft.token[0] ? 0 : 255);
     bool keyAction = seeding ? panel.digits == 2 * CodeBytes : draft.https && !stagingKeys;
     HiliteControl(export, (can || retry_clock()) && keyAction ? 0 : 255);
-    if (can_replace())
-        ShowControl(renew);
-    else
-        HideControl(renew);
-    if (live)
-        ShowControl(stop);
-    else
-        HideControl(stop);
-    if (draft.https || seeding)
-        ShowControl(export);
-    else
-        HideControl(export);
+    visible_control(renew, general && can_replace());
+    visible_control(stop, general && live);
+    visible_control(export, general && (draft.https || seeding));
+    HiliteControl(tabs, !general || live || can_save() ? 0 : 255);
     HiliteControl(done, can_save() ? 0 : 255);
     action_title();
     draw_preferences();
+}
+void updates_changed(void) {
+    GrafPtr saved;
+    GetPort(&saved);
+    SetPort(statusWindow);
+    statistics();
+    if (preferencesOpen && updates_tab())
+        pref_controls();
+    SetPort(saved);
 }
 static void show_preferences(bool open) {
     if (open && panel.phase == SetupFailure && !retry_clock())
@@ -947,6 +1150,10 @@ static void show_preferences(bool open) {
     code_input(27);
     notice[0] = 0;
     if (open) {
+        SetControlValue(tabs, General);
+        SetControlValue(autoCheck, automatic_updates());
+        iconChoice = current_icon();
+        iconProblem = noErr;
         ShowWindow(preferences);
         SelectWindow(preferences);
         SetPort(preferences);
@@ -1021,7 +1228,34 @@ static void pref_click(ControlHandle button) {
         show_preferences(false);
         return;
     }
-    if (panel.phase == Serving) {
+    if (button == tabs) {
+        visibleToken = false;
+        pref_controls();
+        return;
+    }
+    if (button == checkNow || button == autoCheck || button == copyRelease || button == downloadButton) {
+        if (button == autoCheck)
+            SetControlValue(autoCheck, !GetControlValue(autoCheck));
+        else if (button == downloadButton) {
+            if (downloading())
+                cancel_update();
+            else if (can_download() && !stagingKeys)
+                request_download();
+        } else if (button == copyRelease) {
+            if (!copy_text((Ptr)RELEASE_LINK, strlen(RELEASE_LINK)))
+                SysBeep(1);
+        } else if (update_busy())
+            cancel_update();
+        else if (!stored_keys() && panel.phase != Serving) {
+            SetControlValue(tabs, General);
+            setup_keys(false);
+        } else if (stored_keys() && !stagingKeys)
+            request_update();
+        pref_controls();
+        return;
+    }
+    bool live = panel.phase == Serving;
+    if (live && button != done && button != restoreIcon) {
         if (button == stop)
             stop_server();
         return;
@@ -1052,27 +1286,53 @@ static void pref_click(ControlHandle button) {
     if (button == done) {
         if (!can_save())
             return;
-        if (!startup.problem && GetControlValue(launch) != startup.enabled) {
-            startup = startup_setting(GetControlValue(launch));
-            SetControlValue(launch, startup.enabled);
-            if (startup.problem) {
+        int previous = current_icon();
+        if (iconChoice != previous) {
+            iconProblem = apply_icon(iconChoice);
+            if (iconProblem) {
+                SetControlValue(tabs, Appearance);
                 pref_controls();
                 return;
             }
         }
-        if (stagingKeys || memcmp(&options, &draft, sizeof options)) {
+        /* A live draft has a masked token. Never write it to the profile. */
+        if (!live && !startup.problem && GetControlValue(launch) != startup.enabled) {
+            startup = startup_setting(GetControlValue(launch));
+            SetControlValue(launch, startup.enabled);
+            if (startup.problem) {
+                iconProblem = apply_icon(previous);
+                SetControlValue(tabs, iconProblem ? Appearance : General);
+                pref_controls();
+                return;
+            }
+        }
+        if (!live && (stagingKeys || memcmp(&options, &draft, sizeof options))) {
             int err = save_options(&draft);
             stagingKeys = false;
             if (err) {
+                apply_icon(previous);
                 panel.phase = SetupFailure;
                 panel.problem = err;
             }
+        }
+        if (panel.phase != SetupFailure && !save_updates(GetControlValue(autoCheck))) {
+            SetControlValue(tabs, Updates);
+            pref_controls();
+            return;
+        }
+        if (aboutDialog && current_icon() != previous) {
+            SetPort(aboutDialog);
+            InvalRect(&aboutDialog->portRect);
+            SetPort(preferences);
         }
         show_preferences(false);
         panel_changed();
         return;
     }
-    if (button == launch && !startup.problem)
+    if (button == restoreIcon) {
+        iconChoice = 0;
+        iconProblem = noErr;
+    } else if (button == launch && !startup.problem)
         SetControlValue(launch, !GetControlValue(launch));
     else if (button == autoStart)
         draft.autoStart = !draft.autoStart;
@@ -1126,12 +1386,42 @@ static void pref_click(ControlHandle button) {
     if (preferencesOpen)
         pref_controls();
 }
+static void choose_icon(int choice) {
+    if (panel.phase == SetupFailure || choice < 0 || choice >= IconCount)
+        return;
+    int old = iconChoice;
+    iconChoice = choice;
+    SetPort(preferences);
+    if (iconProblem) {
+        iconProblem = noErr;
+        pref_controls();
+    } else if (old != choice) {
+        draw_cell(old);
+        draw_cell(choice);
+        font(0, 12, 0);
+        HiliteControl(restoreIcon, choice ? 0 : 255);
+    }
+}
 static void pref_key(unsigned key) {
     if (key == 27)
         pref_click(cancel);
     else if (key == 13 || key == 3)
         pref_click(seeding ? export : done);
-    else if (seeding) {
+    else if (appearance()) {
+        if (key == 28 || key == 29)
+            choose_icon(iconChoice + (key == 28 ? -1 : 1));
+        if (key == 30 || (key == 31 && iconChoice < 12)) {
+            int next = iconChoice + (key == 30 ? -IconColumns : IconColumns);
+            if (iconChoice >= 12 && key == 30)
+                next++;
+            if (next >= 12 && key == 31)
+                next = iconChoice < 10 ? 12 : 13;
+            choose_icon(next);
+        }
+    } else if (updates_tab()) {
+        if (key == 32 && panel.phase != SetupFailure)
+            pref_click(autoCheck);
+    } else if (seeding) {
         code_input(key);
         pref_controls();
     } else if (key == 9 && !editing) {
@@ -1233,7 +1523,7 @@ static void update_paste(void) {
         EnableItem(fileMenu, 3);
     else
         DisableItem(fileMenu, 3);
-    if (FrontWindow() == preferences && (editing || seeding) && panel.phase != Serving)
+    if (FrontWindow() == preferences && general_tab() && (editing || seeding) && panel.phase != Serving)
         EnableItem(edit, 4);
     else
         DisableItem(edit, 4);
@@ -1246,6 +1536,19 @@ static void update_paste(void) {
         EnableItem(edit, 2);
     else
         DisableItem(edit, 2);
+}
+static void show_updates(bool checkNow) {
+    if (panel.phase == SetupFailure)
+        return;
+    show_preferences(true);
+    if (general_tab() && panel.phase != Serving && !can_save())
+        return;
+    focus_port(false);
+    visibleToken = false;
+    SetControlValue(tabs, Updates);
+    if (checkNow && stored_keys() && !stagingKeys)
+        request_update();
+    pref_controls();
 }
 static void menu_choice(int32_t choice) {
     int menu = (uint32_t)choice >> 16, number = choice & 65535;
@@ -1272,7 +1575,9 @@ static void menu_choice(int32_t choice) {
         if (number == 3 && (panel.phase == Serving ||
                             (FrontWindow() == statusWindow && !preferencesOpen)))
             primary_action();
-        if (number == 5)
+        if (number == 4)
+            show_updates(true);
+        if (number == 6)
             quitting = true;
     } else if (menu == EditID && FrontWindow() == statusWindow && number == 1)
         copy_url();
@@ -1301,7 +1606,7 @@ static void menu_choice(int32_t choice) {
 
 static void paste_random(void) {
     bool setup = FrontWindow() == preferences && seeding;
-    if (panel.phase == Serving || (!setup && !(FrontWindow() == preferences && editing)))
+    if (!general_tab() || panel.phase == Serving || (!setup && !(FrontWindow() == preferences && editing)))
         return;
     int32_t offset = 0;
     int32_t n = GetScrap(NULL, 'TEXT', &offset);
@@ -1358,23 +1663,24 @@ static void key_event(EventRecord *event) {
         if (event->what == autoKey)
             return;
         update_paste();
+        bool general = FrontWindow() == preferences && general_tab();
         if (key == 'v')
             paste_random();
-        else if (FrontWindow() == preferences && key == 'p') {
+        else if (general && key == 'p') {
             focus_port(true);
             if (portFocused) {
                 TESetSelect(0, (*portText)->teLength, portText);
                 pref_controls();
             }
-        } else if (FrontWindow() == preferences && key == 'r')
+        } else if (general && key == 'r')
             pref_click(renew);
-        else if (FrontWindow() == preferences && key == 'e')
+        else if (general && key == 'e')
             pref_click(export);
-        else if (FrontWindow() == preferences && key == 't')
+        else if (general && key == 't')
             pref_click(tlsChoice);
-        else if (FrontWindow() == preferences && key == 'b')
+        else if (general && key == 'b')
             pref_click(authChoice);
-        else if (FrontWindow() == preferences && key == 'g')
+        else if (general && key == 'g')
             pref_click(generate);
         else if (key == '.' && FrontWindow() == preferences)
             pref_click(cancel);
@@ -1468,12 +1774,25 @@ static void mouse_event(EventRecord *event) {
             grow_log(where);
         break;
     case inContent: {
+        GlobalToLocal(&where);
+        if (w == statusWindow && PtInRect(where, &updateLink)) {
+            show_updates(false);
+            return;
+        }
         if (w != FrontWindow()) {
             SelectWindow(w);
             break;
         }
-        GlobalToLocal(&where);
-        if (w == preferences && PtInRect(where, &portField)) {
+        if (w == preferences && appearance()) {
+            for (int i = 0; i < IconCount; i++) {
+                Rect cell = icon_cell(i);
+                if (PtInRect(where, &cell)) {
+                    choose_icon(i);
+                    return;
+                }
+            }
+        }
+        if (w == preferences && general_tab() && PtInRect(where, &portField)) {
             focus_port(true);
             if (portFocused) {
                 TEClick(where, false, portText);
@@ -1481,7 +1800,7 @@ static void mouse_event(EventRecord *event) {
             }
             return;
         }
-        if (w == preferences && panel.phase != Serving && draft.bearer && !seeding &&
+        if (w == preferences && general_tab() && panel.phase != Serving && draft.bearer && !seeding &&
             PtInRect(where, &(Rect){202, 18, 222, 252})) {
             if (!editing)
                 pref_click(change);
@@ -1659,9 +1978,9 @@ bool open_windows(void) {
     if (!portText)
         return false;
     font(0, 12, 0);
-    launch = NewControl(preferences, &(Rect){31, 18, 49, 210}, (Byte *)"\021Launch at startup", true, 0,
+    launch = NewControl(preferences, &(Rect){35, 18, 53, 210}, (Byte *)"\021Launch at startup", true, 0,
                         0, 1, checkBoxProc, 0);
-    autoStart = NewControl(preferences, &(Rect){52, 18, 70, 263}, (Byte *)"\026Start server on launch",
+    autoStart = NewControl(preferences, &(Rect){55, 18, 73, 263}, (Byte *)"\026Start server on launch",
                            true, 0, 0, 1, checkBoxProc, 0);
     tlsChoice = NewControl(preferences, &(Rect){98, 18, 116, 121}, (Byte *)"\011Use HTTPS", true, 0, 0,
                            1, checkBoxProc, 0);
@@ -1672,12 +1991,34 @@ bool open_windows(void) {
     generate = button_at(299, 232, 111, "New Token");
     export = button_at(243, 282, 167, "Export Certificate");
     renew = button_at(243, 308, 167, "Replace Keys\311");
-    stop = button_at(277, 29, 133, "Stop Server");
+    stop = button_at(277, 36, 133, "Stop Server");
+    restoreIcon = button_at(16, 353, 134, "Restore Default");
+    checkNow = button_at(264, 113, 136, "Check Now");
+    copyRelease = button_at(138, 292, 114, "Copy Link");
+    downloadButton = button_at(264, 292, 136, "Download\311");
+    autoCheck = NewControl(preferences, &(Rect){156, 20, 176, 399},
+                        (Byte *)"\037Automatically check for updates", true,
+                        0, 0, 1, checkBoxProc, 0);
     cancel = button_at(281, 353, 58, "Cancel");
     done = button_at(351, 353, 58, "OK");
+    /* DrawControls walks newest first. Paint the native tab pane behind
+       its controls, leaving the footer outside its bounds. */
+    tabs = NewControl(preferences, &(Rect){6, 8, 340, 418}, (Byte *)"", true, 0, General, Updates,
+                      TabLargeProc, 0);
+    if (!tabs)
+        return false;
+    struct {
+        int16_t version, icon;
+        Str255 name;
+    } tab = {0};
+    for (int i = General; i <= Updates; ++i) {
+        pascal_text(i == General ? "General" : i == Appearance ? "Appearance" : "Updates", tab.name);
+        if (SetControlData(tabs, i, 'tabi', sizeof tab, &tab))
+            return false;
+    }
     if (!tlsChoice || !authChoice || !launch || !autoStart || !done || !cancel || !reveal ||
         !change || !generate || !export || !renew || !stop || !primary || !secondary || !clearButton ||
-        !scrollBar)
+        !scrollBar || !restoreIcon || !autoCheck || !checkNow || !copyRelease || !downloadButton)
         return false;
 
     panel_changed();

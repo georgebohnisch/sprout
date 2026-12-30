@@ -18,6 +18,7 @@ test -f classic/Sprout.bin
 test ! -e classic/lab.sock && test ! -e classic/live || { echo 'Check existing lab first' >&2; exit 1; }
 mode=${1:-2}
 case "$mode" in
+    updates) subnets=2 ;;
     volume) subnets=2 ;;
     2|3) subnets=${1:-2} ;;
     paste) subnets=2 ;;
@@ -97,6 +98,12 @@ for subnet in $subnets; do
         set -- -drive "file=$run/fixture.iso,format=raw,id=fixture,if=ide,index=3,media=cdrom,readonly=on"
     fi
     extra=
+    if [ "$mode" = updates ]; then
+        # Fixed API and asset routes only. TLS and name checks stay in the guest.
+        grep -q '^SPROUT_UPDATE_LAB:.*=ON$' classic/CMakeCache.txt
+        extra=",guestfwd=tcp:10.0.2.100:443-cmd:/usr/bin/nc -w 15 api.github.com 443"
+        extra="$extra,guestfwd=tcp:10.0.2.101:443-cmd:/usr/bin/nc -w 30 release-assets.githubusercontent.com 443"
+    fi
     if [ "$mode" = suite ]; then
         # Both forwards are loopback only. The app must respond on exactly
         # one of the two at a time, and neither while stopped.

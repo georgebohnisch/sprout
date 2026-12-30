@@ -7,6 +7,8 @@
 #include "kit.h"
 #include "yyjson.h"
 int secure_setup(void);
+int send_transport(void *peer, const unsigned char *p, size_t len);
+int recv_transport(void *peer, unsigned char *p, size_t len);
 void secure_teardown(void);
 bool secure_session(void);
 bool remote_consent(void);

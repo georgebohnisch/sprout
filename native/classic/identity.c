@@ -1,6 +1,7 @@
 #include "secure.h"
 #include "identity.h"
 #include "classic.h"
+#include "updates.h"
 #include <monocypher.h>
 #include <stdio.h>
 #include <mbedtls/pem.h>
@@ -319,11 +320,7 @@ static int issue(void) {
     return e;
 }
 
-int load_identity(void) {
-    cleared = false;
-    mbedtls_pk_init(&key);
-    mbedtls_x509_crt_init(&issuer);
-    mbedtls_x509_crt_init(&server);
+static int seed_crypto(bool reuse) {
     uint32_t local = 0;
     Location loc = {0};
     ReadLocation(&loc);
@@ -336,7 +333,6 @@ int load_identity(void) {
     epoch = now;
     base_ticks = TickCount();
     mbedtls_platform_set_time(utc_now);
-    bool reuse = stored_keys();
     if (!reuse) {
         /* The installer must supply unique random bytes. Reject obvious
            placeholders. A format check is not a test for entropy. */
@@ -358,6 +354,37 @@ int load_identity(void) {
     int e = psa_crypto_init();
     if (!e)
         e = psa_generate_random(profile.next, sizeof profile.next);
+    return e;
+}
+
+/* HTTPS serving already initialized PSA. For an HTTP installation with
+   saved keys, advance the seed without loading a client certificate. */
+static bool update_owns_crypto;
+int update_crypto(void) {
+    if (has_certificate())
+        return 0;
+    if (!stored_keys() || options.https)
+        return NoState;
+    update_owns_crypto = true;
+    int err = seed_crypto(true);
+    return err ? err : persist();
+}
+void update_crypto_done(void) {
+    if (update_owns_crypto) {
+        mbedtls_psa_crypto_free();
+        crypto_wipe(seed, sizeof seed);
+        remaining = 0;
+        update_owns_crypto = false;
+    }
+}
+
+int load_identity(void) {
+    cleared = false;
+    mbedtls_pk_init(&key);
+    mbedtls_x509_crt_init(&issuer);
+    mbedtls_x509_crt_init(&server);
+    bool reuse = stored_keys();
+    int e = seed_crypto(reuse);
     if (!e)
         e = reuse ? mbedtls_pk_parse_key(&key, profile.secret, profile.keyLen, NULL, 0) : issue();
     if (!e)

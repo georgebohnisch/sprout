@@ -68,13 +68,13 @@ void secure_teardown(void) {
     mbedtls_ssl_config_free(&config);
     free_identity();
 }
-static int send_transport(void *peer, const unsigned char *p, size_t len) {
+int send_transport(void *peer, const unsigned char *p, size_t len) {
     int32_t n = OTSnd(peer, (void *)p, len, 0);
     if (!n || n == Flow || n == NoData)
         return MBEDTLS_ERR_SSL_WANT_WRITE;
     return n > 0 ? n : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
 }
-static int recv_transport(void *peer, unsigned char *p, size_t len) {
+int recv_transport(void *peer, unsigned char *p, size_t len) {
     uint32_t flags = 0;
     int32_t n = OTRcv(peer, p, len, &flags);
     if (!n || n == Flow || n == NoData)

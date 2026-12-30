@@ -20,6 +20,9 @@ if(!(raw[73]&0x20) || raw[0] || raw[1]!==6 || raw.toString('ascii',2,8)!=='Sprou
 // Check the real Finder filename and MacBinary header, including its CRC.
 if(raw.readUInt16BE(124)!==headerCRC(raw))throw new Error('MacBinary header CRC mismatch');
 const data=raw.subarray(128,128+dataSize);
+if(!data.includes('api.github.com:443') || !data.includes('release-assets.githubusercontent.com:443') ||
+    data.includes('10.0.2.100:443') || data.includes('10.0.2.101:443'))
+  throw new Error('Rebuild without SPROUT_UPDATE_LAB before packaging');
 const resource=raw.subarray(forkStart,forkStart+forkSize);
 if(!data.equals(readFileSync(join(scratch,'Sprout.APPL'))))throw new Error('MacBinary mismatch');
 if(!resource.includes('About Sprout') || !resource.includes(`Sprout ${appVersion}`) ||
@@ -39,6 +42,7 @@ const files=[
   ['Read Me',macText('classic-readme.txt'),'TEXTttxt'],
   ['Sprout License',macText('../LICENSE'),'TEXTttxt'],
   ['Notices',Buffer.concat([macText('../docs/credits.md'),macText('../docs/yyjson-LICENSE.txt'),
+    macText('../scratch/classicnet/NOTICE'),macText('../scratch/classicnet/LICENSE'),
     macText(process.env.RETRO68_SOURCE?resolve(process.env.RETRO68_SOURCE,zlibLicense):
       '../../classic-mcp/scratch/Retro68/'+zlibLicense)]),'TEXTttxt'],
   ['Mbed TLS License',macText('../scratch/mbedtls-4.1.2/LICENSE'),'TEXTttxt'],

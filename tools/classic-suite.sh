@@ -1,5 +1,5 @@
 #!/bin/sh
-# Guest regressions for the restricted, disposable three-boot and volume labs.
+# Guest regressions for the restricted, disposable QEMU labs.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
@@ -29,7 +29,7 @@ subnet=2
 if [ "$1" = third ]; then subnet=3; fi
 status=$(q status)
 echo "$status" | grep -F 'running: true' >/dev/null
-if [ "$1" = clock-trust ]; then
+if [ "$1" = clock-trust ] || [ "$1" = appearance ] || [ "$1" = updates ]; then
     ports=19862
     count=1
 elif "$volume"; then
@@ -45,6 +45,145 @@ for port in $ports; do
     echo "$status" | grep -E "HOST_FORWARD.*127[.]0[.]0[.]1 +$port +10[.]0[.]$subnet[.]15 +$port " >/dev/null
 done
 case "$1" in
+    updates)
+        # Use a fresh guest. Optional version and published SHA enable a
+        # download test against that exact release, including readback.
+        test "$#" = 1 || test "$#" = 3
+        grep -q '^SPROUT_UPDATE_LAB:.*=ON$' scratch/classic/CMakeCache.txt
+        open_updates() {
+            q preferences
+            lab aim updates
+            q click
+        }
+        q close-windows select-cd open select-sprout open
+        boundary closed
+        q toggle-server
+        lab update-link
+        q check-updates
+        lab updates-on
+        lab aim setup
+        q stop-server click setup-keys return toggle-server
+        open_updates
+        lab release-ready
+        lab updates-on
+        q toggle-updates return quit-app select-sprout open toggle-server
+        open_updates
+        lab updates-off
+        lab release-idle
+        q toggle-updates cancel-preferences
+        open_updates
+        lab updates-off
+        q toggle-updates return quit-app select-sprout open toggle-server
+        open_updates
+        lab updates-on
+        # A previous result alone cannot enable Download on a new launch.
+        lab release-ready
+        lab updates
+        lab release-ready
+        lab update-window
+        if [ "$#" = 3 ]; then
+            q cancel-preferences status-window
+            lab status
+            lab update-link "$2"
+            q cancel-preferences
+            open_updates
+            lab no-release "$2"
+            lab aim download
+            q click
+            lab save-dialog
+            q cancel-preferences
+            lab no-release "$2"
+            lab aim download
+            q click save-desktop return
+            sleep 1
+            q click
+            lab no-release "$2"
+            lab aim download
+            q click save-desktop return
+            lab saved-release "$2" "$3"
+            lab aim download
+            q click save-desktop return
+            lab aim-replace
+            q click
+            lab saved-release "$2" "$3"
+        fi
+        q cancel-preferences status-window
+        node tools/classic-sdk.mjs
+        boundary live
+        q quit-app
+        boundary closed
+        q power-key return
+        echo 'PASS automatic and manual HTTPS checks, Preferences, relaunch and MCP availability.'
+        exit 0
+        ;;
+    appearance)
+        # Install via MCP and position the pointer in a fresh guest.
+        # QEMU delivers the clicks and keys. No restart for icon edits.
+        snapshot() {
+            q screen
+            cp scratch/classic/check.png "scratch/classic/$1.png"
+        }
+        picker() {
+            q preferences
+            lab aim appearance
+            q click
+        }
+        relaunch() {
+            q quit-app close-windows select-upgrade-folder open
+            snapshot "$1-finder"
+            q select-sprout open about
+            snapshot "$1-relaunch"
+            q return toggle-server
+        }
+        boundary closed
+        q close-windows select-cd open select-sprout open toggle-server
+        lab install
+        q preferences
+        lab preferences
+        lab aim appearance
+        q click next-page return
+        snapshot locked
+        lab icon 0
+        q cancel-preferences quit-app close-windows select-upgrade-folder open select-sprout open toggle-server
+        picker
+        lab aim blueberry
+        q click
+        snapshot draft
+        q cancel-preferences
+        lab icon 0
+        picker
+        lab aim blueberry
+        q click return about
+        snapshot selected-about
+        q return
+        lab icon 2
+        relaunch selected
+        lab icon 2
+        picker
+        lab appearance
+        lab aim restore
+        q click cancel-preferences
+        lab icon 2
+        # Exercise stopped editing, then make sure a live icon change never
+        # writes the masked bearer draft to the saved connection settings.
+        picker
+        q stop-server next-page return toggle-server
+        lab icon 3
+        q preferences stop-server toggle-bearer set-token toggle-server
+        export CLASSIC_MCP_LAB_MODE=http-bearer
+        picker
+        lab aim restore
+        q click return
+        lab icon 0
+        relaunch classic
+        lab icon 0
+        boundary live
+        echo 'PASS live icon change, Cancel and restore, bearer preserved across relaunch'
+        "${ICON_PYTHON:-python3}" -IB tests/classic_icons.py --guest
+        q status-window quit-app
+        boundary closed
+        q power-key return
+        ;;
     volume)
         boundary closed
         q close-windows select-cd open select-sprout open
@@ -175,7 +314,8 @@ case "$1" in
         boundary closed
         q power-key return
         ;;
-    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | volume | volume-trust SHA256' >&2; exit 2 ;;
+    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | appearance | updates | volume | volume-trust SHA256' >&2; exit 2 ;;
 esac
-if "$volume"; then echo "PASS volume suite phase $1"
+if [ "$1" = appearance ]; then echo 'PASS Appearance suite'
+elif "$volume"; then echo "PASS volume suite phase $1"
 else echo "PASS three-boot suite phase $1"; fi

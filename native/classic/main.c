@@ -2,6 +2,8 @@
 #include "identity.h"
 #include "glue.h"
 #include "windows.h"
+#include "appearance.h"
+#include "updates.h"
 #include <monocypher.h>
 #include <string.h>
 
@@ -11,6 +13,7 @@ static bool networkChanged, stopping;
 /* TLS setup is optional. A failed initialization must never change the
    selected transport. Discarding uncommitted keys restores saved settings. */
 void reset_keys(void) {
+    cancel_update();
     secure_teardown();
     int err = load_options();
     if (!err && options.https)
@@ -19,6 +22,7 @@ void reset_keys(void) {
     panel.phase = err ? SetupFailure : AskControl;
 }
 int prepare_keys(bool replace) {
+    cancel_update();
     if (panel.phase == Serving || (!replace && panel.phase == SetupFailure))
         return NoState;
     if (!replace && has_certificate())
@@ -124,14 +128,19 @@ static pascal OSErr quit_event(const AppleEvent *event, AppleEvent *reply, int32
     return noErr;
 }
 
-/* Only an idle WaitNextEvent may lend the MCP request buffers to a
-   system task. Nested Toolbox yields and window dispatch never do. */
+/* Only the outer loop can lend the MCP buffers to a system task,
+   during WaitNextEvent or the standard Save dialog. */
 static volatile bool waiting;
 static volatile uint32_t wait_started;
 bool modal_service;
 static uint32_t modal_start;
 uint32_t modal_elapsed(void) {
     return TickCount() - modal_start;
+}
+void modal_wait(bool active) {
+    if (active)
+        wait_started = TickCount();
+    waiting = active;
 }
 /* Called by the deferred timer and checked again at task time. A task
    queued in a previous wait must never interrupt an ordinary request. */
@@ -165,12 +174,10 @@ static void events(int ticks, bool idle) {
         return;
     }
     EventRecord event;
-    if (idle) {
-        wait_started = TickCount();
-        waiting = true;
-    }
+    if (idle)
+        modal_wait(true);
     bool got = WaitNextEvent(everyEvent, &event, ticks, NULL);
-    waiting = false;
+    modal_wait(false);
     /* Revoke immediately, even when called from a nested Toolbox operation.
        Close the transport only after its stack has unwound. */
     static uint32_t checked;
@@ -196,6 +203,7 @@ void idle_pump(int ticks) {
 }
 int main(void) {
     MaxApplZone();
+    init_appearance();
     InitGraf(&qd.thePort);
     InitFonts();
     InitWindows();
@@ -210,6 +218,7 @@ int main(void) {
         panel.problem = secure_setup();
     panel.phase = panel.problem ? SetupFailure : AskControl;
     activity_open();
+    load_updates();
     if (!open_windows())
         return 1;
     /* One attempt per actual launch, including Finder Startup Items.
@@ -218,7 +227,9 @@ int main(void) {
         start_server();
     uint32_t last = 0;
     while (!quitting) {
-        idle_pump(!remote_consent() ? 30 : (uint32_t)(TickCount() - last) < 90 ? 1 : 10);
+        idle_pump(update_busy() ? 1 : !remote_consent() ? 30 : (uint32_t)(TickCount() - last) < 90 ? 1 : 10);
+        if (!quitting)
+            poll_update();
         if (remote_consent()) {
             unsigned long before = accepted + rejected;
             expire_upload();
@@ -235,6 +246,7 @@ int main(void) {
             panel_changed();
         }
     }
+    cancel_update();
     stop_listener();
     secure_teardown();
     crypto_wipe(unlock_code, sizeof unlock_code);

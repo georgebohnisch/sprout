@@ -21,3 +21,6 @@ MCP Identity
 *.crt
 *.csr
 *.der
+# Public trust anchors for GitHub releases.
+!native/classic/isrg-root-x1.der
+!native/classic/isrg-root-x2.der

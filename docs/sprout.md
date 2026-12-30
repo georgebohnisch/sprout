@@ -8,10 +8,10 @@ One PowerPC application serves [57 native tools](native-extensions.md) directly 
 
 Sprout is the new name for Classic MCP. The Mac application, Finder icon label and MCP server information now say `Sprout`. Use that name in process and window filters. Existing client registration names and server URLs can stay the same. New public certificate exports are named `Sprout.pem`. Previously exported files and the issuer name on an existing certificate stay valid until expiry or replacement.
 
-**From Classic MCP 0.4.9 through 0.5.2.** All 57 tools, connection settings, certificates and the journal carry over. A saved **Start server on launch** choice in 0.5.1 or 0.5.2 still applies. Older installations and fresh installs start with that setting off.
+**From Classic MCP 0.4.9 through Sprout 0.5.3.** All 57 tools, connection settings, certificates and the journal carry over. A saved **Start server on launch** choice in 0.5.1 or later still applies. Older installations and fresh installs start with that setting off.
 
 1. Disable **Launch at startup** in the previous copy, click **OK** and quit. Keep the old copy for rollback. Run one version at a time.
-2. Expand `Sprout-0.5.3.bin` with StuffIt Expander on the same Mac. Open **Sprout** on the local hard disk. Its Finder creator is still `McPk`. Leave the preferences, HTTPS identity, token and logs in place. No migration or new keys are needed.
+2. Download [Sprout-0.5.4.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.4/Sprout-0.5.4.bin) and expand it with StuffIt Expander on the same Mac. Open **Sprout** on the local hard disk. Its Finder creator is still `McPk`. Leave the preferences, HTTPS identity, token and logs in place. No migration or new keys are needed.
 3. Check **Edit → Preferences…**. Re-enable **Launch at startup** if desired. An alias pointing at another copy disables the checkbox. Disable it in that copy first. If the old app is missing, inspect the alias in Finder before moving it out of Startup Items.
 4. If stopped, click **Start Server** locally when ready. The existing URL still works. The name `pink-mac.home.arpa` remains the certificate name for compatibility with existing DNS mappings. Previously trusted public certificates continue to work on the same installation.
 
@@ -23,7 +23,7 @@ Sprout is the new name for Classic MCP. The Mac application, Finder icon label a
 
 ## First launch
 
-1. Copy Sprout to a local disk retaining both forks. Expand `Sprout-0.5.3.bin` with StuffIt Expander if necessary.
+1. Copy Sprout to a local disk retaining both forks. Expand `Sprout-0.5.4.bin` with StuffIt Expander if necessary.
 2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings. No setup value or certificate is needed for the factory mode.
 3. Check that you are on a trusted private network, then click **Start Server** in the foreground status window. It starts immediately with the saved settings. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
@@ -32,7 +32,7 @@ Sprout is the new name for Classic MCP. The Mac application, Finder icon label a
 
 ![Native Preferences showing default connection settings while running](classic-preferences.png)
 
-Choose **Stop Server** before editing. Changes are staged. **OK** or Return saves complete settings. **Cancel**, Escape, Command-period, Command-W or the close box discards edits. Stopping the server and explicitly exporting a certificate take effect immediately. Neither OK nor Cancel starts the server.
+Choose **Stop Server** before editing **General**. **Appearance** and **Updates** work while serving. **OK** or Return saves changes. **Cancel**, Escape, Command-period, Command-W or the close box discards edits. Stopping the server, exporting a certificate and requesting a check take effect immediately. Neither OK nor Cancel starts the server.
 
 | Use HTTPS | Require bearer token | How the client connects |
 | --- | --- | --- |
@@ -60,7 +60,29 @@ Use automatic start only on a trusted private LAN. Each launch uses the current 
 
 The [startup code](../native/classic/startup.c) uses the active System Folder’s Startup Items. It creates a `Sprout Startup` item and resolves the [Finder application alias](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-459.html) in Temporary Items, then moves it into place. It checks ownership, catalog IDs, file type and target with a quick [Alias Manager search](https://leopard-adc.pepas.com/documentation/mac/pdf/Files/AliasManager.pdf). Conflicting files, duplicates and unresolved aliases are left alone. Inspection is bounded to 512 entries and 32 KiB per candidate resource fork. Turn startup off before replacing the application.
 
-**Shortcuts.** With Server Status in front, **File → Start Server** or **Stop Server** uses Command-L. Command-L can also stop a running server from Preferences. Command-S does nothing. Command-I shows About. Both About and Clear Log allow the server to keep responding. Return confirms the front dialog, Escape or closing cancels. In Preferences, Command-T switches transport, Command-B toggles bearer authentication, Command-P selects the port, Command-G generates a token, Command-E uses the primary certificate action and Command-R opens replacement setup. Stop the server before changing settings.
+**Shortcuts.** With Server Status in front, **File → Start Server** or **Stop Server** uses Command-L. Command-L can also stop a running server from Preferences. Command-S does nothing. Command-I shows About. Both About and Clear Log allow the server to keep responding. Return confirms the front dialog, Escape or closing cancels. In Preferences, Command-T switches transport, Command-B toggles bearer authentication, Command-P selects the port, Command-G generates a token, Command-E uses the primary certificate action and Command-R opens replacement setup. Stop the server before changing connection settings.
+
+### Software updates
+
+![Updates on first launch, with automatic checks selected and one-time key setup pending](sprout-updates.png)
+
+**Automatically check for updates** is on by default in **Edit → Preferences… → Updates**. Sprout checks at every launch and every 24 hours while it stays open. When a newer version appears in Server Status, click the underlined notice to open **Updates** with the latest result. Clear the checkbox and click **OK** to opt out. A saved off setting survives an upgrade.
+
+If you haven’t set up keys yet, automatic checks wait for this one-time step. Stop the server, choose **Updates → Set Up Keys…**, then [generate and enter the random input](#preferences). Click **Create Keys** and **OK**. You can leave **Use HTTPS** off for the MCP server. Checks and downloads always use HTTPS.
+
+**File → Check for Updates…** (Command-U) checks immediately, even with automatic checks off. After a successful check, **Download…** saves the displayed release to a location you choose. Pick an unused name. Sprout verifies the byte count, SHA-256 from GitHub and MacBinary header before renaming the temporary file. Cancelling discards the partial file. Open the saved file with StuffIt Expander and follow the [upgrade steps](#upgrading) when ready.
+
+Checks fetch only the [latest stable release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) from GitHub. A download requests the [matching MacBinary](https://docs.github.com/en/rest/releases/assets#get-a-release-asset) by asset ID and permits one HTTPS redirect to `release-assets.githubusercontent.com`. GitHub sees the IP address and Sprout user agent. No MCP credentials, requests or inventory are sent.
+
+Checks allow 20 seconds and 16 KiB of metadata. Downloads use an 8 KiB disk buffer, allow five minutes in total and time out after 20 seconds without data. If a check fails, check TCP/IP, DNS and Date & Time. **Copy Link** always copies the [release page](https://github.com/georgebohnisch/sprout/releases/latest), even offline.
+
+### Application icon
+
+![Sprout’s Appearance tab with Blueberry selected](sprout-appearance.png)
+
+Open **Edit → Preferences… → Appearance** and click an icon or use the arrow keys. **OK** saves the choice. **Restore Default** selects **Classic**, then **OK** applies it. **Cancel** leaves the icon unchanged.
+
+The icon belongs to this copy of Sprout. Use a writable local disk. Sprout checks the existing icon before saving and leaves unrecognized custom artwork alone. About updates immediately. Quit to see the unstippled icon in Finder and relaunch to refresh the Application menu. A new copy starts with **Classic**.
 
 ### About Sprout
 
@@ -107,7 +129,9 @@ Sprout automatically saves each accepted incoming JSON-RPC body, up to the exist
 
 **Privacy.** The journal contains unencrypted text and can include paths, uploads, typed input, clipboard contents and credentials supplied as application data. HTTP headers, rejected or malformed bodies, successful response data and the server's key material stay out of the log. If the configured bearer token appears literally in the body, the disk copy masks that exact string with asterisks. No general secret filtering is applied to user data. Protect the disk and restrict who can control the desktop.
 
-Double-click an entry, or select it and choose **View Request** or Return. Scroll within a page using the scroll bar, arrow keys, Page Up, Page Down, Home and End. **Previous** and **Next** or the left and right arrow keys change pages. The Mac Roman view substitutes `?` for unsupported characters. Drag to select or press Command-A to select that page. Command-C copies the selection, or the full request with nothing selected. **Copy All** copies the entire saved request to the classic TEXT scrap, including original UTF-8 and line endings. The destination application may have its own encoding and length limits. Close with Command-W or Escape.
+Double-click an entry, or select it and choose **View Request** or Return. Request Detail uses two-space indentation, blue keys, green strings and purple numbers, booleans and `null`. The Mac Roman view substitutes `?` for unsupported characters. Scroll with the scroll bar, arrow keys, Page Up, Page Down, Home and End. **Previous** and **Next** or the left and right arrows change pages. Close with Command-W or Escape.
+
+Drag to select text or press Command-A to select the displayed page. Command-C copies the formatted selection as plain text. With nothing selected, Command-C works like **Copy All**, which copies the entire original request, including its UTF-8 encoding, spacing and line endings. The receiving application may have its own encoding and length limits.
 
 ### Inspect a failure
 
@@ -119,7 +143,7 @@ JSON-RPC failures show the numeric code, message and HTTP status. Invalid reques
 
 **Storage and performance.** The [journal](../native/classic/journal.c) uses invisible `MCP TLS Log Index` and `MCP TLS Bodies N` files in the active local Preferences folder. The [storage adapter](../native/classic/journal_mac.c) checks for a local volume, file type, creator, alias flag and file header. The MCP file tools reserve those names. Anyone who can control the desktop may still see the log. Protect the computer and the volume accordingly.
 
-The [index cache](../native/classic/activity.c) holds 64 rows (1,792 bytes) and one in-progress record. A single fixed 48 KiB staging buffer preserves the body while the parser works in place. Request Detail displays one 2 KiB page at a time. Copy All temporarily allocates up to one full request. No background log scan is needed at launch. Each entry costs 28 index bytes plus the saved body length and up to 319 diagnostic bytes. The previously reserved 16-bit index field holds the diagnostic length. Error text precedes any saved body, keeping the old body offset calculation valid. Body files roll over before the classic signed 32-bit file offset limit. The same limit permits about 76 million index entries. There is no automatic eviction.
+The [index cache](../native/classic/activity.c) holds 64 rows (1,792 bytes) and one in-progress record. A single fixed 48 KiB staging buffer preserves the body while the parser works in place. Request Detail formats one 2 KiB page at a time using under 9 KiB of temporary space in addition to TextEdit. Indentation stops growing after 12 levels. Pages with more than 128 colored spans retain indentation in plain text. If a page expands past 8 KiB or memory is low, the viewer falls back to the original page. Copy All temporarily allocates up to one full request. No background log scan is needed at launch. Each entry costs 28 index bytes plus the saved body length and up to 319 diagnostic bytes. The previously reserved 16-bit index field holds the diagnostic length. Error text precedes any saved body, keeping the old body offset calculation valid. Body files roll over before the classic signed 32-bit file offset limit. The same limit permits about 76 million index entries. There is no automatic eviction.
 
 Monitor free space. **Log error** in Server Status indicates a recording or retrieval failure. For example, `-34` means the log is full or the disk ran out of space. The server continues to respond and a failed append can leave a gap. Free space or clear the log, then check the next entry. A log error stays visible until Clear Log succeeds or the app reopens the files successfully. If corruption or a file conflict prevents opening the journal, quit and check the volume before moving those files aside. Keep any saved copy private.
 
@@ -269,7 +293,19 @@ node tools/classic-boundary.mjs closed
 node tools/native-qmp.mjs power-key return
 ```
 
+To test Request Detail, substitute `node tools/classic-log-test.mjs --json` for the `--workflow` line. This clears the disposable guest log, checks selection, Copy All and scrolling, and saves two window captures in `scratch/classic/json-example.png` and `scratch/classic/json-detail.png`. Run the same command without `--json` to test all 24 pages of a maximum-size request and retention across relaunch.
+
 To focus on inventory, substitute `node tools/classic-ui-test.mjs --inventory` for the `--workflow` line. The script also runs the baseline UI checks and needs an English guest with the stock TCP/IP panel, AppleScript, Standard Additions, Geneva and Hoefler Text. It runs only through the disposable lab profile.
+
+### Test update checks
+
+This test contacts GitHub. Run `SPROUT_UPDATE_LAB=ON tools/classic-build.sh` and then `tools/classic-qemu.sh updates`. The restricted guest has two outbound test routes through QEMU and macOS netcat, to `api.github.com` and `release-assets.githubusercontent.com` on port 443. The Mac handles TLS, hostname checks and HTTP. The lab substitutes fixed addresses for DNS. Normal builds use Open Transport DNS directly.
+
+From the fresh Finder desktop, run `tools/classic-suite.sh updates` in the second terminal. This checks the default, opt-out, Cancel, relaunch, Copy Link, the live release and MCP responsiveness. Add the current release version (without `v`) and the MacBinary’s 64-character SHA-256 to test the status link, Save, cancellation, full readback and duplicate filename protection. The link should open Updates only when the guest version is older. Use a fresh guest for each run. Look for `guest-status.png` and `guest-update-window.png` in `scratch/classic/`. Rebuild without the lab flag before packaging.
+
+### Test the icon picker
+
+Start a fresh `tools/classic-qemu.sh 2` guest. Wait for Finder and the MCP TLS CD to finish loading. In the second terminal run `NATIVE_CLASSIC=1 CLASSIC_MCP_LAB_MODE=http tools/classic-suite.sh appearance` with `ICON_PYTHON` set to a Python with Pillow. The test checks the read-only CD, installs a writable copy in the guest, exercises Cancel, save and restore, checks live changes and bearer authentication across relaunch, compares the six Finder resources, verifies the previews, About, Finder and the Application menu across relaunches, then shuts down the guest.
 
 ### Test a blocking GameBox alert
 
@@ -310,6 +346,14 @@ The [test](../tools/classic-volume-test.mjs) starts each MCP wait before driving
 For a quick default-HTTP run, use the single-boot smoke commands above with `tools/classic-qemu.sh volume` in terminal 1. In terminal 2, substitute `node tools/classic-volume-test.mjs` for `node tools/classic-ui-test.mjs --workflow`.
 
 ## Verification
+
+### Sprout 0.5.4
+
+[Sprout-0.5.4.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.4/Sprout-0.5.4.bin) is 852,992 bytes. Its SHA-256 is `1a6a2c0e8cfdbad3b27b2a64653a24cc05662ee25ee0d8a745e79070d4afc6e0`.
+
+All 57 tools passed on the release binary over HTTP in a restricted Mac OS 9.2.1 QEMU guest. The tests included a three-chunk transfer, both MacBinary forks, application switching and modal dialogs. Request Detail tests covered formatted selections, original Copy All bytes, scrolling and all 24 pages of a 49,152-byte request.
+
+The [Appearance test](#test-the-icon-picker) covered all 14 previews, a read-only application, Cancel, live changes and icon restoration after relaunch. The [update test](#test-update-checks) downloaded 0.5.3 over HTTPS through the two restricted routes. The saved file matched GitHub's SHA-256. Earlier 0.5.4 builds passed the 57-tool workflow over HTTP and HTTPS with and without a bearer token. Testing on physical hardware is pending.
 
 ### Sprout 0.5.3
 

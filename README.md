@@ -14,21 +14,21 @@ Sprout is a native [Model Context Protocol](https://modelcontextprotocol.io/) se
 
 ## Install
 
-**Upgrading?** Turn off **Launch at startup** in the previous copy and quit it first. Sprout keeps the connection settings, certificates and request history from versions 0.4.9 through 0.5.2. Re-enable startup in Sprout if desired. [Upgrade and rollback notes](docs/sprout.md#upgrading)
+**Upgrading?** Turn off **Launch at startup** in the previous copy and quit it first. Sprout keeps the connection settings, certificates and request history from versions 0.4.9 through 0.5.3. Re-enable startup in Sprout if desired. [Upgrade and rollback notes](docs/sprout.md#upgrading)
 
-1. Use **`Sprout-0.5.3.bin`** from a verified build or [build the MacBinary package](#build-from-source).
+1. Download [**Sprout-0.5.4.bin**](https://github.com/georgebohnisch/sprout/releases/download/v0.5.4/Sprout-0.5.4.bin) from [GitHub Releases](https://github.com/georgebohnisch/sprout/releases/tag/v0.5.4) or [build the MacBinary package](#build-from-source).
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Sprout**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
 
 To check which version is running, choose [**About Sprout…**](docs/sprout.md#about-sprout) from the Apple menu or press Command-I.
 
-**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. All 57 tools ran on a physical Mac OS 9.2.1 iMac with 0.5.0. Sprout 0.5.3 has not yet been tested on physical hardware. Mac OS 8 compatibility is unverified. There is no 68K build.
+**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. All 57 tools ran on a physical Mac OS 9.2.1 iMac with 0.5.0. Sprout 0.5.4 has not yet been tested on physical hardware. Mac OS 8 compatibility is unverified. There is no 68K build.
 
 ## Preferences
 
 ![Connection settings in Mac OS 9](docs/classic-preferences.png)
 
-Stop the server before editing. **OK** saves, **Cancel** discards edits. Start again locally to apply the settings to a listener.
+You can change the icon while the server runs. To edit **General**, stop the server first and restart it after saving. **OK** saves your changes. **Cancel** discards them.
 
 | Option | Default | How it works |
 | --- | --- | --- |
@@ -37,8 +37,12 @@ Stop the server before editing. **OK** saves, **Cancel** discards edits. Start a
 | Require bearer token | Off | Supply a unique 32-digit hexadecimal token or generate one after key setup. Use the Authorization header on every request. HTTP exposes tokens to observers. |
 | Launch at startup | Off | Puts an alias in Startup Items so Finder opens Sprout when the Mac starts. |
 | Start server on launch | Off | Starts listening with the saved settings each time Sprout opens. |
+| [Appearance](docs/sprout.md#application-icon) | Classic | Choose the classic Sprout icon or one of 13 iMac G3 colors and patterns. |
+| [Automatically check for updates](docs/sprout.md#software-updates) | On | Check GitHub at launch and once a day while Sprout is open. |
 
-For hands-free startup, enable both options and click **OK**. Saving leaves the server stopped until you click **Start Server** or relaunch the app. If the network changes while Sprout is running, restart the server locally.
+Click the blue version notice in Server Status to open **Updates**, or choose **File → Check for Updates…** (Command-U) to check now. If prompted, complete [key setup](docs/sprout.md#software-updates) once. Checks and downloads always use HTTPS, even if the server uses HTTP. Choose **Download…** to save the verified MacBinary or **Copy Link** for the release page. You decide when to install it.
+
+For hands-free startup, enable both startup options and click **OK**. Click **Start Server** or relaunch Sprout to start listening. If the network changes while Sprout is running, restart the server locally.
 
 Preferences shows the certificate expiry date. To renew, choose **Replace Keys…**, supply fresh random input and click **OK**. Export the new public CA and [verify it on each client](docs/sprout.md#client-trust). For a clock warning, correct the Mac’s date and time zone first and choose **Retry Clock**. Command-L starts or stops the server from Server Status. Command-S has no server action.
 
@@ -48,9 +52,9 @@ Click **Show Log** or choose **Window → Request Log** (Command-2) to see the t
 
 ![Request Log with a failed read_text call selected above several successful requests](docs/classic-log.png)
 
-Double-click a row or select it and click **View Request** to open **Request Detail**. The selected `read_text` call failed because the file was missing. The viewer opens on the [error message](docs/sprout.md#inspect-a-failure). Click **Request** to see the JSON-RPC body shown below, or **Error** to switch back.
+Double-click a row or click **View Request** to see the indented, syntax-highlighted JSON. Failed requests open on the [error message](docs/sprout.md#inspect-a-failure). Click **Request** to see the saved body, as shown here for a missing file. **Copy All** copies the original request exactly as received.
 
-![Request Detail showing the JSON-RPC body and file path for the selected read_text call](docs/classic-detail.png)
+![Request Detail showing formatted JSON with the missing file path highlighted in green](docs/classic-detail.png)
 
 **Privacy.** Sprout saves accepted request bodies in plaintext on the Mac even when the log window is hidden. They can contain uploaded files, typed text and AppleScript source. Keep secrets out of scripts. Headers and rejected bodies are excluded. History survives quit until you confirm **Clear Log**. [Storage, privacy and recovery](docs/sprout.md#server-status-and-request-log).
 
@@ -193,7 +197,7 @@ Local MCP client → HTTP/1.1 POST /mcp → Sprout on PowerPC
 
 The application is C with Rez resources. [System inventory](native/classic/inventory_mac.c) uses the Folder, Resource, Process and Font Managers. [AppleScript](native/classic/script.c) uses the installed Open Scripting Architecture component. [Dictionary lookup](native/classic/dictionary.c) reads static `aete` resources without launching the application. [Open Transport](native/transport.c) binds one private interface. [HTTP parsing](native/http.c) checks the authority, origin and credentials before [MCP dispatch](native/rpc.c). [Native tools](native/kit) use the same [Toolbox primitives](guest) as the original paired implementation. The event loop handles one request at a time and yields to Mac OS. Screenshots stream to PNG one row at a time. File operations, screen capture, search and inventory use [one shared 32 KiB workspace](native/kit/workspace.h). This reduces static memory by 96 KiB compared with 0.4.9. The log keeps 64 index entries in memory and pages request details from disk.
 
-The [PowerPC build](native/secure/CMakeLists.txt) links yyjson for JSON, zlib for PNG, Mbed TLS and TF-PSA-Crypto for HTTPS, and Monocypher for credential checks and memory wiping. The host uses Python and Pillow to package the [32-pixel Finder icon](assets/sprout/mark-32.png) and [16-pixel menu icon](assets/sprout/mark-16.png). Each is drawn at its final size using the Macintosh system palette. Python and Node are also used for tests. Neither runs in the server.
+The [PowerPC build](native/secure/CMakeLists.txt) links yyjson for JSON, zlib for PNG, Mbed TLS and TF-PSA-Crypto for HTTPS, and Monocypher for credential checks and memory wiping. The [update checker](native/classic/updates.c) uses [ClassicNet](https://github.com/yllan/ClassicNet) for HTTP and shares Sprout’s existing Open Transport and Mbed TLS code. The host uses Python and Pillow to package the [32-pixel Finder icon](assets/sprout/mark-32.png) and [16-pixel menu icon](assets/sprout/mark-16.png). Each is drawn at its final size using the Macintosh system palette. Python and Node are also used for tests. Neither runs in the server.
 
 ## Build from source
 
@@ -210,6 +214,7 @@ export ICON_PYTHON="$PWD/scratch/build-env/bin/python"
 "$ICON_PYTHON" -m pip install Pillow==13.0.0
 curl -fLsS https://codeload.github.com/ibireme/yyjson/tar.gz/refs/tags/0.11.1 -o scratch/yyjson-0.11.1.tar.gz
 curl -fLsS https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.2/mbedtls-4.1.2.tar.bz2 -o scratch/mbedtls-4.1.2.tar.bz2
+curl -fLsS https://codeload.github.com/yllan/ClassicNet/tar.gz/aed0d5076f4eb024118f96b4fc8ff5652c5b83e5 -o scratch/classicnet.tar.gz
 curl -fLsS https://monocypher.org/download/monocypher-4.0.3.tar.gz -o "$MONO_ARCHIVE"
 tools/classic-build.sh
 "$ICON_PYTHON" -IB tests/classic_icons.py
@@ -232,7 +237,9 @@ tools/kit-test.sh
 "$TEST_PYTHON" -IB tests/classic_icons.py
 ```
 
-Host tests cover resource map parsing, exact text edits, inventory paging, filtering, version parsing, AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python suite also checks this guide’s local links, the release version and the historical paired implementation. QEMU exercises the guest UI, all 57 native tools in four transport and authentication combinations, startup and persistent state. The three-boot suite needs the [pinned 0.4.9 package](docs/sprout.md#terminal-1) for its upgrade check and an independent fingerprint check for HTTPS. The [single-boot smoke test](docs/sprout.md#single-boot-smoke-test) needs only the new app. A [separate volume test](docs/sprout.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
+Host tests cover JSON formatting across page breaks, release selection and scheduling, resource map parsing, exact text edits, inventory paging, filtering, version parsing, AppleScript argument validation and malformed dictionaries, interface and DHCP reporting, protocol errors, authorization, port selection, bind failures, journal recovery, volume changes and timeouts, image encoding, transfers and packaged resources. The Python suite also checks this guide’s local links, the release version and the historical paired implementation. QEMU exercises the guest UI, all 57 native tools in four transport and authentication combinations, startup and persistent state. The three-boot suite needs the [pinned 0.4.9 package](docs/sprout.md#terminal-1) for its upgrade check and an independent fingerprint check for HTTPS. The [single-boot smoke test](docs/sprout.md#single-boot-smoke-test) needs only the new app. A [separate volume test](docs/sprout.md#test-a-live-eject-and-remount) ejects and reinserts a disposable HFS CD while MCP waits.
+
+The [icon picker test](docs/sprout.md#test-the-icon-picker) checks the actual Finder and Application menu artwork in a fresh guest, including changes made while serving. The [update test](docs/sprout.md#test-update-checks) checks GitHub from the guest and can verify a real download.
 
 ## Troubleshooting
 

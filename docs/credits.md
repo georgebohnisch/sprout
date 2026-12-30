@@ -12,7 +12,9 @@ Sprout and the earlier NativeLab use [yyjson 0.11.1](https://github.com/ibireme/
 
 Sprout and the earlier ToolBench link unmodified [zlib 1.3.1 from the pinned Retro68 source tree](https://github.com/autc04/Retro68/tree/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib), by Jean-loup Gailly and Mark Adler. See its [license](https://github.com/autc04/Retro68/blob/a4a389c41e90b1095a40ccf13f28678b6cfbba86/binutils/zlib/LICENSE). The app uses zlib for PNG output.
 
-The HTTPS build uses [Mbed TLS 4.1.2](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2) and its bundled TF-PSA-Crypto library. The package includes the Mbed TLS and TF PSA license files alongside the notices for yyjson, zlib, Aura and Monocypher.
+The HTTPS build uses [Mbed TLS 4.1.2](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2) and its bundled TF-PSA-Crypto library. The package includes their license files.
+
+Sprout uses the HTTP parser and request pump from [ClassicNet](https://github.com/yllan/ClassicNet/tree/aed0d5076f4eb024118f96b4fc8ff5652c5b83e5) by Yung-Luen Lan. Its Apache 2.0 license and NOTICE are included in Notices. Sprout supplies Open Transport and TLS. The updater includes [ISRG Root X1 and X2](https://letsencrypt.org/certificates/). The build verifies both DER files against the SHA-256 fingerprints in `tools/classic-build.sh`.
 
 ## Aura
 

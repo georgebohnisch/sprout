@@ -89,6 +89,7 @@ static Client client;
 static uint32_t words[3];
 static bool initialized;
 static Endpoint listener;
+static Endpoint outgoing;
 #ifdef CLASSIC_MCP
 bool active_interface(Interface *now) {
     return initialized && listener && bound_address && !OTInetGetInterfaceInfo(now, -1) &&
@@ -147,9 +148,10 @@ void stop_listener(void) {
     if (listener)
         OTCloseProviderPriv(listener, &client);
     listener = NULL;
-    if (initialized)
+    if (initialized && !outgoing) {
         CloseOpenTransportPriv(&client);
-    initialized = false;
+        initialized = false;
+    }
 }
 
 /* Apple's NW28. A recently closed connection can otherwise keep the port
@@ -179,6 +181,54 @@ static int start_transport(void) {
     return 0;
 }
 #ifdef CLASSIC_MCP
+#include "classic/updates.h"
+extern uint32_t OTInitDNSAddress(void *, const char *);
+extern int32_t OTConnect(Endpoint, OTCall *, OTCall *);
+extern int32_t OTRcvConnect(Endpoint, OTCall *);
+
+/* Open Transport accepts a host:port DNS address on a nonblocking endpoint.
+   The listener and the update client share OT registration, never sockets. */
+void update_close(void *ep) {
+    if (ep && ep == outgoing) {
+        OTCloseProviderPriv(outgoing, &client);
+        outgoing = NULL;
+    }
+    if (initialized && !listener && !outgoing) {
+        CloseOpenTransportPriv(&client);
+        initialized = false;
+    }
+}
+
+int update_connect(void **socket, bool asset) {
+    if (outgoing)
+        return -1;
+    int32_t err = initialized ? 0 : start_transport();
+    if (err)
+        return err;
+    *socket = outgoing = endpoint(&err);
+    if (err || !outgoing)
+        return err ? err : -1;
+    if ((err = OTSetNonBlocking(outgoing)) || (err = OTBind(outgoing, NULL, NULL)))
+        return err;
+    OTCall call = {0};
+    uint32_t dns[66];
+    call.addr.data = dns;
+#ifdef SPROUT_UPDATE_LAB
+    call.addr.len = OTInitDNSAddress(dns, asset ? "10.0.2.101:443" : "10.0.2.100:443");
+#else
+    call.addr.len = OTInitDNSAddress(dns, asset ? ASSET_HOST ":443" : RELEASE_HOST ":443");
+#endif
+    err = OTConnect(outgoing, &call, NULL);
+    return err == kNoData ? 1 : err;
+}
+
+int update_connected(void *ep) {
+    int32_t event = OTLook(ep);
+    if (!event)
+        return 1;
+    enum { ConnectEvent = 2 };
+    return event == ConnectEvent ? OTRcvConnect(ep, NULL) : -1;
+}
 /* Query the private interface for Preferences without opening any port. */
 bool lan_address(char *out) {
     *out = 0;
@@ -195,9 +245,9 @@ bool lan_address(char *out) {
 }
 #endif
 int start_listener(void) {
-    if (initialized || listener)
+    if (listener || (initialized && !outgoing))
         return -3;
-    int32_t err = start_transport();
+    int32_t err = initialized ? 0 : start_transport();
     if (err)
         return err;
     listener = endpoint(&err);

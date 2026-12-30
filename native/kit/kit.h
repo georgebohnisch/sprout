@@ -18,6 +18,17 @@ typedef struct {
     bool failed;
 } Output;
 
+/* Retro68's small printf consumes only the high word for %llu. */
+static inline const char *decimal64(char digits[21], uint64_t value) {
+    char *p = digits + 21;
+    *--p = 0;
+    do {
+        *--p = '0' + value % 10;
+        value /= 10;
+    } while (value);
+    return p;
+}
+
 static inline const char *json_bool(bool value) {
     return value ? "true" : "false";
 }

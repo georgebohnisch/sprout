@@ -38,6 +38,14 @@
 #define MBEDTLS_ASN1_WRITE_C
 #define MBEDTLS_ECP_NIST_OPTIM
 #ifdef CLASSIC_MCP
+/* GitHub's ECDSA chain includes P-384 intermediates. */
+#define PSA_WANT_ALG_SHA_384 1
+#define PSA_WANT_ECC_SECP_R1_384 1
+/* Let's Encrypt also sends an RSA-signed cross certificate for X2. */
+#define PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY 1
+#define PSA_WANT_KEY_TYPE_RSA_KEY_PAIR_BASIC 1
+#define PSA_WANT_ALG_RSA_PKCS1V15_SIGN 1
+#define PSA_WANT_ALG_RSA_PSS 1
 #define MBEDTLS_PK_WRITE_C
 #define MBEDTLS_BASE64_C
 #define MBEDTLS_PEM_WRITE_C

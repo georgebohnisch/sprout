@@ -6,6 +6,7 @@
 
 Options options = {.port = 60443};
 static int attempts, opens, mode;
+static bool expect_asset;
 static Interface current = {.address = 0x0a00020f, .mask = 0xffffff00};
 static int tasks, queued;
 static bool due;
@@ -68,6 +69,10 @@ int32_t OTOptionManagement(Endpoint p, OTOptions *req, OTOptions *ret) {
     return 0;
 }
 int32_t OTBind(Endpoint p, OTBinding *req, OTBinding *ret) {
+    if (!req && !ret) {
+        assert(p == outgoing);
+        return 0;
+    }
     Inet *in = req->addr.data, *out = ret->addr.data;
     assert(in->port == options.port && in->host == current.address);
     ++attempts;
@@ -79,6 +84,16 @@ int32_t OTBind(Endpoint p, OTBinding *req, OTBinding *ret) {
     if (mode == 4) ret->queue = 0;
     return 0;
 }
+uint32_t OTInitDNSAddress(void *addr, const char *name) {
+    assert(!strcmp(name, expect_asset ? "release-assets.githubusercontent.com:443" : "api.github.com:443"));
+    return 19;
+}
+int32_t OTConnect(Endpoint p, OTCall *call, OTCall *reply) {
+    assert(p == outgoing && call->addr.len == 19 && !reply);
+    return kNoData;
+}
+int32_t OTLook(Endpoint p) { assert(p == outgoing); return mode; }
+int32_t OTRcvConnect(Endpoint p, OTCall *reply) { assert(p == outgoing && !reply); return 0; }
 int main(void) {
     for (mode = 1; mode <= 4; mode++) {
         assert(start_listener() != 0);
@@ -117,8 +132,28 @@ int main(void) {
     stop_listener();
     tick(NULL);
     assert(!tasks && !opens && queued == 1);
+    Endpoint web = NULL, other = NULL;
+    assert(update_connect(&web, false) == 1 && opens == 1 && initialized && !listener);
+    assert(update_connect(&other, false) < 0 && !other && opens == 1);
+    assert(update_connected(web) == 1);
+    mode = 2;
+    assert(!update_connected(web));
+    mode = 0;
+    assert(!start_listener() && tasks == 2 && opens == 2);
+    update_close(web);
+    assert(initialized && !outgoing && address_current() && opens == 1);
+    expect_asset = true;
+    assert(update_connect(&web, true) == 1 && opens == 2);
+    stop_listener();
+    assert(initialized && !tasks && opens == 1 && !listener);
+    mode = 16;
+    assert(update_connected(web) < 0);
+    update_close(web);
+    assert(!initialized && !opens);
+    puts("PASS fixed release destination, concurrent listener, pending connection, failure and independent shutdown");
+    mode = 0;
     current.address = 0x08080808;
-    assert(start_listener() != 0 && attempts == 9);
+    assert(start_listener() != 0 && attempts == 10);
     stop_listener();
     assert(!opens);
     puts("PASS bind refusal, wrong port/address, missing queue, zero, 65535, DHCP, non-private IP and modal task lifecycle");
