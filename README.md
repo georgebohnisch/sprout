@@ -245,6 +245,8 @@ Host tests cover resource map parsing, exact text edits, inventory paging, filte
 
 ## Project and credits
 
-Contributions should include a small repeatable regression, especially for UI timing, memory use or file forks. See [verification results](docs/sprout.md#verification) and [third-party notices](docs/credits.md). No project-wide license has been declared. Confirm artwork permissions before public distribution.
+Sprout is licensed under the [MIT License](LICENSE). See the [third-party notices](docs/credits.md) for dependencies and their licenses. Confirm artwork permissions before public distribution.
+
+Contributions should include a small repeatable regression, especially for UI timing, memory use or file forks. See [verification results](docs/sprout.md#verification).
 
 Inspired by the [AgentBridge](https://github.com/SeanFDZ/agentbridge) project.

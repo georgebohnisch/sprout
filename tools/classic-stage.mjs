@@ -26,22 +26,23 @@ if(!resource.includes('About Sprout') || !resource.includes(`Sprout ${appVersion
     !resource.includes('vers') || !data.includes('"title":"Sprout"') ||
     !data.includes('"name":"Sprout"') || /classic ?mcp|pink[- ]?mcp/i.test(raw.toString('latin1')))
   throw new Error('Incorrect application or resource labels');
-const ascii=path=>{
+const macText=path=>{
   const text=readFileSync(path.startsWith('/')?path:new URL(path,import.meta.url),'utf8')
-    .replaceAll('@CLASSIC_VERSION@',appVersion);
-  if(/[^\x00-\x7f]/.test(text))throw new Error('Need Mac Roman encoding for '+path);
-  return Buffer.from(text.replace(/\r?\n/g,'\r'));
+    .replaceAll('@CLASSIC_VERSION@',appVersion).replace(/\r?\n/g,'\r');
+  if(/^[\x00-\x7f]*$/.test(text))return Buffer.from(text);
+  return execFileSync('/usr/bin/iconv',['-f','UTF-8','-t','MACINTOSH'],{input:text});
 };
 const zlibLicense='binutils/zlib/LICENSE';
 const files=[
   [packageName,raw],
-  ['Update Notes',ascii('classic-update.txt'),'TEXTttxt'],
-  ['Read Me',ascii('classic-readme.txt'),'TEXTttxt'],
-  ['Notices',Buffer.concat([ascii('../docs/credits.md'),ascii('../docs/yyjson-LICENSE.txt'),
-    ascii(process.env.RETRO68_SOURCE?resolve(process.env.RETRO68_SOURCE,zlibLicense):
+  ['Update Notes',macText('classic-update.txt'),'TEXTttxt'],
+  ['Read Me',macText('classic-readme.txt'),'TEXTttxt'],
+  ['Sprout License',macText('../LICENSE'),'TEXTttxt'],
+  ['Notices',Buffer.concat([macText('../docs/credits.md'),macText('../docs/yyjson-LICENSE.txt'),
+    macText(process.env.RETRO68_SOURCE?resolve(process.env.RETRO68_SOURCE,zlibLicense):
       '../../classic-mcp/scratch/Retro68/'+zlibLicense)]),'TEXTttxt'],
-  ['Mbed TLS License',ascii('../scratch/mbedtls-4.1.2/LICENSE'),'TEXTttxt'],
-  ['TF PSA License',ascii('../scratch/mbedtls-4.1.2/tf-psa-crypto/LICENSE'),'TEXTttxt'],
+  ['Mbed TLS License',macText('../scratch/mbedtls-4.1.2/LICENSE'),'TEXTttxt'],
+  ['TF PSA License',macText('../scratch/mbedtls-4.1.2/tf-psa-crypto/LICENSE'),'TEXTttxt'],
   ['Sprout',data,'APPLMcPk'],
 ];
 const out=mkdtempSync(join(scratch,'preview-'));
