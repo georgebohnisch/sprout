@@ -24,9 +24,9 @@ To check which version is running, choose [**About Sprout…**](docs/sprout.md#a
 
 ## Preferences
 
-![Sprout Preferences with General selected and the Appearance and Updates tabs visible](docs/sprout-preferences.png)
+![Sprout Preferences with General selected](docs/sprout-preferences.png) ![Appearance showing Classic and all 13 iMac G3 icons with Blueberry selected](docs/sprout-appearance.png)
 
-You can use [Appearance](docs/sprout-appearance.png) and [Updates](docs/sprout-software-update.png) while the server runs. To edit **General**, stop the server first and restart it after saving. **OK** saves your changes. **Cancel** discards them.
+You can use **Appearance** and [Updates](docs/sprout-software-update.png) while the server runs. To edit **General**, stop the server first and restart it after saving. **OK** saves your changes. **Cancel** discards them.
 
 | Option | Default | How it works |
 | --- | --- | --- |
