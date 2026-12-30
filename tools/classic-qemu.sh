@@ -77,7 +77,7 @@ for subnet in $subnets; do
             hcopy -m "$prior" :Earlier
         fi
         # Optional inert document to open SimpleText for a clipboard test.
-        # No setup random bytes or credentials are included in this image.
+        # Use only synthetic documents on the test disc.
         if [ "$mode" = paste ]; then
             echo 'Synthetic paste test' > "$run/Example.txt"
             hcopy -t "$run/Example.txt" :Example

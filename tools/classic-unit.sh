@@ -4,6 +4,13 @@ set -eu
 cd "$(dirname "$0")/.."
 umask 077
 tools/secure-unit.sh --classic
+mono=scratch/classic/monocypher-4.0.3/src
+cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -DKIT_HTTPS -DCLASSIC_MCP -Inative/classic -Inative/secure -Inative/kit \
+    -Iscratch/yyjson-0.11.1/src -Iscratch/jitterentropy -I"$mono" \
+    tests/classic_bootstrap.c native/classic/bootstrap.c "$mono/monocypher.c" \
+    -o scratch/secure/classic-bootstrap
+UBSAN_OPTIONS=halt_on_error=1 scratch/secure/classic-bootstrap
 mkdir -p scratch/secure/stubs
 printf '%s\n' 'enum { memFullErr = -108 };' 'unsigned long TickCount(void);' > scratch/secure/stubs/Multiverse.h
 # Dead-strip unused receive/send routines. This fixture has no socket support.

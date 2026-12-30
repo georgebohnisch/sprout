@@ -12,6 +12,8 @@ Sprout links unmodified [zlib 1.3.1 from the pinned Retro68 source tree](https:/
 
 The HTTPS build uses [Mbed TLS 4.1.2](https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.1.2) and its bundled TF-PSA-Crypto library. The package includes their license files.
 
+[Jitterentropy 3.7.0](https://github.com/smuellerDD/jitterentropy-library/tree/e783cf1c450bce4d72f95c9f9c84546a6094976a) is copyright 2014–2026 Stephan Mueller and 2021–2026 Joshua E. Hill. The package includes its BSD license. The build adapts the PowerPC header for Classic Mac OS without POSIX scheduling.
+
 Sprout uses the HTTP parser and request pump from [ClassicNet](https://github.com/yllan/ClassicNet/tree/aed0d5076f4eb024118f96b4fc8ff5652c5b83e5) by Yung-Luen Lan. Its Apache 2.0 license and NOTICE are included in Notices. Sprout supplies Open Transport and TLS. The updater includes [ISRG Root X1 and X2](https://letsencrypt.org/certificates/). The build verifies both DER files against the SHA-256 fingerprints in `tools/classic-build.sh`.
 
 ## Aura

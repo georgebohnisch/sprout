@@ -169,7 +169,7 @@ try {
     console.log('Handled',count,'ping/status samples, max ping ms',slowest,'heap KiB',before,min,after);
   }else if(action==='aim'){
     // Position only. QMP delivers the actual clicks.
-    const positions={appearance:[141,39],blueberry:[267,102],restore:[86,385],setup:[336,145],download:[336,324],updates:[226,38]};
+    const positions={appearance:[141,39],blueberry:[267,102],restore:[86,385],download:[336,324],updates:[226,38]};
     const [x,y]=positions[process.argv[3]];
     const page=await call('get_window_controls',{owner:'Sprout',title:'Preferences'});
     assert.ok(page.matched);

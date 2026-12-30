@@ -166,6 +166,7 @@ static void draw_status(void) {
         font(geneva, 10, 0);
         text(12, 38,
              panel.problem == NoState    ? "Check MCP TLS Server in Preferences."
+             : panel.problem == NoEntropy ? "Secure random source unavailable. Relaunch Sprout."
              : panel.problem == BadClock || panel.problem == FutureCertificate
                  ? "Check Date & Time, then retry in Preferences."
              : panel.problem == ExpiredCertificate ? "Certificate expired. Open Preferences."
@@ -799,11 +800,11 @@ static bool general_tab(void) { return GetControlValue(tabs) == General; }
 static bool updates_tab(void) { return GetControlValue(tabs) == Updates; }
 static int iconChoice;
 static OSErr iconProblem;
-static bool preferencesOpen, visibleToken, editing, seeding, stagingKeys, wantToken, replacing;
+static bool preferencesOpen, visibleToken, editing, stagingKeys;
 /* A window left open overnight should not suppress the next check.
-   Never consume entropy while key setup is editing a draft. */
+   Do not use an uncommitted certificate for a check. */
 bool update_allowed(void) {
-    return !preferencesOpen || (!stagingKeys && !seeding && !replacing && GetControlValue(autoCheck));
+    return !preferencesOpen || (!stagingKeys && GetControlValue(autoCheck));
 }
 static StartupSetting startup;
 static Options draft;
@@ -812,7 +813,7 @@ static char notice[72], localIP[32];
 static void show_preferences(bool open);
 static void focus_port(bool focus) {
     SetPort(preferences);
-    if (focus && (panel.phase == Serving || panel.phase == SetupFailure || editing || seeding))
+    if (focus && (panel.phase == Serving || panel.phase == SetupFailure || editing))
         return;
     if (portFocused && !focus)
         TEDeactivate(portText);
@@ -829,17 +830,17 @@ static void reset_port(void) {
 static bool can_save(void) {
     if (panel.phase == Serving)
         return !general_tab() || iconChoice != current_icon() || GetControlValue(autoCheck) != automatic_updates();
-    return panel.phase != SetupFailure && !seeding &&
+    return panel.phase != SetupFailure &&
            (!editing || entered == TokenChars) && valid_options(&draft) &&
            (!draft.https || has_certificate());
 }
 static bool retry_clock(void) {
-    return panel.phase == SetupFailure && stored_keys() &&
+    return panel.phase == SetupFailure &&
            (panel.problem == BadClock || panel.problem == FutureCertificate ||
             panel.problem == ExpiredCertificate);
 }
 static bool can_replace(void) {
-    return draft.https && stored_keys() && !seeding && !editing && !stagingKeys &&
+    return draft.https && stored_keys() && !editing && !stagingKeys &&
            (panel.phase == AskControl || panel.phase == Paused ||
             (retry_clock() && panel.problem == ExpiredCertificate));
 }
@@ -912,14 +913,7 @@ static void draw_general(void) {
     text(16, 277, "Certificate");
     rule(106, 411, 272);
     font(geneva, 10, 0);
-    if (seeding) {
-        text(20, 297, "Paste 512 random hex digits.");
-        char s[32];
-        snprintf(s, sizeof s, "%u of 512 digits", panel.digits);
-        text(20, 317, s);
-        text(20, 332, replacing ? "New CA requires new client trust. Cancel keeps the old keys."
-                                : "Use a fresh private value from a secure random generator.");
-    } else if (retry_clock()) {
+    if (retry_clock()) {
         text(20, 301, panel.problem == ExpiredCertificate ? "Certificate expired."
                       : panel.problem == FutureCertificate ? "Certificate not yet valid."
                                                           : "Invalid Mac clock.");
@@ -933,13 +927,13 @@ static void draw_general(void) {
         text(20, 307, top);
         text(20, 321, fingerprint + 32);
     } else if (draft.https) {
-        text(20, 301, "Set up keys for HTTPS.");
+        text(20, 301, "Certificate unavailable.");
         text(20, 317, "The server will stay stopped.");
     } else {
         text(20, 301, "HTTP needs no certificate.");
         text(20, 317, "Select HTTPS for encryption.");
     }
-    if (!seeding && draft.https && *certificate_end) {
+    if (draft.https && *certificate_end) {
         char expires[40];
         snprintf(expires, sizeof expires, "Valid until %s UTC", certificate_end);
         font(geneva, 9, 0);
@@ -1019,10 +1013,8 @@ static void draw_updates(void) {
         text(24, 127, checked);
         RGBForeColor(&black);
     }
-    if (!stored_keys())
-        message = "Set up keys once for secure connections to GitHub.";
-    else if (stagingKeys)
-        message = "Click OK to save your keys first.";
+    if (stagingKeys)
+        message = "Click OK or Cancel before checking for updates.";
     text(70, 99, *message ? message : "Check GitHub for a newer release.");
     RGBForeColor(&darkGray);
     text(43, 194, "At launch, then once a day while Sprout is open.");
@@ -1033,9 +1025,7 @@ static void draw_updates(void) {
     font(geneva, 10, 0);
     text(24, 254, RELEASE_LINK);
     const Release *asset = download_info();
-    if (!stored_keys() && panel.phase == Serving)
-        text(24, 273, "Stop the server in General for one-time key setup.");
-    else if (asset) {
+    if (asset) {
         char detail[48];
         snprintf(detail, sizeof detail, "Sprout-%s.bin  (%lu KB)",
                  asset->version, (unsigned long)((asset->size + 1023) / 1024));
@@ -1076,10 +1066,7 @@ static void draw_preferences(void) {
 static void action_title(void) {
     title(reveal, visibleToken ? "Hide" : "Show");
     title(change, editing ? "Clear" : "Change");
-    title(export, seeding             ? "Create Keys"
-                  : retry_clock()      ? "Retry Clock"
-                  : has_certificate() ? "Export Certificate"
-                                      : "Set Up Keys\311");
+    title(export, retry_clock() ? "Retry Clock" : "Export Certificate");
 }
 static void visible_control(ControlHandle c, bool show) {
     if (show)
@@ -1091,7 +1078,7 @@ static void pref_controls(void) {
     SetPort(preferences);
     bool live = panel.phase == Serving;
     bool can = !live && panel.phase != SetupFailure;
-    bool token = can && draft.bearer && !seeding;
+    bool token = can && draft.bearer;
     bool general = general_tab();
     ControlHandle controls[] = {launch, autoStart, tlsChoice, authChoice, change, generate, reveal};
     for (unsigned i = 0; i < sizeof controls / sizeof *controls; i++)
@@ -1103,8 +1090,8 @@ static void pref_controls(void) {
     visible_control(downloadButton, updates_tab());
     title(downloadButton, downloading() ? "Cancel Download" : "Download\311");
     HiliteControl(downloadButton, downloading() || (can_download() && !stagingKeys) ? 0 : 255);
-    title(checkNow, !stored_keys() ? "Set Up Keys\311" : update_busy() && !downloading() ? "Cancel Check" : "Check Now");
-    HiliteControl(checkNow, !stagingKeys && !downloading() && (stored_keys() || can) ? 0 : 255);
+    title(checkNow, update_busy() && !downloading() ? "Cancel Check" : "Check Now");
+    HiliteControl(checkNow, !stagingKeys && !downloading() && panel.phase != SetupFailure ? 0 : 255);
     HiliteControl(autoCheck, panel.phase == SetupFailure ? 255 : 0);
     HiliteControl(restoreIcon, iconChoice && panel.phase != SetupFailure ? 0 : 255);
     SetControlValue(autoStart, draft.autoStart);
@@ -1117,11 +1104,11 @@ static void pref_controls(void) {
     HiliteControl(change, token ? 0 : 255);
     HiliteControl(generate, token ? 0 : 255);
     HiliteControl(reveal, token && draft.token[0] ? 0 : 255);
-    bool keyAction = seeding ? panel.digits == 2 * CodeBytes : draft.https && !stagingKeys;
-    HiliteControl(export, (can || retry_clock()) && keyAction ? 0 : 255);
+    bool keyAction = can && draft.https && has_certificate() && !stagingKeys;
+    HiliteControl(export, keyAction || retry_clock() ? 0 : 255);
     visible_control(renew, general && can_replace());
     visible_control(stop, general && live);
-    visible_control(export, general && (draft.https || seeding));
+    visible_control(export, general && (draft.https || retry_clock()));
     HiliteControl(tabs, !general || live || can_save() ? 0 : 255);
     HiliteControl(done, can_save() ? 0 : 255);
     action_title();
@@ -1146,8 +1133,7 @@ static void show_preferences(bool open) {
     if (open == preferencesOpen)
         return;
     preferencesOpen = open;
-    visibleToken = editing = seeding = wantToken = replacing = false;
-    code_input(27);
+    visibleToken = editing = false;
     notice[0] = 0;
     if (open) {
         SetControlValue(tabs, General);
@@ -1185,42 +1171,24 @@ static void show_preferences(bool open) {
         DisableItem(fileMenu, 1);
 }
 static void new_token(void) {
-    int err = generate_token(draft.token);
-    if (err)
+    if (prepare_keys(false) || generate_token(draft.token))
         strcpy(notice, "No random bytes available.");
     else {
         editing = visibleToken = false;
         strcpy(notice, "Click OK to save the new token.");
     }
 }
-static void setup_keys(bool forToken) {
-    wantToken = forToken;
+static void load_certificate(bool replace) {
     visibleToken = false;
-    if (!stored_keys() && !seeding) {
-        seeding = true;
-        code_input(27);
-        strcpy(notice, "Pasting clears the Clipboard.");
-        return;
-    }
-    if (seeding && panel.digits != 2 * CodeBytes)
-        return;
-    bool creating = replacing || !stored_keys();
-    int err = prepare_keys(replacing);
-    code_input(27);
+    int err = prepare_keys(replace);
     if (err) {
-        seeding = replacing = false;
-        snprintf(notice, sizeof notice, "Check clock or key setup (%d).", err);
+        snprintf(notice, sizeof notice, "Check clock or certificate (%d).", err);
         if (panel.phase == SetupFailure)
             panel_changed();
-        return;
+    } else if (replace) {
+        stagingKeys = true;
+        strcpy(notice, "OK replaces the certificate. Update client trust.");
     }
-    stagingKeys = stagingKeys || creating;
-    seeding = replacing = false;
-    if (wantToken || (draft.bearer && !draft.token[0]))
-        new_token();
-    if (stagingKeys)
-        strcpy(notice, "Click OK to save keys before export.");
-    wantToken = false;
 }
 static void pref_click(ControlHandle button) {
     focus_port(false);
@@ -1246,10 +1214,7 @@ static void pref_click(ControlHandle button) {
                 SysBeep(1);
         } else if (update_busy())
             cancel_update();
-        else if (!stored_keys() && panel.phase != Serving) {
-            SetControlValue(tabs, General);
-            setup_keys(false);
-        } else if (stored_keys() && !stagingKeys)
+        else if (!stagingKeys)
             request_update();
         pref_controls();
         return;
@@ -1262,23 +1227,16 @@ static void pref_click(ControlHandle button) {
     }
     if (button == renew) {
         if (can_replace()) {
-            replacing = seeding = true;
-            visibleToken = wantToken = false;
-            code_input(27);
-            strcpy(notice, "Pasting clears the Clipboard.");
+            load_certificate(true);
             pref_controls();
         }
         return;
     }
     if (panel.phase == SetupFailure) {
         if (button == export && retry_clock()) {
-            if (seeding)
-                setup_keys(false);
-            else {
-                reset_keys();
-                panel_changed();
-                strcpy(notice, has_certificate() ? "Certificate verified." : "Check Date & Time.");
-            }
+            reset_keys();
+            panel_changed();
+            strcpy(notice, has_certificate() ? "Certificate verified." : "Check Date & Time.");
             pref_controls();
         }
         return;
@@ -1337,28 +1295,22 @@ static void pref_click(ControlHandle button) {
     else if (button == autoStart)
         draft.autoStart = !draft.autoStart;
     else if (button == tlsChoice || button == authChoice) {
-        seeding = replacing = wantToken = visibleToken = false;
-        code_input(27);
+        visibleToken = false;
         notice[0] = 0;
         if (button == tlsChoice) {
             draft.https = !draft.https;
-            if (draft.https && stored_keys() && !has_certificate())
-                setup_keys(false);
+            if (draft.https && !has_certificate())
+                load_certificate(false);
         } else {
             draft.bearer = !draft.bearer;
             if (!draft.bearer) {
                 editing = false;
                 memcpy(draft.token, options.token, sizeof draft.token);
-            }
+            } else if (!draft.token[0])
+                new_token();
         }
     } else if (button == export) {
-        if (seeding)
-            setup_keys(wantToken);
-        else if (!draft.https || stagingKeys)
-            return;
-        else if (!has_certificate())
-            setup_keys(false);
-        else {
+        if (draft.https && has_certificate() && !stagingKeys) {
             int err = export_ca();
             if (err == dupFNErr)
                 strcpy(notice, "Sprout.pem already exists.");
@@ -1367,7 +1319,7 @@ static void pref_click(ControlHandle button) {
             else
                 strcpy(notice, "Sprout.pem saved to Desktop.");
         }
-    } else if (draft.bearer && !seeding) {
+    } else if (draft.bearer) {
         if (button == change) {
             editing = true;
             visibleToken = false;
@@ -1376,12 +1328,8 @@ static void pref_click(ControlHandle button) {
             notice[0] = 0;
         } else if (button == reveal && draft.token[0])
             visibleToken = !visibleToken;
-        else if (button == generate) {
-            if (has_certificate())
-                new_token();
-            else
-                setup_keys(true);
-        }
+        else if (button == generate)
+            new_token();
     }
     if (preferencesOpen)
         pref_controls();
@@ -1406,7 +1354,7 @@ static void pref_key(unsigned key) {
     if (key == 27)
         pref_click(cancel);
     else if (key == 13 || key == 3)
-        pref_click(seeding ? export : done);
+        pref_click(done);
     else if (appearance()) {
         if (key == 28 || key == 29)
             choose_icon(iconChoice + (key == 28 ? -1 : 1));
@@ -1421,9 +1369,6 @@ static void pref_key(unsigned key) {
     } else if (updates_tab()) {
         if (key == 32 && panel.phase != SetupFailure)
             pref_click(autoCheck);
-    } else if (seeding) {
-        code_input(key);
-        pref_controls();
     } else if (key == 9 && !editing) {
         if (draft.bearer)
             pref_click(change);
@@ -1511,7 +1456,7 @@ void panel_changed(void) {
     }
     draw_status();
 }
-static void paste_random(void);
+static void paste_token(void);
 static void update_paste(void) {
     WindowPtr front = FrontWindow();
     if (is_notice(front) || front == inspector || front == preferences || showing)
@@ -1523,7 +1468,7 @@ static void update_paste(void) {
         EnableItem(fileMenu, 3);
     else
         DisableItem(fileMenu, 3);
-    if (FrontWindow() == preferences && general_tab() && (editing || seeding) && panel.phase != Serving)
+    if (FrontWindow() == preferences && general_tab() && editing && panel.phase != Serving)
         EnableItem(edit, 4);
     else
         DisableItem(edit, 4);
@@ -1591,7 +1536,7 @@ static void menu_choice(int32_t choice) {
         SetPort(preferences);
         TESetSelect(0, (*portText)->teLength, portText);
     } else if (menu == EditID && number == 4)
-        paste_random();
+        paste_token();
     else if (menu == EditID && number == 6)
         show_preferences(true);
     else if (menu == WindowID) {
@@ -1604,25 +1549,24 @@ static void menu_choice(int32_t choice) {
     }
 }
 
-static void paste_random(void) {
-    bool setup = FrontWindow() == preferences && seeding;
-    if (!general_tab() || panel.phase == Serving || (!setup && !(FrontWindow() == preferences && editing)))
+static void paste_token(void) {
+    if (FrontWindow() != preferences || !general_tab() || !editing || panel.phase == Serving)
         return;
     int32_t offset = 0;
     int32_t n = GetScrap(NULL, 'TEXT', &offset);
-    if (n <= 0 || n > 2 * CodeBytes + 64)
+    if (n <= 0 || n > TokenChars + 64)
         return;
     Handle bytes = NewHandle(n);
     if (!bytes)
         return;
-    char input[2 * CodeBytes];
+    char input[TokenChars];
     int len = 0;
     if (GetScrap(bytes, 'TEXT', &offset) == n) {
         for (int i = 0; i < n; i++) {
             char ch = ((char *)*bytes)[i];
             if (ch == ' ' || ch == '\r' || ch == '\n' || ch == '\t')
                 continue;
-            if (!ch || !strchr("0123456789ABCDEFabcdef", ch) || len >= 2 * CodeBytes) {
+            if (!ch || !strchr("0123456789ABCDEFabcdef", ch) || len >= TokenChars) {
                 len = -1;
                 break;
             }
@@ -1631,23 +1575,16 @@ static void paste_random(void) {
     }
     crypto_wipe(*bytes, GetHandleSize(bytes));
     DisposeHandle(bytes);
-    if (len != (setup ? 2 * CodeBytes : TokenChars) || ZeroScrap()) {
+    if (len != TokenChars || ZeroScrap()) {
         crypto_wipe(input, sizeof input);
         SysBeep(2);
         return;
     }
-    if (setup) {
-        code_input(27);
-        for (int i = 0; i < len; i++)
-            code_input(input[i]);
-        pref_controls();
-    } else {
-        visibleToken = false;
-        memcpy(draft.token, input, 32);
-        draft.token[32] = 0;
-        entered = 32;
-        pref_controls();
-    }
+    visibleToken = false;
+    memcpy(draft.token, input, TokenChars);
+    draft.token[TokenChars] = 0;
+    entered = TokenChars;
+    pref_controls();
     crypto_wipe(input, sizeof input);
 }
 
@@ -1665,7 +1602,7 @@ static void key_event(EventRecord *event) {
         update_paste();
         bool general = FrontWindow() == preferences && general_tab();
         if (key == 'v')
-            paste_random();
+            paste_token();
         else if (general && key == 'p') {
             focus_port(true);
             if (portFocused) {
@@ -1800,7 +1737,7 @@ static void mouse_event(EventRecord *event) {
             }
             return;
         }
-        if (w == preferences && general_tab() && panel.phase != Serving && draft.bearer && !seeding &&
+        if (w == preferences && general_tab() && panel.phase != Serving && draft.bearer &&
             PtInRect(where, &(Rect){202, 18, 222, 252})) {
             if (!editing)
                 pref_click(change);

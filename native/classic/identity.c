@@ -16,8 +16,7 @@
 
 static mbedtls_pk_context key;
 static mbedtls_x509_crt server, issuer;
-static uint8_t seed[CodeBytes];
-uint8_t unlock_code[CodeBytes];
+static uint8_t seed[SeedBytes];
 Options options;
 char fingerprint[65], certificate_end[16];
 static bool cleared;
@@ -29,8 +28,7 @@ extern pascal void ReadLocation(Location *);
 static size_t remaining;
 static uint32_t epoch, base_ticks;
 
-/* Seed PSA's HMAC DRBG only from an operator-provisioned 256-byte CSPRNG
-   value or its persisted successor. Never assign entropy credit to ticks. */
+/* Supply only the checked collector output or its persisted successor. */
 int mbedtls_platform_get_entropy(psa_driver_get_entropy_flags_t flags, size_t *bits, unsigned char *out,
                                  size_t n) {
     *bits = 0;
@@ -75,7 +73,7 @@ typedef struct {
     uint16_t rootLen, certLen, keyLen;
     uint8_t transport, auth;
     char token[32];
-    uint8_t next[CodeBytes], root[768], cert[768], secret[256], checksum[32];
+    uint8_t next[sizeof seed], root[768], cert[768], secret[256], checksum[32];
 } Profile;
 static Profile profile, scratchProfile;
 static int16_t volume;
@@ -333,23 +331,10 @@ static int seed_crypto(bool reuse) {
     epoch = now;
     base_ticks = TickCount();
     mbedtls_platform_set_time(utc_now);
-    if (!reuse) {
-        /* The installer must supply unique random bytes. Reject obvious
-           placeholders. A format check is not a test for entropy. */
-        unsigned distinct = 0;
-        for (unsigned i = 0; i < CodeBytes; i++) {
-            unsigned j = 0;
-            while (j < i && unlock_code[j] != unlock_code[i])
-                j++;
-            distinct += j == i;
-        }
-        if (distinct < 100)
-            return BadCode;
-    }
-    /* Exactly two 128-byte entropy polls. No expansion, clock-based data
-       or fallback. Persist the DRBG's independent successor before use. */
-    memcpy(seed, reuse ? profile.next : unlock_code, sizeof seed);
-    crypto_wipe(unlock_code, sizeof unlock_code);
+    if (reuse)
+        memcpy(seed, profile.next, sizeof seed);
+    else if (fresh_seed(seed))
+        return NoEntropy;
     remaining = sizeof seed;
     int e = psa_crypto_init();
     if (!e)
@@ -414,8 +399,8 @@ int load_identity(void) {
     encode(digest, 32, fingerprint);
     if (mbedtls_x509_crt_parse_der(&server, profile.root, profile.rootLen))
         return BadChain;
-    /* A new identity remains private to the Preferences draft until OK.
-       On a subsequent launch advance the saved seed before serving TLS. */
+    /* Advance a saved seed before use. The caller commits a new identity
+       on first launch or when the user accepts a replacement. */
     if (reuse && persist())
         return NoState;
     cleared = true;
@@ -439,5 +424,4 @@ void free_identity(void) {
     crypto_wipe(&profile, sizeof profile);
     crypto_wipe(&options, sizeof options);
     crypto_wipe(seed, sizeof seed);
-    crypto_wipe(unlock_code, sizeof unlock_code);
 }

@@ -42,6 +42,7 @@ const files=[
   ['Read Me',macText('classic-readme.txt'),'TEXTttxt'],
   ['Sprout License',macText('../LICENSE'),'TEXTttxt'],
   ['Notices',Buffer.concat([macText('../docs/credits.md'),macText('../docs/yyjson-LICENSE.txt'),
+    macText('../scratch/jitterentropy/LICENSE'),
     macText('../scratch/classicnet/NOTICE'),macText('../scratch/classicnet/LICENSE'),
     macText(process.env.RETRO68_SOURCE?resolve(process.env.RETRO68_SOURCE,zlibLicense):
       '../../classic-mcp/scratch/Retro68/'+zlibLicense)]),'TEXTttxt'],

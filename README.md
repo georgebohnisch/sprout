@@ -26,23 +26,23 @@ To check which version is running, choose [**About Sprout…**](docs/sprout.md#a
 
 ![Sprout Preferences with General selected and the Appearance and Updates tabs visible](docs/sprout-preferences.png)
 
-You can use [Appearance](docs/sprout-appearance.png) and [Updates](docs/sprout-updates.png) while the server runs. To edit **General**, stop the server first and restart it after saving. **OK** saves your changes. **Cancel** discards them.
+You can use [Appearance](docs/sprout-appearance.png) and [Updates](docs/sprout-software-update.png) while the server runs. To edit **General**, stop the server first and restart it after saving. **OK** saves your changes. **Cancel** discards them.
 
 | Option | Default | How it works |
 | --- | --- | --- |
 | Port | 19862 | Enter 1–65535 in decimal. A busy port fails visibly. Update your client to match. |
-| Use HTTPS | Off | Set up a per-installation identity, export the public CA and verify its displayed fingerprint. Only the selected transport listens. |
-| Require bearer token | Off | Supply a unique 32-digit hexadecimal token or generate one after key setup. Use the Authorization header on every request. HTTP exposes tokens to observers. |
+| Use HTTPS | Off | Export the public CA and verify its fingerprint on each client. Only the selected transport listens. |
+| Require bearer token | Off | Use **Show** to read the token and **New Token** to replace it. Send it in the Authorization header on every request. HTTP exposes tokens to observers. |
 | Launch at startup | Off | Puts an alias in Startup Items so Finder opens Sprout when the Mac starts. |
 | Start server on launch | Off | Starts listening with the saved settings each time Sprout opens. |
 | [Appearance](docs/sprout.md#application-icon) | Classic | Choose the classic Sprout icon or one of 13 iMac G3 colors and patterns. |
 | [Automatically check for updates](docs/sprout.md#software-updates) | On | Check GitHub at launch and once a day while Sprout is open. |
 
-Click the blue version notice in Server Status to open **Updates**, or choose **File → Check for Updates…** (Command-U) to check now. If prompted, complete [key setup](docs/sprout.md#software-updates) once. Checks and downloads always use HTTPS, even if the server uses HTTP. Choose **Download…** to save the verified MacBinary or **Copy Link** for the release page.
+Click the blue version notice in Server Status to open **Updates**, or choose **File → Check for Updates…** (Command-U) to check now. Checks and downloads always use HTTPS, even if the server uses HTTP. Choose **Download…** to save the verified MacBinary or **Copy Link** for the release page.
 
 For hands-free startup, enable both startup options and click **OK**. Click **Start Server** or relaunch Sprout to start listening. If the network changes while Sprout is running, restart the server locally.
 
-Preferences shows the certificate expiry date. To renew, choose **Replace Keys…**, supply fresh random input and click **OK**. Export the new public CA and [verify it on each client](docs/sprout.md#client-trust). For a clock warning, correct the Mac’s date and time zone first and choose **Retry Clock**. Command-L starts or stops the server from Server Status. Command-S has no server action.
+Preferences shows the certificate expiry date. To renew, choose **Replace Keys…** and click **OK**. Export the new public CA and [verify it on each client](docs/sprout.md#client-trust). For a clock warning, correct the Mac’s date and time zone first and choose **Retry Clock**. Command-L starts or stops the server from Server Status. Command-S has no server action.
 
 ## Request log
 
@@ -65,7 +65,7 @@ claude mcp add --transport http sprout http://192.0.2.9:19862/mcp
 codex mcp add sprout --url http://192.0.2.9:19862/mcp
 ```
 
-For HTTPS, export `Sprout.pem` in Preferences and follow [key setup and client trust](docs/sprout.md#client-trust) before connecting. Use the displayed DNS name and verify the public CA independently. No client certificate is required. For bearer mode, supply the token privately. See [Claude Code JSON, Codex and Windows examples](docs/sprout.md#connection-examples). Omit Authorization completely in anonymous mode.
+For HTTPS, export `Sprout.pem` in Preferences and follow [the client trust instructions](docs/sprout.md#client-trust) before connecting. Use the displayed DNS name and verify the public CA independently. No client certificate is required. For bearer mode, supply the token privately. See [Claude Code JSON, Codex and Windows examples](docs/sprout.md#connection-examples). Omit Authorization completely in anonymous mode.
 
 The QEMU tests use the official TypeScript MCP client. CLI examples describe configuration and do not establish desktop or cloud connector support. A cloud-only connector cannot directly reach this private listener.
 
@@ -211,6 +211,7 @@ export ICON_PYTHON="$PWD/scratch/build-env/bin/python"
 curl -fLsS https://codeload.github.com/ibireme/yyjson/tar.gz/refs/tags/0.11.1 -o scratch/yyjson-0.11.1.tar.gz
 curl -fLsS https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.2/mbedtls-4.1.2.tar.bz2 -o scratch/mbedtls-4.1.2.tar.bz2
 curl -fLsS https://codeload.github.com/yllan/ClassicNet/tar.gz/aed0d5076f4eb024118f96b4fc8ff5652c5b83e5 -o scratch/classicnet.tar.gz
+curl -fLsS https://codeload.github.com/smuellerDD/jitterentropy-library/tar.gz/e783cf1c450bce4d72f95c9f9c84546a6094976a -o scratch/jitterentropy-3.7.0.tar.gz
 curl -fLsS https://monocypher.org/download/monocypher-4.0.3.tar.gz -o "$MONO_ARCHIVE"
 tools/classic-build.sh
 "$ICON_PYTHON" -IB tests/classic_icons.py

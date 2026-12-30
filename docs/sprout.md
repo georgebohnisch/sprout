@@ -7,7 +7,7 @@ One PowerPC application serves [57 native tools](native-extensions.md) directly 
 ## First launch
 
 1. Download [Sprout-0.5.4.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.4/Sprout-0.5.4.bin). Transfer the intact MacBinary to your Mac and expand it on a local hard disk with StuffIt Expander. Open **Sprout**.
-2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings. No setup value or certificate is needed for the factory mode.
+2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings.
 3. Check that you are on a trusted private network, then click **Start Server** in the foreground status window. It starts immediately with the saved settings. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
 
@@ -26,14 +26,13 @@ Choose **Stop Server** before editing **General**. **Appearance** and **Updates*
 
 **Port.** Stop the server. Click **Port** or press Command-P while Preferences is in front. Enter 1–65535 with decimal digits only, without a leading zero. Invalid input disables OK. The draft URL previews the change. Choose **OK**, start the server and update the client’s URL. The app requires the selected address and port and reports a bind error if they are unavailable. It never silently tries another port. HTTP and HTTPS use the same port setting, which defaults to **19862**. Changing it does not require new keys.
 
-**Bearer tokens.** Check **Require bearer token**. **Change** or Tab accepts exactly 32 hexadecimal digits. For example, privately generate a unique value using `openssl rand -hex 16` on a trusted machine. Paste with Command-V or type it. A valid paste clears the classic Clipboard. **New Token** generates a replacement using the app’s provisioned random source and prompts for initial setup if needed. Use **Show** while stopped to read it privately. It is masked on deactivation. Unchecking the option retains the last saved token. Rotate any token used over HTTP. Send `Authorization: Bearer <token>` on **every** request in token mode, including discovery. Never put credentials in a URL. The HTTP option lacks the transport protection required by [RFC 6750 section 5.3](https://www.rfc-editor.org/rfc/rfc6750#section-5.3).
+**Bearer tokens.** Check **Require bearer token**. Use **Show** while stopped to read the token privately. **New Token** replaces it. To supply your own, click **Change** or press Tab, then enter 32 hexadecimal digits. A valid paste clears the classic Clipboard. The token is masked on deactivation. Unchecking the option retains the last saved token. Send `Authorization: Bearer <token>` on every request, including discovery. Never put credentials in a URL. Rotate any token used over HTTP.
 
-**HTTPS setup**
+**HTTPS**
 
-1. Set the Mac’s date, time and time zone. Select **Use HTTPS** and **Set Up Keys…**. Generate 256 unique random bytes, for example with `openssl rand -hex 256` in a private terminal on a trusted modern computer. Transfer the 512 hex digits privately. Keep them out of chats, shared folders, logging and clipboard managers. Never reuse the value, a password or a sample.
-2. Type the digits or use **Edit → Paste**. A paste accepts whitespace and clears the classic Clipboard on success. Choose **Create Keys** or press Return. The app generates this installation’s issuer, server key and certificate on the Mac. Discard all copies of the initial value. Anyone who retained it may be able to reproduce the credentials.
-3. Choose **OK**. Reopen Preferences while stopped. **Export Certificate** (Command-E) creates `Sprout.pem` on the Desktop and refuses to overwrite an existing file. It contains only the public CA. Transfer it to the client and [verify the fingerprint](#client-trust) against the local display before trusting it.
-4. The server uses TLS 1.3 at `https://pink-mac.home.arpa:19862/mcp`. Point that name at the IP address shown in Preferences. Only the chosen protocol listens. TLS failure never selects HTTP.
+1. Check the Mac’s date, time and time zone. Select **Use HTTPS**.
+2. Choose **Export Certificate** (Command-E) and click **OK**. Sprout saves the public CA as `Sprout.pem` on the Desktop and refuses to overwrite an existing file. Transfer it to the client and [verify the fingerprint](#client-trust) against the local display before trusting it.
+3. The server uses TLS 1.3 at `https://pink-mac.home.arpa:19862/mcp`. Point that name at the IP address shown in Preferences. Only the chosen protocol listens. TLS failure never selects HTTP.
 
 **Launch at startup** tells Finder to open the application when the Mac starts. Space toggles the checkbox when no text field is active. By itself this leaves the server stopped.
 
@@ -43,15 +42,15 @@ Use automatic start only on a trusted private LAN. Each launch uses the current 
 
 The [startup code](../native/classic/startup.c) uses the active System Folder’s Startup Items. It creates a `Sprout Startup` item and resolves the [Finder application alias](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-459.html) in Temporary Items, then moves it into place. It checks ownership, catalog IDs, file type and target with a quick [Alias Manager search](https://leopard-adc.pepas.com/documentation/mac/pdf/Files/AliasManager.pdf). Conflicting files, duplicates and unresolved aliases are left alone. Inspection is bounded to 512 entries and 32 KiB per candidate resource fork. Turn startup off before replacing the application.
 
-**Shortcuts.** With Server Status in front, **File → Start Server** or **Stop Server** uses Command-L. Command-L can also stop a running server from Preferences. Command-S does nothing. Command-I shows About. Both About and Clear Log allow the server to keep responding. Return confirms the front dialog, Escape or closing cancels. In Preferences, Command-T switches transport, Command-B toggles bearer authentication, Command-P selects the port, Command-G generates a token, Command-E uses the primary certificate action and Command-R opens replacement setup. Stop the server before changing connection settings.
+**Shortcuts.** With Server Status in front, **File → Start Server** or **Stop Server** uses Command-L. Command-L can also stop a running server from Preferences. Command-S does nothing. Command-I shows About. Both About and Clear Log allow the server to keep responding. Return confirms the front dialog, Escape or closing cancels. In Preferences, Command-T switches transport, Command-B toggles bearer authentication, Command-P selects the port, Command-G generates a token, Command-E uses the primary certificate action and Command-R previews a replacement certificate. Stop the server before changing connection settings.
 
 ### Software updates
 
-![Updates on first launch, with automatic checks selected and one-time key setup pending](sprout-updates.png)
+![Updates with automatic checks selected, Check Now, Download and Copy Link](sprout-software-update.png)
 
 **Automatically check for updates** is on by default in **Edit → Preferences… → Updates**. Sprout checks at every launch and every 24 hours while it stays open. When a newer version appears in Server Status, click the underlined notice to open **Updates** with the latest result. Clear the checkbox and click **OK** to opt out.
 
-If you haven’t set up keys yet, automatic checks wait for this one-time step. Stop the server, choose **Updates → Set Up Keys…**, then [generate and enter the random input](#preferences). Click **Create Keys** and **OK**. You can leave **Use HTTPS** off for the MCP server. Checks and downloads always use HTTPS.
+Checks and downloads use HTTPS even when the MCP server uses HTTP.
 
 **File → Check for Updates…** (Command-U) checks immediately, even with automatic checks off. After a successful check, **Download…** saves the displayed release to a location you choose. Pick an unused name. Sprout verifies the byte count, SHA-256 from GitHub and MacBinary header before renaming the temporary file. Cancelling discards the partial file.
 
@@ -207,10 +206,9 @@ While running, Sprout checks the interface about once a second and before author
 
 ## Storage and recovery
 
-* There is no verified system CSPRNG on this test installation. The [Mbed TLS provisioning guidance](https://mbed-tls.readthedocs.io/en/latest/kb/how-to/how_to_integrate_nv_seed/) describes the need for unique initial random data. This build supplies two 128-byte entropy polls from a 256-byte CSPRNG input. A simple diversity check rejects obvious placeholders but cannot certify randomness.
-* The Mbed TLS HMAC DRBG generates a fresh successor on each initialization of an existing identity. The app stages the record, checks it, renames or exchanges the file, flushes and reads it back before permitting TLS traffic. There is no clock or Toolbox random fallback. The entropy callback fails closed if asked for more bytes. A future DRBG reseed requiring additional randomness can require a local restart. Restarting from saved state adds no new independent entropy.
-* `System Folder:Preferences:MCP TLS Server` stores the startup choice, port, connection settings and, when provisioned, the server’s P-256 key, public certificates, bearer token and successor seed **in clear on the local disk**. The checksum catches corruption. It cannot protect against a malicious writer. The issuer private key is discarded after signing. The app exports only a public certificate. Direct tool paths to the internal state are blocked. Classic Mac OS has no isolation from other software or a person with full desktop access. Trust all operators and software on this Mac.
-* Do not clone the record or restore an old one. If the initial value, disk, key or successor seed may have leaked, retire the whole installation identity. If only the bearer leaked, stop the server and use **New Token**, then OK. Certificates last 365 days. Preferences shows the expiry date in UTC. For routine renewal, stop the server, open Preferences, choose **Replace Keys…** and repeat key setup with fresh private random input. **Cancel** restores the saved identity. **OK** commits the new identity with the current options. Move a previous Desktop export aside, export the new public CA, remove old client trust and verify the new fingerprint independently. Never reuse a seed. If the whole profile was compromised, replace the bearer token as well.
+* `System Folder:Preferences:MCP TLS Server` stores the connection settings, startup choice, private key, certificates and any saved bearer token **in clear on the local disk**. Keep it private. Do not clone this file or restore an old copy. Sprout checks the file for corruption before use.
+* Certificates last 365 days. To renew, stop the server, open Preferences, choose **Replace Keys…** and click **OK**. **Cancel** keeps the current certificate. Move any previous Desktop export aside, export the new public CA and [verify the new fingerprint](#client-trust) on each client before replacing its trust settings.
+* If the profile was exposed, replace the certificate and token. If only the token was exposed, select **New Token** and click **OK**.
 * Error -202 indicates a storage, integrity or save problem. Check the local Preferences folder and available space. For an invalid clock (-204), an expired certificate (-206) or one that is not yet valid (-207), correct Date & Time and time zone on the Mac and choose **Retry Clock** in Preferences. An expired certificate can be replaced there while the listener stays stopped. An invalid chain (-205) requires checking the saved identity. Verification remains mandatory and the app never falls back to HTTP. A connection failure can also mean the server is stopped, the subnet differs, the port is busy or the client doesn't support the required TLS settings. Five rejected credentials in quick succession trigger a three-second pause. HTTP 401 in token mode requires a valid bearer and HTTP 429 calls for waiting before retrying.
 
 ## Reproduce the QEMU test
@@ -240,13 +238,13 @@ export NATIVE_CLASSIC=1
 node tools/native-qmp.mjs status screen
 ```
 
-Check `scratch/classic/check.png`. If Disk First Aid has completed, run `node tools/native-qmp.mjs return`. Wait for Finder to finish opening before running the following commands. Keep the default window positions. Avoid taking screenshots while entering private setup values.
+Check `scratch/classic/check.png`. If Disk First Aid has completed, run `node tools/native-qmp.mjs return`. Wait for Finder to finish opening before running the following commands. Keep the default window positions. Keep bearer tokens hidden in screenshots.
 
 ```sh
 export CLASSIC_MCP_LAB_MODE=http
-node tools/native-qmp.mjs close-windows select-cd open select-sprout open
+node tools/native-qmp.mjs close-windows select-cd open select-sprout open wait-stopped
 node tools/classic-boundary.mjs closed
-node tools/native-qmp.mjs toggle-server
+node tools/native-qmp.mjs toggle-server wait-running
 node tools/classic-sdk.mjs
 node tools/classic-boundary.mjs live
 node tools/classic-ui-test.mjs --workflow
@@ -288,10 +286,10 @@ The test uses RGB checksums of fixed English labels, so a different theme, font 
 
 Use a fresh `tools/classic-qemu.sh clock` run. The overlay boots with three emulated dates. No host clock setting changes. In a second terminal use `export NATIVE_CLASSIC=1 CLASSIC_MCP_LAB_MODE=http CLASSIC_MCP_PORT=19862` and `q() { node tools/native-qmp.mjs "$@"; }`. Wait for the Finder on each boot. On the first boot dismiss the completed disk check if present. Inspect `scratch/classic/check.png` after each screen command.
 
-1. In 2024, run `q close-windows select-cd open select-sprout open preferences toggle-https export-certificate setup-keys close-preferences preferences screen`. Confirm expiry in 2025. Use `q cancel-preferences status-window quit-app power-key return` to reboot.
+1. In 2024, run `q close-windows select-cd open select-sprout open wait-stopped preferences toggle-https close-preferences preferences screen`. Confirm expiry in 2025. Use `q cancel-preferences status-window quit-app power-key return` to reboot.
 2. In 2015, run `q close-windows select-cd open select-sprout open toggle-server preferences export-certificate screen`. Expect an invalid clock and a disabled server. Check `node tools/classic-boundary.mjs closed`, then reboot the same way.
-3. With the current clock, repeat the launch and closed check. Expect expiry. Run `q replace-certificate setup-keys cancel-preferences toggle-server preferences screen` and verify cancellation restored the old expiry and the listener is still closed.
-4. Run `q replace-certificate setup-keys close-preferences status-window quit-app select-sprout open preferences export-certificate screen`. The relaunched app must show a new expiration and fingerprint and remain stopped. Run `tools/classic-suite.sh clock-trust FINGERPRINT` using the 64 digits from that display. This checks the public root, requests the tool list over verified HTTPS, checks the exported certificate, and shuts the lab down.
+3. With the current clock, repeat the launch and closed check. Expect expiry. Run `q replace-certificate cancel-preferences toggle-server preferences screen` and verify cancellation restored the old expiry and the listener is still closed.
+4. Run `q replace-certificate close-preferences status-window quit-app select-sprout open preferences export-certificate screen`. The relaunched app must show a new expiration and fingerprint and remain stopped. Run `tools/classic-suite.sh clock-trust FINGERPRINT` using the 64 digits from that display. This checks the public root, requests the tool list over verified HTTPS, checks the exported certificate, and shuts the lab down.
 
 ### Test a live eject and remount
 

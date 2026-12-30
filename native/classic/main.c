@@ -10,45 +10,37 @@
 Panel panel;
 bool quitting;
 static bool networkChanged, stopping;
-/* TLS setup is optional. A failed initialization must never change the
-   selected transport. Discarding uncommitted keys restores saved settings. */
+
 void reset_keys(void) {
     cancel_update();
     secure_teardown();
-    int err = load_options();
-    if (!err && options.https)
-        err = secure_setup();
-    panel.problem = err;
-    panel.phase = err ? SetupFailure : AskControl;
+    panel.problem = load_settings();
+    panel.phase = panel.problem ? SetupFailure : AskControl;
 }
+
 int prepare_keys(bool replace) {
-    cancel_update();
     if (panel.phase == Serving || (!replace && panel.phase == SetupFailure))
         return NoState;
     if (!replace && has_certificate())
         return 0;
+    if (!stored_keys())
+        return NoState;
+    cancel_update();
     if (replace) {
-        if (!stored_keys() || panel.digits != 2 * CodeBytes)
-            return NoState;
-        /* Keep the committed profile on disk until OK. Preserve the
-           transport, port and bearer settings across TLS teardown. */
+        /* Only OK commits the draft. Cancel reloads the original profile. */
         Options saved = options;
-        uint8_t fresh[CodeBytes];
-        memcpy(fresh, unlock_code, sizeof fresh);
         secure_teardown();
         options = saved;
-        memcpy(unlock_code, fresh, sizeof fresh);
         crypto_wipe(&saved, sizeof saved);
-        crypto_wipe(fresh, sizeof fresh);
     }
-    int e = secure_setup();
-    if (e)
+    int err = secure_setup();
+    if (err)
         reset_keys();
     else if (replace) {
         panel.problem = 0;
         panel.phase = AskControl;
     }
-    return e;
+    return err;
 }
 void stop_server(void) {
     if (remote_consent())
@@ -62,35 +54,6 @@ uint32_t activity_clock(void) {
     uint32_t now;
     GetDateTime(&now);
     return now;
-}
-void code_input(unsigned c) {
-    unsigned n = panel.digits;
-    if (c == 27) {
-        crypto_wipe(unlock_code, sizeof unlock_code);
-        n = 0;
-    } else if (c == 8 || c == 127) {
-        if (!n)
-            return;
-        --n;
-        unlock_code[n / 2] &= (n & 1) ? 0xf0 : 0;
-    } else {
-        if (n == 2 * CodeBytes)
-            return;
-        if (c >= '0' && c <= '9')
-            c -= '0';
-        else if (c >= 'A' && c <= 'F')
-            c = c - 'A' + 10;
-        else if (c >= 'a' && c <= 'f')
-            c = c - 'a' + 10;
-        else
-            return;
-        if (n & 1)
-            unlock_code[n / 2] |= c;
-        else
-            unlock_code[n / 2] = c << 4;
-        n++;
-    }
-    panel.digits = n;
 }
 static void start_server(void) {
     if (quitting || (panel.phase != AskControl && panel.phase != Paused))
@@ -213,9 +176,7 @@ int main(void) {
     InitCursor();
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(quit_event), 0,
                           false);
-    panel.problem = load_options();
-    if (!panel.problem && options.https)
-        panel.problem = secure_setup();
+    panel.problem = load_settings();
     panel.phase = panel.problem ? SetupFailure : AskControl;
     activity_open();
     load_updates();
@@ -249,7 +210,6 @@ int main(void) {
     cancel_update();
     stop_listener();
     secure_teardown();
-    crypto_wipe(unlock_code, sizeof unlock_code);
     activity_close();
     close_windows();
     return 0;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the key-free application. HTTPS identity setup is optional in Preferences.
+# Build the standalone PowerPC application.
 set -eu
 umask 077
 cd "$(dirname "$0")/.."
@@ -10,6 +10,16 @@ test ! -e scratch/classic/lab.sock || { echo "Stop the Sprout VM first." >&2; ex
 export HOME="$PWD/scratch/classic" TMPDIR="$PWD/scratch"
 prepare_kit
 prepare_mbedtls
+jent=e783cf1c450bce4d72f95c9f9c84546a6094976a
+echo "bcbb2750d2f57c9bc8659a5dc4972f883ceb0a2b7504ba7a43b642ac34843278  scratch/jitterentropy-3.7.0.tar.gz" | shasum -a 256 -c -
+mkdir -p scratch/jitterentropy
+tar -C scratch/jitterentropy -xzf scratch/jitterentropy-3.7.0.tar.gz --strip-components 1 \
+    "jitterentropy-library-$jent/src" "jitterentropy-library-$jent/jitterentropy.h" \
+    "jitterentropy-library-$jent/arch/jitterentropy-base-power.h" "jitterentropy-library-$jent/LICENSE"
+# Use the upstream PowerPC time base. Classic Mac OS has no POSIX scheduling
+# and the optional threaded timer is disabled.
+sed -e 's|#include <sched.h>|#include <sys/types.h>|' -e '/sched_yield();/d' \
+    scratch/jitterentropy/arch/jitterentropy-base-power.h > scratch/jitterentropy/jitterentropy-base-user.h
 cn=aed0d5076f4eb024118f96b4fc8ff5652c5b83e5
 echo "7b63bfa5177cc166013ea521aecbf9dcaefa1661a063e40dc6d75ea4e694feaa  scratch/classicnet.tar.gz" | shasum -a 256 -c -
 mkdir -p scratch/classicnet

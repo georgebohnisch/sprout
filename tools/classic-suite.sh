@@ -9,9 +9,22 @@ run=$(node --input-type=module -e 'import {labProfile} from "./tools/classic-pro
 q() { node tools/native-qmp.mjs "$@"; }
 boundary() { node tools/classic-boundary.mjs "$@"; }
 lab() { node tools/classic-lab.mjs "$@"; }
+first_launch() {
+    boundary closed
+    q close-windows select-cd open select-sprout open wait-stopped
+    boundary closed
+    q toggle-server wait-running
+}
 setup_tls() {
-    q status-window preferences stop-server toggle-https export-certificate setup-keys
-    q close-preferences preferences export-certificate screen
+    q status-window preferences stop-server toggle-https close-preferences
+    boundary closed
+    if "$volume"; then
+        # This fixture has automatic start off. Check saved HTTPS and bearer
+        # settings on a new launch before reading the public fingerprint.
+        q status-window quit-app close-windows select-cd open select-sprout open wait-stopped
+        boundary closed
+    fi
+    q preferences export-certificate screen
     echo 'Check the two lines of SHA-256 in scratch/classic/check.png before the trust phase.'
 }
 volume=false
@@ -55,17 +68,13 @@ case "$1" in
             lab aim updates
             q click
         }
-        q close-windows select-cd open select-sprout open
-        boundary closed
-        q toggle-server
-        lab update-link
-        q check-updates
-        lab updates-on
-        lab aim setup
-        q stop-server click setup-keys return toggle-server
+        first_launch
+        # The first automatic check must work without a visit to General.
         open_updates
         lab release-ready
         lab updates-on
+        q cancel-preferences status-window check-updates
+        lab release-ready
         q toggle-updates return quit-app select-sprout open toggle-server
         open_updates
         lab updates-off
@@ -135,8 +144,7 @@ case "$1" in
             snapshot "$1-relaunch"
             q return toggle-server
         }
-        boundary closed
-        q close-windows select-cd open select-sprout open toggle-server
+        first_launch
         lab install
         q preferences
         lab preferences
@@ -185,10 +193,7 @@ case "$1" in
         q power-key return
         ;;
     volume)
-        boundary closed
-        q close-windows select-cd open select-sprout open
-        boundary closed
-        q toggle-server
+        first_launch
         mode http
         q status-window preferences stop-server toggle-bearer set-token toggle-server
         mode http-bearer

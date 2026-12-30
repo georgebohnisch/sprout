@@ -22,9 +22,16 @@ option(CLASSIC_MCP "Build the provisioned private LAN endpoint" OFF)
 if(CLASSIC_MCP)
     target_compile_definitions(tls PUBLIC CLASSIC_MCP=1)
     set(APP Sprout)
+    set(JENT "${ROOT}/scratch/jitterentropy")
+    add_library(jitter STATIC ${JENT}/src/jitterentropy-base.c ${JENT}/src/jitterentropy-gcd.c
+        ${JENT}/src/jitterentropy-health.c ${JENT}/src/jitterentropy-noise.c
+        ${JENT}/src/jitterentropy-sha3.c ${JENT}/src/jitterentropy-timer.c)
+    target_include_directories(jitter SYSTEM PUBLIC ${JENT})
+    # The noise source requires an unoptimized translation unit.
+    target_compile_options(jitter PRIVATE -O0 -fno-lto -include errno.h)
     set(CN "${ROOT}/scratch/classicnet")
     set(MONO "${ROOT}/scratch/classic/monocypher-4.0.3/src")
-    set(START ../classic/confirm.r ../classic/network.c ../classic/volume.c ../classic/appearance.c
+    set(START ../classic/confirm.r ../classic/bootstrap.c ../classic/network.c ../classic/volume.c ../classic/appearance.c
         ../classic/updates.c ../classic/release.c ../classic/download.c ../classic/json_view.c
         ${CN}/src/cn_http.c ${CN}/src/cn_request.c
         ../classic/script.c ../classic/dictionary.c ../classic/terminology.c
@@ -46,7 +53,7 @@ if(CLASSIC_MCP)
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/confirm.r.rsrc.bin" APPEND
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../classic/version.h")
     target_include_directories(${APP} PRIVATE ${MONO} ${CN}/include ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(${APP} AppearanceLib)
+    target_link_libraries(${APP} AppearanceLib jitter)
     target_compile_definitions(${APP} PRIVATE CLASSIC_MCP=1)
     if(SPROUT_UPDATE_LAB)
         set_source_files_properties(../transport.c PROPERTIES COMPILE_DEFINITIONS SPROUT_UPDATE_LAB=1)

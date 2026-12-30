@@ -5,16 +5,15 @@
 #include <stddef.h>
 enum {
     DefaultPort = 19862,
-    CodeBytes = 256,
     TokenChars = 32,
-    BadCode = -200,
+    SeedBytes = 256,
+    NoEntropy = -200,
     NoState = -202,
     BadClock = -204,
     BadChain = -205,
     ExpiredCertificate = -206,
     FutureCertificate = -207
 };
-extern uint8_t unlock_code[CodeBytes];
 typedef struct {
     bool https, bearer;
     uint16_t port;
@@ -27,6 +26,8 @@ bool has_certificate(void);
 
 bool stored_keys(void);
 int load_options(void);
+int load_settings(void);
+int fresh_seed(uint8_t seed[SeedBytes]);
 uint16_t parse_port(const char *s, size_t length);
 uint32_t profile_version(uint16_t port, bool autoStart);
 bool valid_options(const Options *value);

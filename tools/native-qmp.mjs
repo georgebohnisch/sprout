@@ -109,6 +109,27 @@ try {
         await pause(400);
         await rpc('screendump',{filename:dir + '/check.png',format:'png'});
         break;
+      case 'wait-stopped': case 'wait-running': {
+        // First launch can outlast Finder's Open delay. Observe the lamp at
+        // the default window position without sending a second toggle.
+        assert.ok(classic);
+        const filename=dir+'/lamp-'+process.pid+'.ppm';
+        const file=new URL('../scratch/'+filename,import.meta.url);
+        const until=Date.now()+15000;
+        for (;;) {
+          await rpc('screendump',{filename,format:'ppm'});
+          const frame=readFileSync(file);
+          unlinkSync(file);
+          const header=frame.toString('ascii',0,48).match(/^P6\s+(\d+)\s+(\d+)\s+255\s/);
+          assert.ok(header,'Expected a PPM frame');
+          const pos=header[0].length + (69*Number(header[1])+33)*3;
+          const [r,g,b]=frame.subarray(pos,pos+3);
+          if(action==='wait-stopped' ? r>180 && g<60 && b<60 : r<40 && g>140 && b<90)break;
+          assert.ok(Date.now()<until,'Server Status did not reach '+action.slice(5));
+          await pause(300);
+        }
+        break;
+      }
       case 'return': await key('ret'); break;
       case 'close-windows': await key('meta_l','alt','w'); await pause(900); break;
       case 'select-cd':
@@ -157,20 +178,9 @@ try {
       case 'choose-simpletext':
         assert.ok(classic);for(const c of 'simple')await key(c);
         await key('ret');await pause(1600);break;
-      case 'copy-setup':
-        assert.ok(classic);
-        await key('meta_l','n');await pause(800);
-        for(const digit of (await import('node:crypto')).randomBytes(256).toString('hex')){
-          await rpc('send-key',{keys:[{type:'qcode',data:digit}],'hold-time':45});
-          await pause(100);
-        }
-        await key('meta_l','a');await key('meta_l','c');await pause(350);
-        await key('meta_l','q');await pause(500);await key('meta_l','d');await pause(1000);
-        break;
-      case 'paste-setup':assert.ok(classic);await key('meta_l','v');await pause(500);break;
       case 'sample-text':assert.ok(classic);for(const c of 'example')await key(c);break;
       case 'cancel-preferences':assert.ok(classic);await key('esc');break;
-      case 'setup-keys': case 'set-token': {
+      case 'set-token': {
         assert.ok(classic);
         const {labProfile,readPrivate}=await import('./classic-profile.mjs');
         const {randomBytes}=await import('node:crypto');
@@ -178,16 +188,13 @@ try {
         const {join}=await import('node:path');
         const dir=labProfile();
         let value;
-        if(action==='setup-keys')value=randomBytes(256).toString('hex');
-        else {
-          try{value=readPrivate(dir,'fixture.key').toString();}
-          catch(e){
-            if(e.code!=='ENOENT')throw e;
-            value=randomBytes(16).toString('hex');
-            writeFileSync(join(dir,'fixture.key'),value,{flag:'wx',mode:0o600});
-          }
-          await key('tab');
+        try{value=readPrivate(dir,'fixture.key').toString();}
+        catch(e){
+          if(e.code!=='ENOENT')throw e;
+          value=randomBytes(16).toString('hex');
+          writeFileSync(join(dir,'fixture.key'),value,{flag:'wx',mode:0o600});
         }
+        await key('tab');
         for(const digit of value) {
           await rpc('send-key',{keys:[{type:'qcode',data:digit}],'hold-time':45});
           await pause(100);

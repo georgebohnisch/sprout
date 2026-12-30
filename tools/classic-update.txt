@@ -4,7 +4,7 @@ Appearance
 Choose Classic or one of 13 iMac G3 designs in Edit > Preferences > Appearance. You can change the icon while the server runs.
 
 Software updates
-Sprout checks GitHub at launch and once a day while open. Use Edit > Preferences > Updates to manage checks, save a verified MacBinary or copy the release link. See Read Me for key setup.
+Sprout checks GitHub at launch and once a day while open. Use Edit > Preferences > Updates to manage checks, save a verified MacBinary or copy the release link.
 
 Request Detail
 Double-click a request in the log to see indented, color-coded JSON. Command-C copies a selection with indentation. Copy All copies the full original request.
