@@ -52,9 +52,9 @@ Click **Show Log** or choose **Window → Request Log** (Command-2) to see the t
 
 ![Request Log with a failed read_text call selected above several successful requests](docs/classic-log.png)
 
-Double-click a row or click **View Request** to see the indented, syntax-highlighted JSON. Failed requests open on the [error message](docs/sprout.md#inspect-a-failure). Click **Request** to see the saved body, as shown here for a missing file. **Copy All** copies the original request exactly as received.
+Double-click a row or click **View Request** to see the indented, syntax-highlighted JSON. Failed requests open on the [error message](docs/sprout.md#inspect-a-failure). Click **Request** to see the saved body, as shown here for a missing file. Select text and press Command-C to copy it with indentation. **Copy All** copies the original request exactly as received.
 
-![Request Detail showing formatted JSON with the missing file path highlighted in green](docs/classic-detail.png)
+![Request Detail showing formatted JSON with the missing file path highlighted in green](docs/sprout-request-detail.png)
 
 **Privacy.** Sprout saves accepted request bodies in plaintext on the Mac even when the log window is hidden. They can contain uploaded files, typed text and AppleScript source. Keep secrets out of scripts. Headers and rejected bodies are excluded. History survives quit until you confirm **Clear Log**. [Storage, privacy and recovery](docs/sprout.md#server-status-and-request-log).
 

@@ -123,7 +123,7 @@ An MCP menu query may return blank labels for dynamically drawn Apple Menu Items
 * **Running** becomes **OK** or **Error** when an accepted operation finishes. Errors from a valid tool call retain the request. Invalid, denied and failed exchanges record diagnostic metadata without a request body. Older 0.4.0 rows may have different outcomes or lack a body. The client can send multiple requests on one connection.
 * Scroll or use the arrow keys, Page Up, Page Down and Home. End resumes following new requests. **Clear Log** or Command-K asks before clearing all completed entries and saved bodies. A running request and the current counters remain. Quit keeps completed entries.
 
-![The accepted request for a file that does not exist](classic-detail.png)
+![Request Detail showing indented JSON with blue keys, green strings and purple numbers](sprout-request-detail.png)
 
 Sprout automatically saves each accepted incoming JSON-RPC body, up to the existing 49,152-byte protocol limit, starting with the first request. This applies on a fresh install and on upgrade regardless of the old checkbox. The journal has no automatic expiry. **Clear Log** asks for confirmation and clears completed records. Quit keeps them. It does not erase the Clipboard, backups or unallocated disk space.
 
