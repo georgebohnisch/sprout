@@ -30,7 +30,7 @@ Sprout is the new name for Classic MCP. The Mac application, Finder icon label a
 
 ### Preferences
 
-![Native Preferences showing default connection settings while running](classic-preferences.png)
+![Native Preferences showing default connection settings while running](sprout-preferences.png)
 
 Choose **Stop Server** before editing **General**. **Appearance** and **Updates** work while serving. **OK** or Return saves changes. **Cancel**, Escape, Command-period, Command-W or the close box discards edits. Stopping the server, exporting a certificate and requesting a check take effect immediately. Neither OK nor Cancel starts the server.
 

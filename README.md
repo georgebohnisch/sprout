@@ -26,9 +26,9 @@ To check which version is running, choose [**About Sprout…**](docs/sprout.md#a
 
 ## Preferences
 
-![Connection settings in Mac OS 9](docs/classic-preferences.png)
+![Sprout Preferences with General selected and the Appearance and Updates tabs visible](docs/sprout-preferences.png)
 
-You can change the icon while the server runs. To edit **General**, stop the server first and restart it after saving. **OK** saves your changes. **Cancel** discards them.
+You can use [Appearance](docs/sprout-appearance.png) and [Updates](docs/sprout-updates.png) while the server runs. To edit **General**, stop the server first and restart it after saving. **OK** saves your changes. **Cancel** discards them.
 
 | Option | Default | How it works |
 | --- | --- | --- |
