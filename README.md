@@ -22,7 +22,7 @@ Sprout is a native [Model Context Protocol](https://modelcontextprotocol.io/) se
 
 To check which version is running, choose [**About Sprout…**](docs/sprout.md#about-sprout) from the Apple menu or press Command-I.
 
-**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. All 57 tools ran on a physical Mac OS 9.2.1 iMac with 0.5.0. Sprout 0.5.4 has not yet been tested on physical hardware. Mac OS 8 compatibility is unverified. There is no 68K build.
+**Compatibility.** This build targets PowerPC, Open Transport TCP/IP and a writable local System Folder. The regression guest runs Mac OS 9.2.1 in QEMU with 96 MiB of RAM. All 57 tools ran on a physical Mac OS 9.2.1 iMac with 0.5.0. Mac OS 8 compatibility is unverified. There is no 68K build.
 
 ## Preferences
 

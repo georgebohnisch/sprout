@@ -353,7 +353,7 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 
 All 57 tools passed on the release binary over HTTP in a restricted Mac OS 9.2.1 QEMU guest. The tests included a three-chunk transfer, both MacBinary forks, application switching and modal dialogs. Request Detail tests covered formatted selections, original Copy All bytes, scrolling and all 24 pages of a 49,152-byte request.
 
-The [Appearance test](#test-the-icon-picker) covered all 14 previews, a read-only application, Cancel, live changes and icon restoration after relaunch. The [update test](#test-update-checks) downloaded 0.5.3 over HTTPS through the two restricted routes. The saved file matched GitHub's SHA-256. Earlier 0.5.4 builds passed the 57-tool workflow over HTTP and HTTPS with and without a bearer token. Testing on physical hardware is pending.
+The [Appearance test](#test-the-icon-picker) covered all 14 previews, a read-only application, Cancel, live changes and icon restoration after relaunch. The [update test](#test-update-checks) downloaded 0.5.3 over HTTPS through the two restricted routes. The saved file matched GitHub's SHA-256. Earlier 0.5.4 builds passed the 57-tool workflow over HTTP and HTTPS with and without a bearer token.
 
 ### Sprout 0.5.3
 
@@ -361,4 +361,4 @@ The [Appearance test](#test-the-icon-picker) covered all 14 previews, a read-onl
 
 On disposable Mac OS 9.2.1 guests, the rename passed all 57 tools over HTTP and HTTPS, each with and without a bearer token. The three-boot test read a 0.4.9 journal, verified certificate export and trust, started Sprout through an alias on port 60443, disabled startup and reconnected on a second subnet.
 
-After the About layout changed, the final package passed the 57-tool HTTP workflow again. Both the Apple menu and Command-I opened the window. The MCP client received a ping reply, inspected the controls and captured the dialog while it remained open. OK, Return and Escape dismissed it. These checks used QEMU with restricted loopback forwarding. This build has not been tested on a physical Mac.
+After the About layout changed, the final package passed the 57-tool HTTP workflow again. Both the Apple menu and Command-I opened the window. The MCP client received a ping reply, inspected the controls and captured the dialog while it remained open. OK, Return and Escape dismissed it. These checks used QEMU with restricted loopback forwarding.
