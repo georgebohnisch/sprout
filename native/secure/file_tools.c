@@ -306,7 +306,11 @@ static void copy_file(Output *o, FSSpec *src, FSSpec *dst, HFileInfo *f) {
             os_error(o, "Copy or verification failed", err);
         return;
     }
-    text_result(o, "Copied and verified both forks", 30, false);
+    err = FlushVol(NULL, dst->vRefNum);
+    if (err)
+        os_error(o, "Copied but disk flush failed. Check destination before retrying", err);
+    else
+        text_result(o, "Copied and verified both forks", 30, false);
 }
 void file_tool(Call *c, Output *o) {
     if (c->id == T_Search) {
@@ -369,6 +373,8 @@ void file_tool(Call *c, Output *o) {
     }
     if (err)
         os_error(o, "File Manager operation failed", err);
+    else if ((err = FlushVol(NULL, dst.vRefNum)))
+        os_error(o, "Operation completed but disk flush failed. Check before retrying", err);
     else
         text_result(o, "OK", 2, false);
 }

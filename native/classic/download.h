@@ -14,7 +14,7 @@ typedef struct {
     uint8_t block[8192];
 } Download;
 
-enum { BadPackage = -209, BadDigest = -210 };
+enum { BadPackage = -209, BadDigest = -210, SavedNotFlushed = -211 };
 int choose_download(const Release *asset, FSSpec *dest);
 int begin_download(Download *file, const FSSpec *dest);
 int write_download(Download *file, const uint8_t *p, size_t n);

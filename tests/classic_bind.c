@@ -59,7 +59,7 @@ Endpoint OTOpenEndpointPriv(void *p, uint32_t a, void *b, int32_t *err, Client *
     return p;
 }
 int32_t OTCloseProviderPriv(Endpoint p, Client *c) { --opens; return 0; }
-int32_t OTInetGetInterfaceInfo(Interface *i, int32_t index) { *i = current; return 0; }
+int32_t OTInetGetInterfaceInfo(Interface *i, int32_t index) { *i = current; return mode == 8 ? -1 : 0; }
 void OTInetHostToString(uint32_t ip, char *s) { strcpy(s, "10.0.2.15"); }
 int32_t OTSetNonBlocking(Endpoint p) { return 0; }
 int32_t OTOptionManagement(Endpoint p, OTOptions *req, OTOptions *ret) {
@@ -109,9 +109,18 @@ int main(void) {
     Interface snapshot = {0};
     assert(active_interface(&snapshot) && snapshot.address == current.address &&
            snapshot.mask == current.mask);
+    mode = 8;
+    assert(check_link(10) == LinkUncertain && !address_current());
+    mode = 0;
+    assert(check_link(70) == LinkReady);
+    mode = 8;
+    assert(check_link(1000) == LinkUncertain && check_link(1179) == LinkUncertain);
+    assert(check_link(1180) == LinkChanged);
+    mode = 0;
     current.mask = 0xffff0000;
     assert(!active_interface(&snapshot));
     current.mask = 0xffffff00;
+    assert(check_link(1200) == LinkChanged); /* a confirmed mask change stays stopped */
     current.address++;
     assert(!address_current() && !active_interface(&snapshot));
     current.address--;
@@ -124,6 +133,11 @@ int main(void) {
     }
     mode = 0;
     assert(!start_listener() && tasks == 2);
+    assert(check_link(2000) == LinkReady);
+    current.address++;
+    assert(check_link(2001) == LinkChanged);
+    current.address--;
+    assert(!address_current());
     tick(NULL);
     assert(queued == 0);
     due = true;

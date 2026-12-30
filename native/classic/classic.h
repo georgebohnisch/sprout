@@ -38,6 +38,6 @@ void clear_failures(void);
 int save_options(const Options *value);
 int generate_token(char *token);
 int export_ca(void);
-int check_authorization(const char *auth, uint32_t now);
+int check_authorization(const char *auth, uint32_t now, uint32_t peer);
 void stop_server(void);
 #endif

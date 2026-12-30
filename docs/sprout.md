@@ -6,7 +6,7 @@ One PowerPC application serves [57 native tools](native-extensions.md) directly 
 
 ## First launch
 
-1. Download [Sprout-0.5.6.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.6/Sprout-0.5.6.bin). Transfer the intact MacBinary to your Mac and expand it on a local hard disk with StuffIt Expander. Open **Sprout**.
+1. Download [Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin). Transfer the intact MacBinary to your Mac and expand it on a local hard disk with StuffIt Expander. Open **Sprout**.
 2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings.
 3. Check that you are on a trusted private network, then click **Start Server** in the foreground status window. It starts immediately with the saved settings. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
@@ -26,7 +26,7 @@ Choose **Stop Server** before editing **General**. **Appearance** and **Updates*
 
 **Port.** Stop the server. Click **Port** or press Command-P while Preferences is in front. Enter 1–65535 with decimal digits only, without a leading zero. Invalid input disables OK. The draft URL previews the change. Choose **OK**, start the server and update the client’s URL. The app requires the selected address and port and reports a bind error if they are unavailable. It never silently tries another port. HTTP and HTTPS use the same port setting, which defaults to **19862**. Changing it does not require new keys.
 
-**Bearer tokens.** Check **Require bearer token**. Use **Show** while stopped to read the token privately. **New Token** replaces it. To supply your own, click **Change** or press Tab, then enter 32 hexadecimal digits. A valid paste clears the classic Clipboard. The token is masked on deactivation. Unchecking the option retains the last saved token. Send `Authorization: Bearer <token>` on every request, including discovery. Never put credentials in a URL. Rotate any token used over HTTP.
+**Bearer tokens.** Check **Require bearer token**. Use **Show** while stopped to read the token privately. **New Token** replaces it. To supply your own, click **Change** or press Tab, then enter 32 hexadecimal digits. A valid paste clears the classic Clipboard. Sprout hides the token when you switch windows or applications. Five failed credentials from one IP pause authentication for that IP for three seconds. Unchecking the option retains the last saved token. Send `Authorization: Bearer <token>` on every request, including discovery. Never put credentials in a URL. Rotate any token used over HTTP.
 
 **HTTPS**
 
@@ -38,7 +38,7 @@ Choose **Stop Server** before editing **General**. **Appearance** and **Updates*
 
 **Start server on launch** makes one attempt to start listening each time the application opens, whether opened manually or by Finder. It uses the saved port, transport and authentication settings. Enable both checkboxes to run the server at startup. Saving these choices leaves the current session stopped. To undo automatic listening, stop the server, uncheck **Start server on launch** and click **OK**.
 
-Use automatic start only on a trusted private LAN. Each launch uses the current eligible interface. If TCP/IP is unavailable, the port is busy or the saved configuration fails validation, the server stays stopped. Correct the problem and start it locally. Neither **Stop Server** nor a network change triggers an automatic restart.
+Use automatic start only on a trusted private LAN. Each launch uses the current eligible interface. If TCP/IP is unavailable, the port is busy or the saved configuration fails validation, the server stays stopped. Correct the problem and start it locally. If TCP/IP briefly stops reporting the interface, Sprout suspends requests and checks for the same address and subnet mask for up to three seconds. A confirmed change or prolonged failure stops the server. **Stop Server** always requires a local start or a new launch.
 
 The [startup code](../native/classic/startup.c) uses the active System Folder’s Startup Items. It creates a `Sprout Startup` item and resolves the [Finder application alias](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-459.html) in Temporary Items, then moves it into place. It checks ownership, catalog IDs, file type and target with a quick [Alias Manager search](https://leopard-adc.pepas.com/documentation/mac/pdf/Files/AliasManager.pdf). Conflicting files, duplicates and unresolved aliases are left alone. Inspection is bounded to 512 entries and 32 KiB per candidate resource fork. Turn startup off before replacing the application.
 
@@ -74,9 +74,11 @@ Choose **Apple → About Sprout…** or press **Command-I** with Sprout in front
 
 ### Switching applications and using menus
 
+`type_text` counts Mac Roman characters posted to the event queue. Check the destination before resuming an interrupted operation. The count cannot confirm that the app accepted or saved the text.
+
 After `activate_app`, the server checks the front process before returning success. If a connection drops, check `get_front_window` on a new connection before issuing another action. A missing application gives a Mac OS error. When a document may still be opening, use `wait_for_window` with an owner, title and timeout.
 
-A mouse click on a menu title can leave Mac OS 9 tracking that menu while other applications cannot respond. Sprout declines `click` in the menu bar. Use `get_menu_items`, then `menu_select` for a unique Command shortcut or `key_press` for the appropriate key combination. A menu that is already tracking may require a local Escape. Check the result before retrying a timed-out action.
+A mouse click on a menu title can leave Mac OS 9 tracking that menu while other applications cannot respond. Sprout declines `click` in the menu bar. Use `get_menu_items`, then `menu_select` for a unique Command shortcut or `key_press` for the appropriate key combination. Sprout checks whether an item is enabled and reads Shift, Option and Control from the menu. `get_menu_state` returns the key and its `modifiers` when available. A menu that is already tracking may require a local Escape. Check the result before retrying a timed-out action.
 
 After a click, drag, key, typed text, menu command or application event, Sprout sends the result with `Connection: close`. Use a fresh connection to check the outcome. A window or volume may take time to appear even if the action succeeded. If a reply is lost, check `get_window_controls` or `screenshot` before repeating the action. For a mount or eject, use [`wait_for_volume`](native-extensions.md#waiting-for-a-volume).
 
@@ -88,13 +90,13 @@ If another program keeps control of the Mac, try `screenshot` with the full disp
 
 After about 1.5 seconds inside an idle `WaitNextEvent`, an [Open Transport system task](https://leopard-adc.pepas.com/technotes/tn/tn1033.html) can service the same listener. The timer only schedules work. The regular parser, session checks, peer restrictions and request log still apply. The app does not open an additional port. It finishes each such reply with the connection closed. Discovery and `ping` remain available. Window-based capture, double clicks, drags, typing whole strings and other tools return a busy error until normal event processing resumes.
 
-This requires the foreground app to allow system tasks. It cannot recover a hung Mac, interrupt a tool already inside a Toolbox call or guarantee that an application honors a key. Service time is bounded. For slow links try a smaller region or `max_width`. Never replay input after a timeout without checking what happened.
+This requires the foreground app to allow system tasks. It cannot recover a hung Mac, interrupt a tool already inside a Toolbox call or guarantee that an application honors a key. The fallback uses Sprout’s heap, checks available stack space and gives a connection up to five seconds overall, with a half-second limit while waiting for network progress. For slow links try a smaller region or `max_width`. Never replay input after a timeout without checking what happened.
 
 ### Server Status and Request Log
 
 ![Running HTTP on the isolated guest](sprout-status.png)
 
-The 320 × 86 panel shows **Server Running** with a green lamp or **Server Stopped** with a red lamp. The lamp indicates listener state only. The status window displays the MCP URL as plain text. The two buttons control the log window and listener. Open **Edit → Preferences…** or press Command-comma for connection settings. Edit → Copy or Command-C copies the address while that window is in front. Command-L toggles the listener. There is no session expiry. Individual requests, idle sockets, incomplete uploads and waits remain bounded. Request and error counts restart when you quit.
+The 320 × 86 panel shows **Server Running** with a green lamp or **Server Stopped** with a red lamp. The lamp indicates listener state only. The status window displays the MCP URL as plain text. The two buttons control the log window and listener. Open **Edit → Preferences…** or press Command-comma for connection settings. Edit → Copy or Command-C copies the address while that window is in front. Command-L toggles the listener. There is no session expiry. An HTTP or HTTPS connection can serve up to 16 requests and stay idle for up to 30 seconds. A new client can take the place of an idle one. Each request has its own two-minute limit. Shorter limits apply to reads, writes, waits and blocking dialogs. Input actions close the connection after their reply. Request and error counts restart when you quit.
 
 An MCP menu query may return blank labels for dynamically drawn Apple Menu Items. Check the Apple menu locally if a label is missing.
 
@@ -129,7 +131,7 @@ Entries persist across launches and never expire automatically. **Clear Log** re
 
 The [index cache](../native/classic/activity.c) holds 64 rows (1,792 bytes) and one in-progress record. A single fixed 48 KiB staging buffer preserves the body while the parser works in place. Request Detail formats one 2 KiB page at a time using under 9 KiB of temporary space in addition to TextEdit. Indentation stops growing after 12 levels. Pages with more than 128 colored spans retain indentation in plain text. If a page expands past 8 KiB or memory is low, the viewer falls back to the original page. Copy All temporarily allocates up to one full request. No background log scan is needed at launch. Each entry costs 28 index bytes plus the saved body length and up to 319 diagnostic bytes. Body files roll over before the classic signed 32-bit file offset limit. The same limit permits about 76 million index entries. There is no automatic eviction.
 
-Monitor free space. **Log error** in Server Status indicates a recording or retrieval failure. For example, `-34` means the log is full or the disk ran out of space. The server continues to respond and a failed append can leave a gap. Free space or clear the log, then check the next entry. A log error stays visible until Clear Log succeeds or the app reopens the files successfully. If corruption or a file conflict prevents opening the journal, quit and check the volume before moving those files aside. Keep any saved copy private.
+Sprout flushes pending log writes about every 30 seconds during normal operation and on clear or quit. Monitor free space. **Log error** in Server Status indicates a recording or retrieval failure. For example, `-34` means the log is full or the disk ran out of space. The server continues to respond and a failed append can leave a gap. Free space or clear the log, then check the next entry. A log error stays visible until Clear Log succeeds or the app reopens the files successfully. If corruption or a file conflict prevents opening the journal, quit and check the volume before moving those files aside. Keep any saved copy private.
 
 If a write stops partway through the last entry, Sprout checks the preceding entry and body length before trimming the incomplete record. The last request may be lost. **Clear Log** can reset damaged rows after Sprout validates file ownership and headers. It cannot repair a foreign file or an invalid header.
 
@@ -202,14 +204,14 @@ While connected, call [`get_network_info`](native-extensions.md#network-informat
 
 The app uses [Open Transport interface settings](https://dev.os9.ca/techpubs/mac/OpenTransport/OpenTransport-140.html) to bind one [private IPv4](https://www.rfc-editor.org/rfc/rfc1918#section-3) address on the selected TCP port (default 19862). It allows peers in the connected subnet, restricted further to the same /24. A missing or malformed netmask, public address, self, subnet broadcast or network address fails closed. The server rejects Origin headers, unexpected Host values and common proxy forwarding headers. An HTTP Host must match the bound address or the fixed server name with the exact port. Clients may omit only the standard port for the selected scheme (HTTP 80 or HTTPS 443). See the [MCP Streamable HTTP security considerations](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Local networks and IP filters alone do not establish client identity.
 
-While running, Sprout checks the interface about once a second and before authorizing requests. An address change, netmask change or lookup failure stops the server. Check that you trust the new network before choosing **Start Server** locally. If the address was temporarily unavailable when Sprout stopped, open Preferences to read the new address. The status URL updates on Start. Update an HTTP client’s IP URL or update the HTTPS name in private DNS or the client’s hosts file. The certificate and token can stay the same. Sprout uses a single fixed DNS name. It cannot distinguish trusted devices from other machines on the same LAN, or reliably identify a forwarding device that rewrites source addresses. Never forward this port.
+While running, Sprout checks the interface about once a second and before authorizing requests. A failed lookup suspends requests. An address or netmask change, or three seconds without a valid lookup, stops the server. Check that you trust the new network before choosing **Start Server** locally. If the address was temporarily unavailable when Sprout stopped, open Preferences to read the new address. The status URL updates on Start. Update an HTTP client’s IP URL or update the HTTPS name in private DNS or the client’s hosts file. The certificate and token can stay the same. Sprout uses a single fixed DNS name. It cannot distinguish trusted devices from other machines on the same LAN, or reliably identify a forwarding device that rewrites source addresses. Never forward this port.
 
 ## Storage and recovery
 
 * `System Folder:Preferences:MCP TLS Server` stores the connection settings, startup choice, private key, certificates and any saved bearer token **in clear on the local disk**. Keep it private. Do not clone this file or restore an old copy. Sprout checks the file for corruption before use.
 * Certificates last 365 days. To renew, stop the server, open Preferences, choose **Replace Keys…** and click **OK**. **Cancel** keeps the current certificate. Move any previous Desktop export aside, export the new public CA and [verify the new fingerprint](#client-trust) on each client before replacing its trust settings.
 * If the profile was exposed, replace the certificate and token. If only the token was exposed, select **New Token** and click **OK**.
-* Error -202 indicates a storage, integrity or save problem. Check the local Preferences folder and available space. For an invalid clock (-204), an expired certificate (-206) or one that is not yet valid (-207), correct Date & Time and time zone on the Mac and choose **Retry Clock** in Preferences. An expired certificate can be replaced there while the listener stays stopped. An invalid chain (-205) requires checking the saved identity. Verification remains mandatory and the app never falls back to HTTP. A connection failure can also mean the server is stopped, the subnet differs, the port is busy or the client doesn't support the required TLS settings. Five rejected credentials in quick succession trigger a three-second pause. HTTP 401 in token mode requires a valid bearer and HTTP 429 calls for waiting before retrying.
+* Error -202 indicates a storage, integrity or save problem. Check the local Preferences folder and available space. For an invalid clock (-204), an expired certificate (-206) or one that is not yet valid (-207), correct Date & Time and time zone on the Mac and choose **Retry Clock** in Preferences. An expired certificate can be replaced there while the listener stays stopped. An invalid chain (-205) requires checking the saved identity. Verification remains mandatory and the app never falls back to HTTP. A connection failure can also mean the server is stopped, the subnet differs, the port is busy or the client doesn't support the required TLS settings. Five rejected credentials from one address in quick succession pause that address for three seconds. HTTP 401 in token mode requires a valid bearer and HTTP 429 calls for waiting before retrying.
 
 ## Reproduce the QEMU test
 
@@ -291,6 +293,16 @@ Use a fresh `tools/classic-qemu.sh clock` run. The overlay boots with three emul
 3. With the current clock, repeat the launch and closed check. Expect expiry. Run `q replace-certificate cancel-preferences toggle-server preferences screen` and verify cancellation restored the old expiry and the listener is still closed.
 4. Run `q replace-certificate close-preferences status-window quit-app select-sprout open preferences export-certificate screen`. The relaunched app must show a new expiration and fingerprint and remain stopped. Run `tools/classic-suite.sh clock-trust FINGERPRINT` using the 64 digits from that display. This checks the public root, requests the tool list over verified HTTPS, checks the exported certificate, and shuts the lab down.
 
+### Test a fresh Mac with a bad clock
+
+Start `tools/classic-qemu.sh bad-clock` on a disposable disk and run `tools/classic-suite.sh bad-clock` once Finder is ready. This tests HTTP at first launch in 2015, briefly disconnects the guest network adapter, checks that selecting HTTPS with an invalid clock fails and checks HTTP again. The clock recovery test above starts with a saved HTTPS configuration, which must stay offline.
+
+### Test foreground input and a blocking dialog
+
+Build the test application with `cmake --build scratch/classic --target DialogTest_APPL`. Run `tools/classic-qemu.sh dialog`, then `tools/classic-suite.sh dialog` at the Finder. Read the two lines of the public fingerprint from `scratch/classic/check.png` and run `tools/classic-suite.sh dialog-trust "$FP"` with those 64 digits. Allow three minutes for the connection timing checks.
+
+The separate test application runs only on the lab CD. It reports received modifiers and holds the foreground while giving system tasks time. The tests check menu shortcuts, a complete PNG, mouse and keyboard dismissal, partial typing and recovery over HTTP and HTTPS.
+
 ### Test a live eject and remount
 
 Use a separate boot with `tools/classic-qemu.sh volume` in terminal 1. This attaches a second, disposable read-only HFS CD called **Volume Fixture**. Use the same clean Finder desktop as above, with no other items starting with “Volume”. For all four modes, start with Finder ready in terminal 2 and use the two commands below. Wait for the first command to finish. Read the public fingerprint from the two lines in `scratch/classic/check.png`. Set `FP` to all 64 hexadecimal digits in order. The [certificate checker](../tests/classic_public_ca.c) verifies the public root against that fingerprint before sending MCP requests. The second phase shuts the guest down.
@@ -307,6 +319,6 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 
 ## Verification
 
-[Sprout-0.5.6.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.6/Sprout-0.5.6.bin) is 890,240 bytes. Its SHA-256 is `41f0c6c9c06f372891de74cca5503518abc3cf39e1e4f261561053fe86bdbfeb`.
+[Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) is 894,464 bytes. Its SHA-256 is `cdf37ac8a8b5b088ff0df80b9171e034a019b344ef968cc8b94a65426603a450`.
 
-All 57 tools passed over HTTP in Mac OS 9.2.1 under QEMU, including application switching, modal dialogs and multi-part transfers with both MacBinary forks. The [Appearance test](#test-the-icon-picker) checked all 14 previews, Finder, About and the Application menu, including restoring Classic after a relaunch.
+All 57 tools passed on Mac OS 9.2.1 in QEMU over HTTP and HTTPS, each with and without a bearer token. These runs covered application switching, volume changes, two clients taking turns and multipart transfers with both MacBinary forks. The [blocking-dialog test](#test-foreground-input-and-a-blocking-dialog) verified full-screen capture and mouse and keyboard input in a synthetic foreground application over both transports.

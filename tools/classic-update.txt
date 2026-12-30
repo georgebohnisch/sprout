@@ -1,5 +1,5 @@
 Sprout @CLASSIC_VERSION@ for PowerPC Macs
 
-All 13 iMac G3 icons now have little feet. Choose a color or pattern in Edit > Preferences > Appearance. Classic remains the default.
+Sprout checks menu shortcuts and reports how much text it sends. Tool errors now identify invalid arguments.
 
-Click OK to save your choice. Reopen Sprout to refresh the Application menu icon.
+Connections stay open longer between requests. A disconnected client no longer cancels an upload.

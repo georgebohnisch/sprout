@@ -9,7 +9,8 @@
 
 Panel panel;
 bool quitting;
-static bool networkChanged, stopping;
+static bool networkChanged, linkUncertain, stopping;
+static THz appZone;
 
 void reset_keys(void) {
     cancel_update();
@@ -23,7 +24,8 @@ int prepare_keys(bool replace) {
         return NoState;
     if (!replace && has_certificate())
         return 0;
-    if (!stored_keys())
+    bool first = !stored_keys();
+    if (first && (replace || options.https))
         return NoState;
     cancel_update();
     if (replace) {
@@ -34,7 +36,19 @@ int prepare_keys(bool replace) {
         crypto_wipe(&saved, sizeof saved);
     }
     int err = secure_setup();
-    if (err)
+    if (first) {
+        /* Retry after a bad clock/entropy failure. Preserve the committed
+           HTTP options until the user actually saves the Preferences draft. */
+        if (!err)
+            err = save_options(&options);
+        if (err) {
+            secure_teardown();
+            if (load_options() || options.https || stored_keys()) {
+                panel.problem = NoState;
+                panel.phase = SetupFailure;
+            }
+        }
+    } else if (err)
         reset_keys();
     else if (replace) {
         panel.problem = 0;
@@ -43,12 +57,18 @@ int prepare_keys(bool replace) {
     return err;
 }
 void stop_server(void) {
-    if (remote_consent())
+    if (panel.phase == Serving)
         stopping = true;
 }
 
 bool remote_consent(void) {
-    return panel.phase == Serving && !networkChanged && !stopping && !quitting;
+    return panel.phase == Serving && !networkChanged && !linkUncertain && !stopping && !quitting;
+}
+
+static void verify_network(void) {
+    enum LinkState state = check_link(TickCount());
+    linkUncertain = state == LinkUncertain;
+    networkChanged = state == LinkChanged;
 }
 uint32_t activity_clock(void) {
     uint32_t now;
@@ -109,19 +129,34 @@ void modal_wait(bool active) {
    queued in a previous wait must never interrupt an ordinary request. */
 bool modal_due(void) {
     /* SimpleText save alerts can yield only once per second. */
-    return waiting && (uint32_t)(TickCount() - wait_started) >= 90;
+    return menu_pending() || (waiting && (uint32_t)(TickCount() - wait_started) >= 90);
 }
 void modal_poll(void *unused) {
     (void)unused;
-    if (!modal_due() || modal_service || !remote_consent())
+    if (menu_pending()) {
+        menu_poll();
+        return;
+    }
+    /* Let a transient lookup retry while the other app still owns the CPU.
+       A changed network, Stop or Quit always takes priority. */
+    if (!modal_due() || modal_service || panel.phase != Serving || stopping ||
+        networkChanged || quitting || StackSpace() < 32768)
         return;
     waiting = false;
     modal_start = TickCount();
     modal_service = true;
-    if (!address_current())
-        networkChanged = true;
-    else
+    verify_network();
+    if (remote_consent()) {
+        /* System tasks may be entered with a different application heap.
+           TLS must allocate and free only in Sprout's zone. Never yield to
+           another application's event loop while the zone is borrowed. */
+        THz previous = GetZone();
+        if (previous != appZone)
+            SetZone(appZone);
         serve_once();
+        if (previous != appZone)
+            SetZone(previous);
+    }
     modal_service = false;
     waiting = true;
 }
@@ -144,10 +179,10 @@ static void events(int ticks, bool idle) {
     /* Revoke immediately, even when called from a nested Toolbox operation.
        Close the transport only after its stack has unwound. */
     static uint32_t checked;
-    if (remote_consent() && (uint32_t)(TickCount() - checked) >= 60) {
+    if (panel.phase == Serving && !networkChanged && !stopping &&
+        (uint32_t)(TickCount() - checked) >= 60) {
         checked = TickCount();
-        if (!address_current())
-            networkChanged = true;
+        verify_network();
     }
     if (got && !quitting) {
         if (event.what == kHighLevelEvent)
@@ -166,6 +201,7 @@ void idle_pump(int ticks) {
 }
 int main(void) {
     MaxApplZone();
+    appZone = GetZone();
     init_appearance();
     InitGraf(&qd.thePort);
     InitFonts();
@@ -189,8 +225,10 @@ int main(void) {
     uint32_t last = 0;
     while (!quitting) {
         idle_pump(update_busy() ? 1 : !remote_consent() ? 30 : (uint32_t)(TickCount() - last) < 90 ? 1 : 10);
-        if (!quitting)
+        if (!quitting) {
+            activity_flush(TickCount());
             poll_update();
+        }
         if (remote_consent()) {
             unsigned long before = accepted + rejected;
             expire_upload();
@@ -202,7 +240,7 @@ int main(void) {
             stop_listener();
             discard_upload();
             panel.phase = networkChanged ? Paused : AskControl;
-            networkChanged = stopping = false;
+            networkChanged = linkUncertain = stopping = false;
             panel.problem = 0;
             panel_changed();
         }

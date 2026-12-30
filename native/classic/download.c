@@ -92,8 +92,11 @@ int finish_download(Download *file, const Release *asset) {
     /* Same directory. FSpRename refuses to replace a file that appeared
        while the request was in flight. */
     err = FSpRename(&file->stage, file->destination.name);
-    if (!err)
+    if (!err) {
         file->staged = false;
+        if (FlushVol(NULL, file->destination.vRefNum))
+            return SavedNotFlushed;
+    }
     return err;
 }
 

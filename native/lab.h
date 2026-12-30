@@ -14,6 +14,9 @@
 const char *bound_ip(void);
 int classic_authorize(const char *auth);
 bool address_current(void);
+uint32_t peer_address(void);
+enum LinkState { LinkReady, LinkUncertain, LinkChanged };
+enum LinkState check_link(uint32_t now);
 #else
 #define LAB_AUTHORITY "127.0.0.1:19862"
 #endif

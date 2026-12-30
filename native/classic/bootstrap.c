@@ -12,6 +12,15 @@ int load_settings(void) {
     if (!fresh && !options.https)
         return 0;
     err = secure_setup();
+    if (fresh && !options.https && (err == BadClock || err == NoEntropy)) {
+        /* No TLS identity was created. Release partial crypto state, then
+           re-read the actual HTTP settings, including bearer and startup.
+           A damaged or changed profile must never turn into open HTTP. */
+        secure_teardown();
+        if (load_options() || options.https || stored_keys())
+            return NoState;
+        return 0;
+    }
     if (!err && fresh)
         err = save_options(&options);
     return err;

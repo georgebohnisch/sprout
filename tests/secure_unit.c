@@ -40,7 +40,7 @@ const char *bound_ip(void) {
     return "10.0.2.15";
 }
 int classic_authorize(const char *value) {
-    return verified && consent ? check_authorization(value, tick) : 403;
+    return verified && consent ? check_authorization(value, tick, 0x0a000202) : 403;
 }
 #else
 static const char *credential = "";
@@ -479,6 +479,7 @@ static void test_diagnostics(void) {
     credential = valid;
     assert(post("private-parse-data", LEGACY) == 400);
     assert(post(START ",\"arguments\":{\"private-invalid-data\":42}}}", LEGACY) == 200);
+    assert(strstr(sink, "Unknown argument") && !strstr(sink, "private-"));
     assert(post(PING, LEGACY "Origin: private-origin\r\n") == 403);
     activity_denied(LogPeer);
     activity_denied(LogTLS);
@@ -493,7 +494,7 @@ static void test_diagnostics(void) {
     const char *expect[] = {reason,
                             "HTTP 401  Unauthorized",
                             "JSON-RPC -32700  Parse error",
-                            "JSON-RPC -32602  Invalid tool request",
+                            "JSON-RPC -32602  Unknown argument",
                             "HTTP 403  Forbidden",
                             "Connection refused",
                             "TLS handshake failed",
@@ -524,6 +525,20 @@ static void test_diagnostics(void) {
     }
     assert(activity_clear() && !activity_diagnostic(0, text));
     assert_no_text(reason);
+    extern int flush_count, flush_error;
+    assert(activity_clear());
+    activity_denied(LogPeer);
+    int baseline = flush_count;
+    activity_flush(1799);
+    assert(flush_count == baseline);
+    flush_error = -36;
+    activity_flush(1800);
+    assert(flush_count == baseline + 1 && log_problem == -36);
+    flush_error = 0;
+    activity_flush(3600);
+    activity_flush(5400);
+    assert(flush_count == baseline + 2 && activity_clear() && !log_problem);
+    puts("PASS batched log flush, error, retry and clean idle interval");
     puts("PASS exact tool errors, RPC code and message, transport status, no rejected data, partial "
          "error/body/index writes, restart and clear");
 }
@@ -781,6 +796,9 @@ int main(void) {
     assert(post(PING, LEGACY "Authorization: Basic " SAMPLE_TOKEN "\r\n") == 401);
     credential = valid;
     assert(post(PING, LEGACY) == 429);
+    assert(check_authorization("Bearer " SAMPLE_TOKEN, tick, 0x0a000203) == 0);
+    assert(check_authorization("Bearer " SAMPLE_TOKEN, tick, 0x0a000202) == 429);
+    assert(check_authorization("Bearer " SAMPLE_TOKEN, tick + 180, 0x0a000202) == 0);
     assert(!invoked && !used);
     tick += 181;
     puts("PASS bearer, discovery, duplicate, malformed headers, Origin and throttling");

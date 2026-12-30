@@ -7,6 +7,7 @@
 #include "../classic/classic.h"
 static bool authorized;
 static void *http_peer;
+static uint32_t progress;
 #endif
 #include <mbedtls/platform_util.h>
 
@@ -20,7 +21,13 @@ enum {
     ReadTicks = 300,
     WriteTicks = 300,
     RequestTicks = 7200,
+#ifdef CLASSIC_MCP
+    IdleTicks = 30 * 60,
+    ModalIdleTicks = 30,
+    ModalTotalTicks = 5 * 60,
+#else
     IdleTicks = 60,
+#endif
     MaxBurst = 16,
     Block = 4096
 };
@@ -70,6 +77,10 @@ void secure_teardown(void) {
 }
 int send_transport(void *peer, const unsigned char *p, size_t len) {
     int32_t n = OTSnd(peer, (void *)p, len, 0);
+#ifdef CLASSIC_MCP
+    if (n > 0 && modal_service)
+        progress = TickCount();
+#endif
     if (!n || n == Flow || n == NoData)
         return MBEDTLS_ERR_SSL_WANT_WRITE;
     return n > 0 ? n : MBEDTLS_ERR_SSL_INTERNAL_ERROR;
@@ -77,6 +88,10 @@ int send_transport(void *peer, const unsigned char *p, size_t len) {
 int recv_transport(void *peer, unsigned char *p, size_t len) {
     uint32_t flags = 0;
     int32_t n = OTRcv(peer, p, len, &flags);
+#ifdef CLASSIC_MCP
+    if (n > 0 && modal_service)
+        progress = TickCount();
+#endif
     if (!n || n == Flow || n == NoData)
         return MBEDTLS_ERR_SSL_WANT_READ;
     return n > 0 ? n : MBEDTLS_ERR_SSL_CONN_EOF;
@@ -86,7 +101,7 @@ static bool retry(int n) {
         return false;
 #ifdef CLASSIC_MCP
     /* Never let an idle or slow peer monopolize another app's event loop. */
-    if (modal_service && modal_elapsed() >= 30)
+    if (modal_service && (uint32_t)(TickCount() - progress) >= ModalIdleTicks)
         return false;
 #endif
     pump(1);
@@ -94,7 +109,7 @@ static bool retry(int n) {
 }
 static bool within(uint32_t mark, uint32_t ticks) {
 #ifdef CLASSIC_MCP
-    if (modal_service && modal_elapsed() >= 120)
+    if (modal_service && modal_elapsed() >= ModalTotalTicks)
         return false;
 #endif
     return (uint32_t)(TickCount() - mark) < ticks;
@@ -121,7 +136,7 @@ int classic_authorize(const char *auth) {
     authorized = false;
     if (!allowed() || !address_current())
         return 403;
-    int status = check_authorization(auth, TickCount());
+    int status = check_authorization(auth, TickCount(), peer_address());
     authorized = status == 0;
     return status;
 }
@@ -353,7 +368,7 @@ bool https_buffered(void) {
     return !http_peer && verified && mbedtls_ssl_check_pending(&ssl);
 }
 bool https_expired(void) {
-    return !within(idle_since, IdleTicks) || !allowed();
+    return !within(idle_since, IdleTicks) || !remote_consent();
 }
 void https_drop(void) {
     completed = 0;
@@ -363,6 +378,7 @@ void https_drop(void) {
 
 int https_serve(void *peer) {
 #ifdef CLASSIC_MCP
+    progress = TickCount();
     unsigned i = completed;
     completed = 0;
 #else
@@ -371,7 +387,12 @@ int https_serve(void *peer) {
     if (!i && !begin_session(peer))
         return 0;
     int result = 0;
-    for (; i < MaxBurst && allowed(); i++) {
+    for (; i < MaxBurst; i++) {
+        /* Handshake and idle time have their own limits. Never renew this
+           deadline on a partial read or during an in-flight tool. */
+        started = TickCount();
+        if (!allowed())
+            break;
 #ifdef CLASSIC_MCP
         if (options.https && !has_certificate())
             break;
@@ -418,7 +439,11 @@ int https_serve(void *peer) {
 #endif
     }
     end_session(result != 0);
+#ifndef CLASSIC_MCP
     if (!result)
         discard_upload();
+#endif
+    /* Sprout uploads span independent requests. Only the transfer handler,
+       expiry or local shutdown can discard the staged file. */
     return result;
 }

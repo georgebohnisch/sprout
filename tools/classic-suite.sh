@@ -42,7 +42,8 @@ subnet=2
 if [ "$1" = third ]; then subnet=3; fi
 status=$(q status)
 echo "$status" | grep -F 'running: true' >/dev/null
-if [ "$1" = clock-trust ] || [ "$1" = appearance ] || [ "$1" = updates ]; then
+if [ "$1" = clock-trust ] || [ "$1" = appearance ] || [ "$1" = updates ] ||
+   [ "$1" = bad-clock ] || [ "$1" = dialog ] || [ "$1" = dialog-trust ]; then
     ports=19862
     count=1
 elif "$volume"; then
@@ -58,6 +59,29 @@ for port in $ports; do
     echo "$status" | grep -E "HOST_FORWARD.*127[.]0[.]0[.]1 +$port +10[.]0[.]$subnet[.]15 +$port " >/dev/null
 done
 case "$1" in
+    bad-clock)
+        first_launch
+        node tools/classic-sdk.mjs
+        q cycle-link
+        node tools/classic-sdk.mjs
+        echo 'PASS MCP after brief guest NIC interruption on the same address'
+        q preferences stop-server toggle-https return toggle-server
+        boundary closed
+        q cancel-preferences status-window toggle-server wait-running
+        node tools/classic-sdk.mjs
+        q quit-app
+        boundary closed
+        q power-key return
+        echo 'PASS fresh invalid clock, HTTP available, invalid HTTPS cannot be applied'
+        ;;
+    dialog)
+        first_launch
+        q preferences
+        lab aim reveal
+        q stop-server toggle-bearer check-token-mask cancel-preferences status-window toggle-server wait-running
+        node tools/classic-dialog-test.mjs
+        setup_tls
+        ;;
     updates)
         # Use a fresh guest. Optional version and published SHA enable a
         # download test against that exact release, including readback.
@@ -240,7 +264,7 @@ case "$1" in
         mode http-bearer
         setup_tls
         ;;
-    trust|volume-trust|clock-trust)
+    trust|volume-trust|clock-trust|dialog-trust)
         # Compare the public root against the independently read display.
         test "${#2}" -eq 64
         ssl=${OPENSSL_PREFIX:-/opt/homebrew/opt/openssl}
@@ -249,10 +273,14 @@ case "$1" in
         q close-preferences toggle-server
         export NODE_EXTRA_CA_CERTS="$run/ca.crt"
         scratch/classic/check-ca "$2" > "$NODE_EXTRA_CA_CERTS"
-        if [ "$1" = clock-trust ]; then
+        if [ "$1" = clock-trust ] || [ "$1" = dialog-trust ]; then
             export CLASSIC_MCP_LAB_MODE=https
             node tools/classic-sdk.mjs
             boundary live
+            if [ "$1" = dialog-trust ]; then
+                node tools/classic-dialog-test.mjs
+                node tools/classic-dialog-test.mjs --deadlines
+            fi
             q status-window quit-app
             boundary closed
             q power-key return
@@ -319,8 +347,8 @@ case "$1" in
         boundary closed
         q power-key return
         ;;
-    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | appearance | updates | volume | volume-trust SHA256' >&2; exit 2 ;;
+    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | appearance | updates | volume | volume-trust SHA256 | bad-clock | dialog | dialog-trust SHA256' >&2; exit 2 ;;
 esac
 if [ "$1" = appearance ]; then echo 'PASS Appearance suite'
 elif "$volume"; then echo "PASS volume suite phase $1"
-else echo "PASS three-boot suite phase $1"; fi
+else echo "PASS guest suite phase $1"; fi

@@ -5,6 +5,9 @@
 
 static int16_t disk;
 static int32_t folder;
+int log_flush(void) {
+    return disk ? FlushVol(NULL, disk) : 0;
+}
 static int local_folder(void) {
     int err = FindFolder(-32768, kPreferencesFolderType, true, &disk, &folder);
     if (err)

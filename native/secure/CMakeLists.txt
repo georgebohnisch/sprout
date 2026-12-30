@@ -53,7 +53,10 @@ if(CLASSIC_MCP)
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/confirm.r.rsrc.bin" APPEND
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../classic/version.h")
     target_include_directories(${APP} PRIVATE ${MONO} ${CN}/include ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(${APP} AppearanceLib jitter)
+    target_link_libraries(${APP} AppearanceLib MenusLib jitter)
+    # Built only by the isolated guest regression, never linked into Sprout.
+    add_application(DialogTest ../../tests/classic_dialog.c ../../tests/classic_dialog.r CREATOR SpDt)
+    target_link_libraries(DialogTest AppearanceLib)
     target_compile_definitions(${APP} PRIVATE CLASSIC_MCP=1)
     if(SPROUT_UPDATE_LAB)
         set_source_files_properties(../transport.c PROPERTIES COMPILE_DEFINITIONS SPROUT_UPDATE_LAB=1)

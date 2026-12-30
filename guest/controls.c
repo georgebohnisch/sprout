@@ -192,12 +192,14 @@ static void application(Request *r) {
         done();
 }
 
-static int key_event(int message, int modifiers) {
+static int key_event(int message, int modifiers, int *posted) {
     EvQElPtr entry = NULL;
     int err = PPostEvent(keyDown, message, &entry);
     if (!err && entry)
         entry->evtQModifiers = modifiers | btnState;
     if (!err) {
+        if (posted)
+            ++*posted;
         err = PPostEvent(keyUp, message, &entry);
         if (err == 1)
             return 0; /* keyUp is masked by default */
@@ -217,22 +219,37 @@ static void type_text(Request *r) {
         fail("No front application", 0);
         return;
     }
+    int posted = 0;
+    char summary[96];
     for (int i = 0; i < r->len[0]; ++i) {
         if (i && !(i % 4)) {
             pump(1);
+#ifdef CLASSIC_MCP
+            if (!kit_live())
+                return; /* Stop closes the connection. Never enqueue another character. */
+#endif
             if (quitting || GetFrontProcess(&now) || memcmp(&first, &now, sizeof now)) {
-                fail("Focus changed while typing", 0);
+                snprintf(summary, sizeof summary, "Focus changed. Posted %d of %d characters", posted,
+                         (int)r->len[0]);
+                fail(summary, 0);
                 return;
             }
         }
         int c = r->arg[0][i];
-        int err = key_event(c | (c == 13 ? 0x2400 : c == 9 ? 0x3000 : 0), 0);
+        int err = key_event(c | (c == 13 ? 0x2400 : c == 9 ? 0x3000 : 0), 0, &posted);
         if (err) {
-            fail("Stopped typing", err);
+            snprintf(summary, sizeof summary, "Stopped typing. Posted %d of %d characters", posted,
+                     (int)r->len[0]);
+            fail(summary, err);
             return;
         }
     }
+#ifdef CLASSIC_MCP
+    snprintf(summary, sizeof summary, "Posted %d of %d characters", posted, (int)r->len[0]);
+    reply_text(summary);
+#else
     done();
+#endif
 }
 
 static bool inside(int x, int y) {
@@ -593,30 +610,57 @@ size_t sampled_menus(uint8_t *dest, size_t capacity, bool *truncated) {
     return used;
 }
 
-/* Sample the installed menu bar without starting MenuSelect tracking. */
-void menu_state(Call *c, Output *out) {
-    Str255 wanted, item;
-    str255(wanted, c->s[Menu]);
-    str255(item, c->s[Item]);
-    if (!sample_front(false) || !job.menus || !*job.menus || GetHandleSize(job.menus) < 6) {
-        error_result(out, "Cannot sample the foreground menu bar");
+/* The PowerPC exports are missing from the Multiversal headers. */
+extern pascal OSErr GetMenuItemModifiers(MenuHandle menu, uint16_t index, uint8_t *flags);
+extern pascal Boolean IsMenuItemEnabled(MenuHandle menu, uint16_t index);
+enum { MenuShift = 1, MenuOption = 2, MenuControl = 4, MenuNoCommand = 8 };
+static bool shortcut_modifiers(MenuHandle menu, unsigned item, char mods[24]) {
+    uint8_t bits = 0;
+    if (GetMenuItemModifiers(menu, item, &bits) || (bits & ~15))
+        return false;
+    strcpy(mods, bits & MenuNoCommand ? "" : "cmd");
+    if (bits & MenuShift)
+        strcat(mods, *mods ? ",shift" : "shift");
+    if (bits & MenuOption)
+        strcat(mods, *mods ? ",opt" : "opt");
+    if (bits & MenuControl)
+        strcat(mods, *mods ? ",ctrl" : "ctrl");
+    return true;
+}
+
+/* The extended modifier table belongs to the current application. In a
+   background process GetMenuItemModifiers can return noErr and zero for
+   another app's Shift/Option/Control item. Read it at system task time
+   in the owner, never in the interrupt callback. No foreign menu handles
+   survive a yield. Only the original request posts events or sends data. */
+typedef struct {
+    ProcessSerialNumber front;
+    Str255 menu, item;
+    int matches, index;
+    int16_t mark;
+    CharParameter key;
+    char mods[24];
+    bool enabled, known, sampled;
+} MenuRead;
+static MenuRead *volatile pendingMenu;
+
+bool menu_pending(void) {
+    return pendingMenu != NULL;
+}
+
+void menu_poll(void) {
+    MenuRead *q = pendingMenu;
+    ProcessSerialNumber current, front;
+    if (!q || GetCurrentProcess(&current) || memcmp(&q->front, &current, sizeof current) ||
+        GetFrontProcess(&front) || memcmp(&front, &current, sizeof front))
         return;
-    }
-    if (c->s[Owner]) {
-        Str255 owner;
-        str255(owner, c->s[Owner]);
-        if (!EqualString(job.app, owner, false, true)) {
-            error_result(out, "Foreground application does not match owner");
-            return;
-        }
-    }
-    Handle bar = job.menus;
+    Handle bar = LMGetMenuList();
+    if (!bar || !*bar || GetHandleSize(bar) < 6)
+        return;
+    pendingMenu = NULL;
     int8_t state = HGetState(bar);
     HLock(bar);
-    int bytes = *(uint16_t *)*bar, matches = 0, index = 0;
-    bool enabled = false;
-    int16_t mark = 0;
-    CharParameter key = 0;
+    int bytes = *(uint16_t *)*bar;
     for (int off = 6; off <= bytes && off + 6 <= GetHandleSize(bar); off += 6) {
         MenuHandle menu;
         memcpy(&menu, *bar + off, sizeof menu);
@@ -625,43 +669,127 @@ void menu_state(Call *c, Output *out) {
         Byte *title = (*menu)->menuData;
         if (title[0] && title[1] == 0x14)
             title = (Byte *)"\005Apple";
-        if (!EqualString(title, wanted, false, true))
+        else if (!title[0] || title[1] < 32)
             continue;
+        if (!q->menu[0]) {
+            if (!append("%.*s\r", title[0], title + 1))
+                break;
+            continue;
+        }
+        if (!EqualString(title, q->menu, false, true))
+            continue;
+        if (!q->item[0])
+            ++q->matches;
         int count = CountMItems(menu);
         for (int j = 1; j <= count; ++j) {
             Str255 label;
             GetMenuItemText(menu, j, label);
-            if (!EqualString(label, item, false, true))
+            if (q->item[0] && !EqualString(label, q->item, false, true))
                 continue;
-            ++matches;
-            index = j;
-            uint32_t flags = (*menu)->enableFlags;
-            enabled = (flags & 1u) && (j > 31 || (flags & (1u << j)));
-            GetItemMark(menu, j, &mark);
-            GetItemCmd(menu, j, &key);
+            q->key = 0;
+            GetItemCmd(menu, j, &q->key);
+            q->known = q->key >= 32 && q->key < 127 && shortcut_modifiers(menu, j, q->mods);
+            if (!q->item[0]) {
+                bool extra = q->known && strcmp(q->mods, "cmd");
+                if (!append("%.*s\t%c%s%s\r", label[0], label + 1, q->known ? q->key : ' ',
+                            extra ? " " : "", extra ? (*q->mods ? q->mods : "no modifiers") : ""))
+                    break;
+                continue;
+            }
+            ++q->matches;
+            q->index = j;
+            q->enabled = ((*menu)->enableFlags & 1u) && IsMenuItemEnabled(menu, j);
+            GetItemMark(menu, j, &q->mark);
         }
     }
     HSetState(bar, state);
-    if (matches != 1) {
-        error_result(out, matches ? "Ambiguous menu item" : "Menu or item not found");
+    q->sampled = true;
+}
+
+static bool sample_menu(MenuRead *q) {
+    uint32_t start = TickCount();
+    ProcessSerialNumber now;
+    pendingMenu = q;
+    menu_poll(); /* Sprout itself may own the menu bar. */
+    while (pendingMenu && kit_live() && (uint32_t)(TickCount() - start) < 60) {
+        if (GetFrontProcess(&now) || memcmp(&now, &q->front, sizeof now))
+            break;
+        WakeUpProcess(&q->front);
+        pump(2);
+    }
+    pendingMenu = NULL;
+    return q->sampled && kit_live() && !GetFrontProcess(&now) &&
+           !memcmp(&now, &q->front, sizeof now);
+}
+
+void menu_state(Call *c, Output *out) {
+    MenuRead q = {0};
+    if (GetFrontProcess(&q.front)) {
+        error_result(out, "No foreground application");
         return;
     }
-    bool submenu = key == 0x1b, checked = !submenu && mark == checkMark;
+    str255(q.menu, c->s[Menu]);
+    str255(q.item, c->s[Item]);
+    if (c->s[Owner]) {
+        ProcessInfoRec info;
+        Str255 owner, name;
+        str255(owner, c->s[Owner]);
+        if (process_info(&q.front, name, &info) || !EqualString(name, owner, false, true)) {
+            error_result(out, "Foreground application does not match owner");
+            return;
+        }
+    }
+    if (!sample_menu(&q)) {
+        error_result(out, "Cannot sample the foreground menu bar");
+        return;
+    }
+    if (q.matches != 1) {
+        error_result(out, q.matches ? "Ambiguous menu item" : "Menu or item not found");
+        return;
+    }
+    if (c->id == T_MenuSelect) {
+        int message, mask;
+        char shortcut[2] = {(char)q.key, 0};
+        /* Do not turn a non-Command or unrecognized shortcut into text. */
+        if (!q.enabled)
+            error_result(out, "Menu item is disabled");
+        else if (!q.known || strncmp(q.mods, "cmd", 3) ||
+                 !key_codes(shortcut, q.mods, &message, &mask))
+            error_result(out, "No supported Command shortcut for this menu item");
+        else if (key_event(message, mask, NULL))
+            error_result(out, "Could not post the menu shortcut");
+        else
+            text_result(out, "OK", 2, false);
+        return;
+    }
+    bool submenu = q.key == 0x1b, checked = !submenu && q.mark == checkMark;
     print_json(out, "\"content\":[{\"type\":\"text\",\"text\":\"%s, %s\"}],"
                "\"structuredContent\":{\"index\":%d,\"enabled\":%s,\"checked\":%s,"
                "\"mark\":%d,\"submenu\":%s,\"shortcut\":",
-               enabled ? "Enabled" : "Disabled", checked ? "checked" : "unchecked", index,
-               enabled ? "true" : "false", checked ? "true" : "false",
-               submenu ? 0 : (mark & 255), submenu ? "true" : "false");
-    if (key >= 32 && key < 127) {
-        uint8_t ch = key;
+               q.enabled ? "Enabled" : "Disabled", checked ? "checked" : "unchecked", q.index,
+               json_bool(q.enabled), json_bool(checked), submenu ? 0 : (q.mark & 255),
+               json_bool(submenu));
+    if (q.known) {
+        uint8_t ch = q.key;
         quote_mac(out, &ch, 1);
+        print_json(out, ",\"modifiers\":\"%s\"", q.mods);
     } else
         puts_json(out, "null");
     puts_json(out, "}");
 }
-#endif
 
+static void menus(Request *r) {
+    MenuRead q = {0};
+    if (r->count && !string_arg(r, 0, q.menu))
+        fail("Invalid menu", 0);
+    else if (GetFrontProcess(&q.front) || !sample_menu(&q))
+        fail("Could not sample front app menus", 0);
+    else if (r->count && !q.matches)
+        fail("Menu not found in the accessible menu bar", 0);
+    else
+        finish_text();
+}
+#else
 static void menus(Request *r) {
     Str255 name;
     if (r->count && !string_arg(r, 0, name)) {
@@ -715,6 +843,7 @@ static void menus(Request *r) {
     else
         finish_text();
 }
+#endif
 
 void dispatch(Request *r) {
     const char *op = r->op;
@@ -740,7 +869,7 @@ void dispatch(Request *r) {
         if (message < 0 || message > 32767 || (mask & ~0x1f00))
             fail("Invalid key", 0);
         else {
-            int err = key_event(message, mask);
+            int err = key_event(message, mask, NULL);
             if (err)
                 fail("Key press", err);
             else

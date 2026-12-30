@@ -2,12 +2,14 @@
 #include <monocypher.h>
 #include <string.h>
 
-static uint32_t last;
-static unsigned failures;
+/* The listener accepts at most the local /24. One byte of peer address
+   therefore identifies one source for this binding, with no allocation. */
+static uint32_t last[256];
+static uint8_t failures[256];
 
 void clear_failures(void) {
-    last = 0;
-    failures = 0;
+    memset(last, 0, sizeof last);
+    memset(failures, 0, sizeof failures);
 }
 
 uint16_t parse_port(const char *s, size_t length) {
@@ -66,23 +68,24 @@ bool decode_options(Options *dest, uint32_t version, uint8_t transport, uint8_t 
     return ok;
 }
 
-int check_authorization(const char *value, uint32_t now) {
+int check_authorization(const char *value, uint32_t now, uint32_t peer) {
     /* Anonymous clients should send no Authorization header. Never silently
        accept an incorrectly configured or malformed credential. */
     if (!options.bearer)
         return value ? 400 : 0;
     if (!valid_options(&options))
         return 403;
-    if (failures >= 5 && (uint32_t)(now - last) < 180)
+    uint8_t host = (uint8_t)peer;
+    if ((uint32_t)(now - last[host]) >= 180)
+        failures[host] = 0;
+    if (failures[host] >= 5)
         return 429;
-    if ((uint32_t)(now - last) >= 180)
-        failures = 0;
     if (value && strlen(value) == 7 + TokenChars && !memcmp(value, "Bearer ", 7) &&
         !crypto_verify32((const uint8_t *)value + 7, (const uint8_t *)options.token)) {
-        clear_failures();
+        failures[host] = 0;
         return 0;
     }
-    last = now;
-    failures++;
+    last[host] = now;
+    failures[host]++;
     return 401;
 }

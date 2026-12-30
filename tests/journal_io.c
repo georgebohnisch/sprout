@@ -6,7 +6,11 @@
 #include <unistd.h>
 #include <string.h>
 static FILE *files[8];
-int simulate_full;
+int simulate_full, flush_count, flush_error;
+int log_flush(void) {
+    ++flush_count;
+    return flush_error;
+}
 int log_open_file(LogFile *fd, uint32_t file, bool create, uint32_t *size) {
     assert(file < 8);
     if (!files[file]) {

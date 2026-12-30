@@ -318,6 +318,8 @@ static void file_error(int e) {
         finish("Download cancelled.", 0);
     else if (e == dupFNErr)
         finish("File already exists. Choose a new name.", 0);
+    else if (e == SavedNotFlushed)
+        finish("Saved but disk flush failed. Check the file.", 0);
     else if (e == BadDigest || e == BadPackage)
         finish("Verification failed. Download discarded.", 0);
     else
@@ -325,7 +327,7 @@ static void file_error(int e) {
 }
 
 static void start(bool automatic, const FSSpec *dest) {
-    if (check || !stored_keys() || panel.phase == SetupFailure)
+    if (check || panel.phase == SetupFailure)
         return;
     if (!dest && (automatic || !checked)) {
         lastAttempt = TickCount();

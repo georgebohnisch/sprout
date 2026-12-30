@@ -7,10 +7,21 @@
 #include <string.h>
 
 Options options;
-static bool present;
-static int readError, writeError, setupError, setups, saves;
+static Options saved;
+static bool present, changed;
+static int readError, writeError, setupError, setups, saves, releases;
+void secure_teardown(void) {
+    ++releases;
+    memset(&options, 0, sizeof options);
+    if (changed)
+        readError = NoState;
+}
 
-int load_options(void) { return readError; }
+int load_options(void) {
+    if (!readError)
+        options = saved;
+    return readError;
+}
 bool stored_keys(void) { return present; }
 int secure_setup(void) {
     setups++;
@@ -69,22 +80,37 @@ int main(void) {
     assert(!fresh_seed(out) && !testCollector.active && out[SeedBytes - 1] == 1);
     puts("PASS collector health, allocation, failed and partial reads, wipe and release");
 
-    options = (Options){.port=60443, .autoStart=true, .bearer=true};
+    saved = (Options){.port = 60443, .autoStart = true, .bearer = true,
+                      .token = "0123456789abcdef0123456789abcdef"};
     readError = NoState;
     assert(load_settings() == NoState && !setups && !saves);
     readError = 0;
     setupError = NoEntropy;
-    assert(load_settings() == NoEntropy && !saves);
+    assert(!load_settings() && !saves && releases == 1 && options.bearer && options.autoStart);
+    assert(options.port == saved.port && !strcmp(options.token, saved.token));
+    setupError = BadClock;
+    assert(!load_settings() && !saves && releases == 2 && !options.https && !present);
+    changed = true;
+    assert(load_settings() == NoState && releases == 3);
+    changed = false;
+    readError = 0;
+    present = saved.https = true;
+    assert(load_settings() == BadClock && options.https);
+    setupError = NoEntropy;
+    assert(load_settings() == NoEntropy && options.https);
+    present = saved.https = false;
+    setups = 0;
+    puts("PASS clock and entropy failures isolate HTTP, retain bearer, reject damaged and protected profiles");
     setupError = 0;
     writeError = NoState;
     assert(load_settings() == NoState && saves == 1);
     present = false;
     writeError = 0;
     assert(!load_settings() && saves == 2);
+    assert(!load_settings() && setups == 2 && saves == 2);
+    saved.https = true;
     assert(!load_settings() && setups == 3 && saves == 2);
-    options.https = true;
-    assert(!load_settings() && setups == 4 && saves == 2);
     setupError = ExpiredCertificate;
-    assert(load_settings() == ExpiredCertificate && options.https && setups == 5 && saves == 2);
+    assert(load_settings() == ExpiredCertificate && options.https && setups == 4 && saves == 2);
     puts("PASS first launch, saved settings, no replacement on read, save or certificate errors");
 }

@@ -16,7 +16,8 @@ static unsigned pageStart, pageCount;
    request buffer to preserve original bytes without per-call allocations. */
 static uint8_t staging[KitLimit];
 static size_t staged;
-static bool pending;
+static bool pending, dirty;
+static uint32_t lastFlush;
 int log_problem;
 static uint32_t client_ip;
 static enum ActivityResult outcome;
@@ -58,9 +59,22 @@ static void discard_body(void) {
         crypto_wipe(staging, staged);
     staged = 0;
 }
+/* Batch log writes on the outer event loop. A system-task request must
+   never stall the foreground application's dialog for a volume flush. */
+void activity_flush(uint32_t now) {
+    if (dirty && (uint32_t)(now - lastFlush) >= 30 * 60) {
+        lastFlush = now;
+        int err = log_flush();
+        dirty = err != 0;
+        problem(err);
+    }
+}
 void activity_close(void) {
     discard_body();
     problem(journal_close());
+    if (dirty)
+        problem(log_flush());
+    dirty = false;
     pageCount = 0;
 }
 const LogRow *activity_row(unsigned index) {
@@ -116,6 +130,8 @@ bool activity_clear(void) {
         return false;
     }
     log_problem = 0;
+    problem(log_flush());
+    dirty = log_problem != 0;
     pageCount = 0;
     /* Clear completed requests only. A running RPC still owns its buffer. */
     log_stats.count = pending ? 1 : 0;
@@ -270,6 +286,7 @@ void activity_finish(int http, size_t bytes) {
     } else if (pageCount < IndexPage && pageStart + pageCount == log_stats.count - 1) {
         cache[pageCount++] = current;
     }
+    dirty = true;
     pending = false;
     log_stats.revision++;
 }

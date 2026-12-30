@@ -1,0 +1,72 @@
+// Restricted QEMU only. The disposable foreground fixture never opens user data.
+import assert from 'node:assert/strict';
+import {setTimeout as pause} from 'node:timers/promises';
+import {connect,modeOptions} from './classic-client.mjs';
+import {labProfile} from './classic-profile.mjs';
+
+const mode=modeOptions(true).mode;
+const observations=[];
+const {client,close}=await connect(labProfile(),'127.0.0.1',true,undefined,r=>observations.push(r));
+async function call(name,args={},error=false) {
+  const r=await client.callTool({name,arguments:args});
+  assert.equal(!!r.isError,error,name+' '+(r.content[0].text??'image'));
+  return r.structuredContent??r.content[0].text;
+}
+const front=()=>call('get_front_window');
+const menu=(item,fail=false)=>call('menu_select',{menu:'File',item},fail);
+
+try {
+  if(process.argv.includes('--deadlines')) {
+    // Keep a single connection for longer than the old two-minute lifetime.
+    // Stay below the 16-request cap and leave the 30-second idle limit intact.
+    await call('ping');
+    for(let n=0;n<6;n++) {
+      await pause(21000);
+      assert.equal(await call('ping'),'pong');
+      assert.equal(observations.at(-1).reused,true);
+    }
+    await pause(32000);
+    assert.equal(await call('ping'),'pong');
+    assert.equal(observations.at(-1).reused,false);
+    console.log('PASS',mode,'one socket across 126 seconds of requests and idle release after 32 seconds');
+  } else {
+    const name='DialogTest';
+    assert.ok(!(await call('list_processes')).includes(name));
+    await call('launch_app',{path:'MCP TLS:'+name});
+    assert.ok((await call('wait_for_window',{owner:name,title:'Fixture',timeout_ms:5000})).matched);
+    const state=await call('get_menu_state',{owner:name,menu:'File',item:'Marked'});
+    assert.equal(state.modifiers,'cmd,shift,opt,ctrl');
+    assert.equal(state.shortcut,'M');
+    assert.match(await call('get_menu_items',{menu:'File'}),/Marked\tM cmd,shift,opt,ctrl/);
+    assert.equal((await call('get_menu_state',{menu:'File',item:'Normal'})).modifiers,'cmd');
+    assert.match(await menu('Blocked',true),/disabled/);
+    assert.match(await menu('Plain',true),/No supported/);
+    assert.equal(await menu('Marked'),'OK');
+    await pause(400);
+    assert.match(await front(),/Fixture modifiers 6912 answer 0/);
+    console.log('PASS',mode,'disabled and non-Command items refused, all four modifiers reached the guest');
+    for(const answer of [1,2]) {
+      await call('key_press',{key:'d',modifiers:'cmd'});
+      await pause(1850);
+      assert.match(await call('get_front_window',{},true),/Mac OS is busy/);
+      const screenshot=await client.callTool({name:'screenshot',arguments:{}});
+      assert.equal(screenshot.content[0].mimeType,'image/png');
+      const png=Buffer.from(screenshot.content[0].data,'base64');
+      assert.ok(png.readUInt32BE(16)>=640 && png.readUInt32BE(20)>=480);
+      assert.equal(png.toString('ascii',png.length-8,png.length-4),'IEND');
+      if(answer===1){
+        await call('mouse_move',{x:312,y:203});
+        await call('click',{x:312,y:203});
+      }else await call('key_press',{key:'return'});
+      await pause(600);
+      assert.match(await front(),new RegExp('Fixture modifiers 6912 answer '+answer));
+      console.log('PASS',mode,'blocking system-task service, fresh socket, full PNG,',
+          answer===1?'mouse and click':'Return','and normal recovery');
+    }
+    const partial=await call('type_text',{text:'abc~'+'z'.repeat(124)},true);
+    assert.match(partial,/Focus changed.*Posted [1-9]\d? of 128 characters/);
+    assert.ok((await call('wait_for_process',{name,state:'exited'})).matched);
+    assert.equal(await call('activate_app',{name:'Sprout'}),'OK');
+    console.log('PASS',mode,'typed prefix on foreground change and app recovery',partial);
+  }
+} finally {await close();}

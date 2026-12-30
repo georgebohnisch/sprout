@@ -1795,6 +1795,24 @@ static void mouse_event(EventRecord *event) {
 void window_event(EventRecord *event) {
     GrafPtr saved;
     GetPort(&saved);
+    EventRecord activation;
+    if (event->what == osEvt && (event->message & 0xff000000UL) == SUSPENDRESUMEBITS) {
+        /* SIZE declares doesActivateOnFGSwitch. Treat process suspension
+           like window deactivation, including when another window floats
+           above Preferences. Never reveal a token again on resume. */
+        bool resume = (event->message & RESUME) != 0;
+        if (!resume && preferencesOpen && (visibleToken || portFocused)) {
+            visibleToken = false;
+            focus_port(false);
+            action_title();
+            draw_preferences();
+        }
+        activation = *event;
+        activation.what = activateEvt;
+        activation.message = (uint32_t)FrontWindow();
+        activation.modifiers = resume ? activeFlag : 0;
+        event = &activation;
+    }
     if ((event->what == activateEvt || event->what == updateEvt) &&
         is_notice((WindowPtr)event->message)) {
         DialogPtr dialog;

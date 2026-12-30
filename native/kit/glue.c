@@ -252,6 +252,7 @@ static void sample(Request *r, Output *o) {
             return;
     }
 }
+#ifndef CLASSIC_MCP
 static void menu_select(Call *c, Output *o) {
     ProcessSerialNumber front, after;
     if (GetFrontProcess(&front)) {
@@ -295,6 +296,7 @@ static void menu_select(Call *c, Output *o) {
     key(&r, shortcut, "cmd");
 }
 
+#endif
 bool save_stream(Call *c, Output *o, const ForkInfo *info) {
     Request r = {.op = c->id == T_WriteText ? "write" : "upload"};
     arg(&r, c->s[Path]);
@@ -353,6 +355,7 @@ void run_tool(Call *c, Output *o) {
         dialog_text(c, o, tool_work.data);
         return;
     case T_MenuState:
+    case T_MenuSelect:
         menu_state(c, o);
         return;
     case T_WaitFile:
@@ -450,10 +453,12 @@ void run_tool(Call *c, Output *o) {
         if (c->id == T_MenuItems)
             arg(&r, s[Menu]);
         break;
+#ifndef CLASSIC_MCP
     case T_MenuSelect:
         menu_select(c, o);
         ack = true;
         break;
+#endif
     case T_Move:
     case T_Click:
     case T_Drag:
@@ -467,7 +472,9 @@ void run_tool(Call *c, Output *o) {
     case T_TypeText:
         r.op = "type";
         arg(&r, s[Text]);
+#ifndef CLASSIC_MCP
         ack = true;
+#endif
         break;
     case T_GetClip:
     case T_SetClip:

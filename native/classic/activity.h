@@ -31,6 +31,7 @@ typedef struct {
 void activity_stage(const char *body, size_t length);
 void activity_open(void);
 void activity_close(void);
+void activity_flush(uint32_t now);
 bool activity_read(unsigned index, unsigned offset, void *dest, unsigned n);
 extern int log_problem;
 typedef struct {

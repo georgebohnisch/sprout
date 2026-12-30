@@ -370,6 +370,10 @@ static void upload(Request *r, FSSpec *dst, bool exists) {
     }
     if (err)
         fail("Save file", err);
+#ifdef CLASSIC_MCP
+    else if ((err = FlushVol(NULL, dst->vRefNum)))
+        fail("File saved but disk flush failed. Check before retrying", err);
+#endif
     else
         done();
 }
@@ -395,6 +399,10 @@ void file_command(Request *r) {
         err = err ? FSpDirCreate(&spec, 0, &id) : dupFNErr;
         if (err)
             fail("Create folder", err);
+#ifdef CLASSIC_MCP
+        else if ((err = FlushVol(NULL, spec.vRefNum)))
+            fail("Folder created but disk flush failed", err);
+#endif
         else
             done();
     } else if (!strcmp(r->op, "write") || !strcmp(r->op, "upload"))

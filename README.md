@@ -14,7 +14,7 @@ Sprout is a native [Model Context Protocol](https://modelcontextprotocol.io/) se
 
 ## Install
 
-1. Download [**Sprout-0.5.6.bin**](https://github.com/georgebohnisch/sprout/releases/download/v0.5.6/Sprout-0.5.6.bin) from [GitHub Releases](https://github.com/georgebohnisch/sprout/releases/tag/v0.5.6) or [build the MacBinary package](#build-from-source).
+1. Download [**Sprout-0.5.7.bin**](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) from [GitHub Releases](https://github.com/georgebohnisch/sprout/releases/tag/v0.5.7) or [build the MacBinary package](#build-from-source).
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Sprout**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
 
@@ -110,7 +110,7 @@ Each server URL controls one Mac. The names below match `tools/list`. The [nativ
 | `get_menu_state` | Inspect a foreground menu item’s enable flag, checkmark and shortcut. |
 | `list_menus` | List menu titles for the foreground application. |
 | `get_menu_items` | Read a menu’s commands and keyboard shortcuts. |
-| `menu_select` | Invoke a unique item with a Command shortcut. |
+| `menu_select` | Invoke an enabled, unambiguous Command shortcut with its modifiers. |
 
 ### Input and clipboard
 
@@ -120,7 +120,7 @@ Each server URL controls one Mac. The names below match `tools/list`. The [nativ
 | `click` | Click below the menu bar. Use a shortcut for menu commands. |
 | `mouse_drag` | Drag between two screen points. |
 | `key_press` | Send a US key with optional cmd, shift, opt or ctrl modifiers. |
-| `type_text` | Type Mac Roman text into the foreground application. |
+| `type_text` | Post Mac Roman text to the foreground app and report the character count. |
 | `get_clipboard` | Read up to 32 KiB of plain TEXT scrap. |
 | `set_clipboard` | Replace the clipboard with Mac Roman text. |
 

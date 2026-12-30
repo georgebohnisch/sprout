@@ -348,10 +348,17 @@ static bool update_owns_crypto;
 int update_crypto(void) {
     if (has_certificate())
         return 0;
-    if (!stored_keys() || options.https)
+    if (options.https)
         return NoState;
     update_owns_crypto = true;
-    int err = seed_crypto(true);
+    bool saved = stored_keys();
+    int err = seed_crypto(saved);
+    if (!saved) {
+        /* A manual retry on a keyless HTTP installation uses fresh entropy.
+           Do not change the server profile or keep the temporary seed. */
+        crypto_wipe(profile.next, sizeof profile.next);
+        return err;
+    }
     return err ? err : persist();
 }
 void update_crypto_done(void) {

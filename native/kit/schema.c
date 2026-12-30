@@ -620,7 +620,62 @@ static bool object(yyjson_val *o) {
     }
     return true;
 }
-static bool arguments(Call *c, yyjson_val *args) {
+/* Only catalog names and fixed descriptions go into diagnostics. A bad
+   field name can itself contain user data, just like a bad field value. */
+enum { DetailSize = 180 };
+static const char *requirement(enum ToolID id, int field) {
+    switch (field) {
+    case X: case Y: case Width: case Height: case X1: case X2: case Y1: case Y2:
+        return "an integer from 0 to 32767";
+    case Step: return "1, 2 or 4";
+    case Clicks: return "1, 2 or 3";
+    case Length: return "an integer from 1 to 32768";
+    case Depth: return "an integer from 0 to 4";
+    case Offset: return id == T_Folder ? "an integer from 0 to 32766" : "a nonnegative 32-bit offset";
+    case Total: return "an integer from 0 to 134218110";
+    case FileType: case Creator: return "four Mac Roman characters";
+    case Path: case SourcePath: case DestPath: return "an accessible, full HFS path with colon separators";
+    case LeafName: case Extension: return "a valid name of 1 to 31 characters";
+    case Text: return id == T_TypeText ? "Mac Roman text up to 2048 bytes" : "Mac Roman text up to 32768 bytes";
+    case Data: return "a base64 string up to 43692 characters";
+    case Event: return "oapp or quit";
+    case Modifiers: return "a modifier string up to 63 characters";
+#ifdef CLASSIC_MCP
+    case MaxWidth: return "an integer from 1 to 4096";
+    case FileState: return "exists, absent or stable";
+    case VolumeState: return "mounted or unmounted";
+    case ProcessState: return "running or exited";
+    case ScreenMode: return "rgb, mono or indexed";
+    case ScreenToken: return "eight lowercase hexadecimal digits";
+    case PreviousNames: return "1 to 128 valid volume names";
+    case Name:
+        if (id == T_WaitVolume) return "a volume name of 1 to 31 characters";
+        if (inventory_tool(id) && id != T_Fonts) return "a name of 1 to 31 characters";
+        return "a name of 1 to 255 Mac Roman characters";
+    case ScriptSource: return "nonblank Mac Roman source up to 8192 bytes";
+    case StableMs: return "an integer from 100 to 10000";
+    case ResourceType: return "four Mac Roman characters";
+    case ResourceID: return "an integer from -32768 to 32767";
+    case OldText: return "nonempty Mac Roman text up to 32768 bytes";
+    case NewText: return "Mac Roman text up to 32768 bytes";
+    case Detailed: case ScreenWindow:
+#endif
+    case Overwrite: case MacBinary: return "true or false";
+    case Limit:
+#ifdef CLASSIC_MCP
+        if (inventory_tool(id) || id == T_Resources) return "an integer from 1 to 32";
+#endif
+        return "an integer from 1 to 64";
+    case TimeoutMs:
+#ifdef CLASSIC_MCP
+        if (id == T_ExecuteScript) return "an integer from 100 to 10000";
+#endif
+        return "an integer from 0 to 10000";
+    default: return "a valid Mac Roman string of 1 to 255 characters";
+    }
+}
+
+static const char *arguments(Call *c, yyjson_val *args, char detail[DetailSize]) {
     const Tool *tool = &tools[c->id];
     c->n[Step] = c->n[Clicks] = c->n[MacBinary] = 1;
     c->n[TimeoutMs] = 3000;
@@ -636,7 +691,7 @@ static bool arguments(Call *c, yyjson_val *args) {
     c->s[FileType] = "????";
     c->s[Creator] = c->id == T_WriteText ? "ttxt" : "????";
     if (args && !object(args))
-        return false;
+        return "arguments must be an object with up to 16 distinct valid keys";
     size_t i, max;
     yyjson_val *key, *v;
     if (args)
@@ -651,35 +706,62 @@ static bool arguments(Call *c, yyjson_val *args) {
                 if (yyjson_equals_str(key, names[candidate]))
                     f = candidate;
             }
-            if (!f || !value(c, f, v))
-                return false;
+            if (!f) {
+                if (!tool->fields[0])
+                    return "Unknown argument. This tool takes no arguments.";
+                strcpy(detail, "Unknown argument. Expected one of ");
+                for (int j = 0; tool->fields[j]; ++j) {
+                    size_t used = strlen(detail);
+                    snprintf(detail + used, DetailSize - used, "%s%s", j ? ", " : "",
+                             names[field_at(c->id, j)]);
+                }
+                return detail;
+            }
+            if (!value(c, f, v)) {
+                snprintf(detail, DetailSize, "%s must be %s", names[f], requirement(c->id, f));
+                return detail;
+            }
             c->present[f] = true;
         }
     for (int j = 0; tool->fields[j]; j++)
-        if (tool->fields[j] > 0 && !c->present[tool->fields[j]])
-            return false;
+        if (tool->fields[j] > 0 && !c->present[tool->fields[j]]) {
+            snprintf(detail, DetailSize, "Missing required argument %s", names[tool->fields[j]]);
+            return detail;
+        }
 #ifdef KIT_HTTPS
 #ifdef CLASSIC_MCP
-    if (c->id == T_WaitFile)
-        return c->n[FileState] == 2 ? c->n[StableMs] <= c->n[TimeoutMs] : !c->present[StableMs];
-    if (c->id == T_Screen || c->id == T_WaitScreen)
-        return c->n[ScreenWindow] ? !(c->present[X] || c->present[Y] || c->present[Width] || c->present[Height])
-                                  : !(c->present[Title] || c->present[Owner]);
-    if (inventory_tool(c->id) || c->id == T_Resources)
-        return c->n[Limit] <= MaxInventory;
-    if (c->id == T_Dictionary)
-        return c->present[Path] != c->present[App];
-    if (c->id == T_ExecuteScript)
-        return c->n[TimeoutMs] >= 100;
-    if (c->id == T_WaitVolume)
-        return c->present[Name] != c->present[PreviousNames];
+    if (c->id == T_WaitFile) {
+        if (c->n[FileState] == 2 && c->n[StableMs] > c->n[TimeoutMs])
+            return "stable_ms (default 500) must not exceed timeout_ms";
+        if (c->n[FileState] != 2 && c->present[StableMs])
+            return "stable_ms requires state stable";
+    }
+    if (c->id == T_Screen || c->id == T_WaitScreen) {
+        if (c->n[ScreenWindow] && (c->present[X] || c->present[Y] || c->present[Width] || c->present[Height]))
+            return "window cannot be combined with x, y, width or height";
+        if (!c->n[ScreenWindow] && (c->present[Title] || c->present[Owner]))
+            return "owner and title require window set to true";
+    }
+    if ((inventory_tool(c->id) || c->id == T_Resources) && c->n[Limit] > MaxInventory)
+        return "limit must be an integer from 1 to 32";
+    if (c->id == T_Dictionary && c->present[Path] == c->present[App])
+        return "Supply exactly one of path or app";
+    if (c->id == T_ExecuteScript && c->n[TimeoutMs] < 100)
+        return "timeout_ms must be an integer from 100 to 10000";
+    if (c->id == T_WaitVolume && c->present[Name] == c->present[PreviousNames])
+        return "Supply exactly one of name or previous_names";
 #endif
-    if (c->id == T_Search)
-        return !(c->present[Name] && c->present[NamePattern]) &&
-               (c->present[Name] || c->present[NamePattern] || c->present[Extension] ||
-                c->present[FileType] || c->present[Creator]);
+    if (c->id == T_Search) {
+        if (c->present[Name] && c->present[NamePattern])
+            return "Use either name or pattern";
+        if (!(c->present[Name] || c->present[NamePattern] || c->present[Extension] ||
+              c->present[FileType] || c->present[Creator]))
+            return "Supply at least one of name, pattern, extension, file_type or creator";
+    }
 #endif
-    return c->id != T_Launch || c->present[Path] != c->present[Creator];
+    if (c->id == T_Launch && c->present[Path] == c->present[Creator])
+        return "Supply exactly one of path or creator";
+    return NULL;
 }
 
 /* This module is intentionally absent from the two-tool NativeLab binary. No caller-supplied
@@ -710,8 +792,12 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
                     Output *out) {
     Call call = {0};
     bool list = yyjson_equals_str(method, "tools/list");
-    if (!code && list && yyjson_obj_get(params, "cursor"))
+    char detail[DetailSize];
+    const char *message = "Invalid tool request";
+    if (!code && list && yyjson_obj_get(params, "cursor")) {
+        message = "tools/list does not accept a cursor";
         code = -32602;
+    }
     if (!code && !list) {
         if (!yyjson_equals_str(method, "tools/call"))
             code = -32601;
@@ -720,7 +806,9 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
 #ifdef CLASSIC_MCP
             activity_tool(call.id);
 #endif
-            if (call.id == ToolCount || !arguments(&call, yyjson_obj_get(params, "arguments")))
+            message = call.id == ToolCount ? "Unknown tool. Check tools/list for available names."
+                                           : arguments(&call, yyjson_obj_get(params, "arguments"), detail);
+            if (message)
                 code = -32602;
         }
     }
@@ -728,10 +816,10 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
     puts_json(out, encoded ? encoded : "null");
 #ifdef CLASSIC_MCP
     if (code)
-        activity_rpc_error(code, "Invalid tool request");
+        activity_rpc_error(code, message);
 #endif
     if (code)
-        print_json(out, ",\"error\":{\"code\":%d,\"message\":\"Invalid tool request\"}}", code);
+        print_json(out, ",\"error\":{\"code\":%d,\"message\":\"%s\"}}", code, message);
     else {
         puts_json(out, ",\"result\":{");
         if (modern) {

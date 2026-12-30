@@ -109,6 +109,58 @@ try {
         await pause(400);
         await rpc('screendump',{filename:dir + '/check.png',format:'png'});
         break;
+      case 'cycle-link': {
+        // Briefly disconnect just the emulated NIC. The host fault tests
+        // separately force an interface query error and mask/address changes.
+        assert.ok(classic);
+        const network=await rpc('human-monitor-command',{'command-line':'info network'});
+        assert.match(network,/lab:.*restrict=on/);
+        const link=up=>rpc('set_link',{name:'lab',up});
+        await link(false);
+        try {await pause(1150);} finally {await link(true);}
+        await pause(1500);
+        break;
+      }
+      case 'check-token-mask': {
+        // Fresh disposable profile only. Compare pixels without publishing a
+        // screenshot or reading, printing or saving the draft bearer value.
+        assert.ok(classic);
+        const {createHash}=await import('node:crypto');
+        const frame=async()=>{
+          const filename=dir+'/mask-'+process.pid+'.ppm';
+          const file=new URL('../scratch/'+filename,import.meta.url);
+          await rpc('screendump',{filename,format:'ppm'});
+          let data;
+          try {data=readFileSync(file);} finally {unlinkSync(file);}
+          const header=data.toString('ascii',0,48).match(/^P6\s+1024\s+768\s+255\s/);
+          assert.ok(header);
+          function hash(x,y,w,h) {
+            const sum=createHash('sha256');
+            for(let i=0;i<h;i++){
+              const start=header[0].length+((y+i)*1024+x)*3;
+              sum.update(data.subarray(start,start+3*w));
+            }
+            return sum.digest('hex');
+          }
+          const result={bar:hash(35,0,242,18),field:hash(124,262,200,16)};
+          data.fill(0);
+          return result;
+        };
+        const before=await frame();
+        for(const down of [true,false]){
+          await rpc('input-send-event',{events:[{type:'btn',data:{button:'left',down}}]});
+          await pause(180);
+        }
+        assert.ok((await frame()).field!==before.field,'Show must reveal a draft token');
+        await key('meta_l','tab');await pause(800);
+        assert.ok((await frame()).bar!==before.bar,'Expected Finder in front');
+        await key('meta_l','tab');await pause(800);
+        const back=await frame();
+        assert.ok(back.bar===before.bar,'Expected Sprout to resume');
+        assert.ok(back.field===before.field,'Token should be masked again');
+        console.log('PASS reveal, suspend to Finder and resume with token masked');
+        break;
+      }
       case 'wait-stopped': case 'wait-running': {
         // First launch can outlast Finder's Open delay. Observe the lamp at
         // the default window position without sending a second toggle.

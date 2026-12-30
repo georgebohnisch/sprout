@@ -36,7 +36,7 @@ Use optional `owner` and `title` guards to avoid acting on the wrong window. Tex
 
 A named click requires a visible, enabled standard button, checkbox or radio control. The server rechecks foreground process, window, title, control position and pointer before pressing. Custom control definitions and truncated lists are unsupported. A successful click means the gesture was sent. Verify its effect before another action.
 
-`get_menu_state` takes `menu`, `item` and optional `owner`, for example `{"owner":"SimpleText","menu":"Edit","item":"Select All"}`. It reports the current [menu flags](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-109.html), [item mark](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-156.html), standard checkmark, submenu indicator, index and printable Command key. Applications may update menus only when opening them. The tool never opens a menu or starts tracking a mouse.
+`get_menu_state` takes `menu`, `item` and optional `owner`, for example `{"owner":"SimpleText","menu":"Edit","item":"Select All"}`. It reports the current [menu flags](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-109.html), [item mark](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-156.html), standard checkmark, submenu indicator, index and printable shortcut. The `modifiers` field includes applicable `cmd`, `shift`, `opt` and `ctrl` flags. Sprout reads the shortcut while the foreground app owns the menu bar. `menu_select` refuses disabled, ambiguous and non-Command items. Applications may update menus only when opening them. The tool never opens a menu or starts tracking a mouse.
 
 ### Wait for a result
 
@@ -201,7 +201,7 @@ For example, this upload creates a four-byte data file in an existing folder.
 {"path":"Untitled:Work:Demo","filename":"demo.raw","macbinary":false,"data":"AAEC/w=="}
 ```
 
-[The transfer implementation](../native/kit/transfer.c) permits one pending upload per app. A new offset-zero upload discards any pending upload. An inactive upload expires after about two minutes. Allow disk space for the temporary stream, staged file and logged base64 bodies. If a reply is lost, inspect the destination before restarting with overwrite disabled. Accepted payloads remain in the [local request log](sprout.md#server-status-and-request-log).
+[The transfer implementation](../native/kit/transfer.c) permits one pending upload per app. A new offset-zero upload discards any pending upload. An empty connection or a disconnected client leaves the pending upload intact. An inactive upload expires after about two minutes. Sprout flushes a completed save to the destination volume. A flush error means the file may already exist. Allow disk space for the temporary stream, staged file and logged base64 bodies. If a reply is lost, inspect the destination before restarting with overwrite disabled. Accepted payloads remain in the [local request log](sprout.md#server-status-and-request-log).
 
 ## System information
 

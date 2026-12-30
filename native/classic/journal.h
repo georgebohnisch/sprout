@@ -10,6 +10,7 @@ int log_read_at(LogFile fd, uint32_t offset, void *data, uint32_t n);
 int log_write_at(LogFile fd, uint32_t offset, const void *data, uint32_t n);
 int log_trim(LogFile fd, uint32_t length);
 int log_close_file(LogFile fd);
+int log_flush(void);
 
 int journal_open(unsigned *count);
 int journal_close(void);

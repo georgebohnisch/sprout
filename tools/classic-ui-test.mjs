@@ -4,7 +4,10 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {appVersion,checkCatalog,headerCRC} from './classic-release.mjs';
 import {readFileSync} from 'node:fs';
-import {connect} from './classic-client.mjs';
+import {connect,modeOptions,identity} from './classic-client.mjs';
+import net from 'node:net';
+import tls from 'node:tls';
+import {port} from './classic-profile.mjs';
 import {labProfile} from './classic-profile.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
 import assert from 'node:assert/strict';
@@ -94,8 +97,7 @@ try{
 }finally{await close();}
 
 
-// A native drag can hold the cooperative event loop past the one-second
-// keep-alive timeout. Queue exactly one activation on the existing socket.
+// Queue exactly one activation while a native drag holds the event loop.
 async function queuedActivation(){
   const q=(action)=>promisify(execFile)(process.execPath,['tools/native-qmp.mjs',action],
     {env:{...process.env,NATIVE_CLASSIC:'1'}});
@@ -118,10 +120,26 @@ async function queuedActivation(){
   assert.match(await call('get_front_window'),/^Front application: Finder\n/);
   assert.equal(await call('activate_app',{name}),'OK');
   assert.match(await call('get_front_window'),/^Front application: Sprout\n/);
-  await pause(1500);
+  if(exchanges.at(-1).connection==='close')assert.equal(await call('ping'),'pong');
+  await pause(1600);
   assert.equal(await call('ping'),'pong');
-  assert.equal(exchanges.at(-1).reused,false,'A truly idle socket should still expire');
-  console.log('PASS queued activation after a long native drag, immediate foreground and idle close');
+  assert.equal(exchanges.at(-1).reused,true,'Reuse across a pause longer than one second');
+  const second=await connect(labProfile(),'127.0.0.1',true);
+  try {
+    for(let i=0;i<2;++i){
+      assert.equal(await call('ping'),'pong');
+      assert.equal((await second.client.callTool({name:'ping'})).content[0].text,'pong');
+    }
+  } finally { await second.close(); }
+  console.log('PASS queued activation during drag, connection reuse and two alternating clients');
+  for (const [name,args,reason] of [
+    ['click',{x:-1,y:1},/x must be an integer from 0 to 32767/],
+    ['click',{x:1},/Missing required argument y/],
+    ['wait_for_volume',{},/exactly one of name or previous_names/],
+    ['ping',{privateArgument:'privateText'},/Unknown argument/],
+  ]) await assert.rejects(client.callTool({name,arguments:args}),e=>
+    e.code===-32602 && reason.test(e.message) && !e.message.includes('private'));
+  console.log('PASS argument errors identify range, missing, exclusive and unknown arguments');
 }
 
 // Decode the guest's output independently of its PNG writer. Validate
@@ -215,7 +233,8 @@ async function visual(){
   assert.equal(await call('click_control',{...guard,label:'Show Log'}),'OK');
   assert.ok((await call('wait_for_window',{owner,title:'Request Log'})).matched);
   const quit=await call('get_menu_state',{owner,menu:'File',item:'Quit'});
-  assert.ok(quit.enabled && !quit.checked && quit.shortcut==='Q');
+  assert.ok(quit.enabled && !quit.checked && quit.shortcut==='Q' && quit.modifiers==='cmd');
+  assert.match(await call('menu_select',{menu:'Edit',item:'Paste'},true),/disabled/i);
   assert.equal((await call('get_menu_state',{owner,menu:'Edit',item:'Paste'})).enabled,false);
   await call('get_menu_state',{owner,menu:'Edit',item:'Missing Item'},true);
   console.log('PASS native guarded controls, menu state, screen wait, unchanged, window PNGs RGB/mono/indexed bytes',...sizes);
@@ -639,7 +658,7 @@ async function workflow(){
   await call('menu_select',{menu:'Edit',item:'Select All'});
   await key('c');
   assert.equal(await call('get_clipboard'),text);
-  await call('type_text',{text:changed});
+  assert.equal(await call('type_text',{text:changed}),'Posted '+changed.length+' of '+changed.length+' characters');
   await key('s');
   assert.equal((await call('read_text',{path:file})).trim(),changed);
   await key('f');
@@ -713,6 +732,17 @@ async function workflow(){
   const send=async(offset,error=false)=>call('upload_file',{...common,offset,total:bytes.length,
     data:bytes.subarray(offset,offset+32768).toString('base64')},error);
   assert.equal((await send(0)).nextOffset,32768);
+  // A fresh client disconnects after connecting, before sending any HTTP.
+  // The staged upload must survive the socket change, including over TLS.
+  await new Promise((resolve,reject)=>{
+    const addr={host:'127.0.0.1',port:Number(port)};
+    const socket=modeOptions(true).encrypted
+      ? tls.connect({...addr,...identity(labProfile(),addr.host,true)},()=>socket.end())
+      : net.connect(addr,()=>socket.end());
+    socket.on('error',err=>{if(err.code!=='ECONNRESET')reject(err)});
+    socket.once('close',resolve);
+    socket.setTimeout(8000,()=>socket.destroy(new Error('Empty connection stalled')));
+  });
   assert.match(await send(32769,true),/offset/);
   assert.ok(!(await call('list_folder',{path:folder+':'})).includes('Chunks'));
   assert.equal((await send(32768)).nextOffset,65536);
@@ -722,5 +752,5 @@ async function workflow(){
     assert.deepEqual(Buffer.from(chunk.data,'base64'),bytes.subarray(offset,offset+32768));
     assert.equal(chunk.nextOffset,Math.min(offset+32768,bytes.length));
   }
-  console.log('PASS three-chunk 65,539-byte transfer, offset rejection and unpublished partial file');
+  console.log('PASS three-chunk 65,539-byte transfer across empty connection, offset rejection and unpublished partial file');
 }

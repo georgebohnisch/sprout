@@ -19,7 +19,7 @@ test ! -e classic/lab.sock && test ! -e classic/live || { echo 'Check existing l
 mode=${1:-2}
 case "$mode" in
     updates) subnets=2 ;;
-    volume) subnets=2 ;;
+    volume|bad-clock|dialog) subnets=2 ;;
     2|3) subnets=${1:-2} ;;
     paste) subnets=2 ;;
     upgrade|upgrade-startup|suite)
@@ -64,7 +64,7 @@ for subnet in $subnets; do
     # then a normal clock with an expired certificate. Never touch host time.
     case "$mode:$boot" in
         clock:1) clock=2024-07-15T12:00:00 ;;
-        clock:2) clock=2015-07-15T12:00:00 ;;
+        clock:2|bad-clock:1) clock=2015-07-15T12:00:00 ;;
     esac
     echo "Restricted QEMU boot on 10.0.$subnet.0/24"
     if [ ! -f "$run/app.iso" ]; then (
@@ -73,6 +73,9 @@ for subnet in $subnets; do
         hformat -l 'MCP TLS' "$run/app.iso"
         trap humount EXIT
         hcopy -m classic/Sprout.bin :
+        if [ "$mode" = dialog ]; then
+            hcopy -m classic/DialogTest.bin :
+        fi
         if [ "$mode" = suite ] || [ "$mode" = upgrade ] || [ "$mode" = upgrade-startup ]; then
             hcopy -m "$prior" :Earlier
         fi

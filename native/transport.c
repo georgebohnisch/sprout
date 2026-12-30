@@ -63,7 +63,10 @@ enum { kListen = 1, kDisconnect = 16, kOrderly = 128, kFlow = -3161, kNoData = -
 #ifndef KIT_HTTPS
 #error Sprout requires the full MCP transport build
 #endif
-static uint32_t bound_address, bound_mask;
+static uint32_t bound_address, bound_mask, client_ip;
+static bool changed, uncertain;
+static uint32_t unavailable_since;
+uint32_t peer_address(void) { return client_ip; }
 static char ip[32];
 const char *bound_ip(void) {
     return ip;
@@ -92,8 +95,23 @@ static Endpoint listener;
 static Endpoint outgoing;
 #ifdef CLASSIC_MCP
 bool active_interface(Interface *now) {
-    return initialized && listener && bound_address && !OTInetGetInterfaceInfo(now, -1) &&
-           now->address == bound_address && now->mask == bound_mask;
+    if (!initialized || !listener || !bound_address || changed || OTInetGetInterfaceInfo(now, -1))
+        return false;
+    changed = now->address != bound_address || now->mask != bound_mask;
+    return !changed;
+}
+/* Suspend dispatch immediately on an unavailable interface. Only an exact
+   match can recover within the grace period. A different binding latches. */
+enum LinkState check_link(uint32_t now) {
+    if (address_current()) {
+        uncertain = false;
+        return LinkReady;
+    }
+    if (!uncertain) {
+        uncertain = true;
+        unavailable_since = now;
+    }
+    return changed || (uint32_t)(now - unavailable_since) >= 180 ? LinkChanged : LinkUncertain;
 }
 #endif
 unsigned long accepted, rejected;
@@ -259,6 +277,7 @@ int start_listener(void) {
 #ifdef CLASSIC_MCP
     if (!private_interface(iface.address, iface.mask))
         return -2;
+    changed = uncertain = false;
     bound_mask = iface.mask;
     bound_address = iface.address;
     OTInetHostToString(bound_address, ip);
@@ -403,17 +422,19 @@ void serve_once(void) {
            have lasted longer than the idle timer. */
         Endpoint peer = idle_peer;
         bool data = OTLook(peer) || https_buffered();
-        if (!data && !https_expired())
+        if (!data && !https_expired() && OTLook(listener) != kListen)
             return;
         idle_peer = NULL;
-        if (data)
+        if (data) {
             exchange_peer(peer);
-        else {
-            https_drop();
-            finish(peer);
-            OTCloseProviderPriv(peer, &client);
+            return;
         }
-        return;
+        https_drop();
+        finish(peer);
+        OTCloseProviderPriv(peer, &client);
+        /* finish() yields. Stop or a network change cancels the handoff. */
+        if (!remote_consent())
+            return;
     }
 #endif
     int32_t event = OTLook(listener);
@@ -446,6 +467,7 @@ void serve_once(void) {
         return;
     }
 #ifdef CLASSIC_MCP
+    client_ip = remote.host;
     if (OTSetNonBlocking(peer)) {
         ++rejected;
         OTCloseProviderPriv(peer, &client);
