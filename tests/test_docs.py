@@ -45,16 +45,14 @@ class DocumentationTests(unittest.TestCase):
         self.assertEqual(base64.b64decode(encoded, validate=True),
                          (ROOT / "assets/sprout/mark-32.png").read_bytes())
 
-    def test_package_and_upgrade(self):
+    def test_package_links(self):
         header = (ROOT / "native/classic/version.h").read_text()
         version = re.search(r'^#define CLASSIC_VERSION "([\d.]+)"$', header, re.M)[1]
+        download = f"https://github.com/georgebohnisch/sprout/releases/download/v{version}/Sprout-{version}.bin"
         for page in (README, GUIDE):
-            self.assertIn(f"Sprout-{version}.bin", prose(page))
-        launcher = (ROOT / "tools/classic-qemu.sh").read_text()
-        previous = re.search(r"verified ([\d.]+) MacBinary", launcher)[1]
-        digest = re.search(r" = ([a-f0-9]{64})", launcher)[1]
-        self.assertIn(f"ClassicMCP-{previous}.bin", GUIDE.read_text())
-        self.assertIn(digest, GUIDE.read_text())
+            with self.subTest(page=page.name):
+                links = re.findall(r"\]\(([^\s)]+\.bin)\)", prose(page))
+                self.assertEqual(set(links), {download})
 
     def test_catalog_summary(self):
         # The guest SDK test also compares these names to live tools/list.

@@ -1,21 +1,10 @@
-Sprout @CLASSIC_VERSION@ - update notes
+Sprout @CLASSIC_VERSION@ - highlights
 
-Sprout checks GitHub at launch and once a day while open. Automatically check for updates is on by default in Preferences > Updates. If prompted, complete Set Up Keys once. File > Check for Updates checks immediately. Choose Download to save the verified MacBinary or Copy Link for the release page. You install updates yourself.
+Appearance
+Choose Classic or one of 13 iMac G3 designs in Edit > Preferences > Appearance. You can change the icon while the server runs.
 
-The Appearance tab in Preferences adds 13 iMac G3 designs alongside Classic. The choice is saved on the application file. Choose your icon again after installing a new copy.
+Software updates
+Sprout checks GitHub at launch and once a day while open. Use Edit > Preferences > Updates to manage checks, save a verified MacBinary or copy the release link. See Read Me for key setup.
 
-Classic MCP is now Sprout. The Finder application, About box and MCP server use the new name. Keep existing client URLs and trusted certificates. New certificate exports are named Sprout.pem. When an alert holds the foreground, Sprout can still serve screenshots, mouse moves, single clicks and individual keystrokes if Mac OS continues to schedule system tasks. Check the next screenshot before repeating any input. Other tools may report that Mac OS is busy.
-
-Updating from 0.4.9 through 0.5.3
-
-Turn off Launch at startup in the previous app and quit it. Expand the new MacBinary on the same Mac. Open Sprout and re-enable startup if desired. A saved Start server on launch choice is retained. The same 57 tools, settings, certificates, URL and request history are supported. No need to generate new keys for this update.
-
-Updating from earlier versions
-
-Refresh your client's tools. Remove the classic_mac_ prefix, list_targets and all target arguments. Use get_status for heartbeat and get_about. Use get_front_state to check the foreground before sending input. Before going back to a build older than 0.4.3, set the port to 19862. Keep old MCP Identity files and unlock codes separate from this app.
-
-Command-L starts or stops the server from Server Status. Command-C copies the URL. The log stays hidden until you open it. Accepted request bodies, including files, text and scripts, are saved on local disk without encryption until you confirm Clear Log. Check free space.
-
-Only use a trusted, isolated network. Any client with access can run AppleScript with your privileges. Fresh settings allow any client on the permitted network over unencrypted HTTP. For private work use HTTPS with a bearer token. See Read Me for setup.
-
-Check Date & Time and the time zone before using Retry Clock. To renew a certificate, use Replace Keys while stopped, supply fresh random input and choose OK. Replace old client trust only after checking the exported certificate against the new fingerprint.
+Request Detail
+Double-click a request in the log to see indented, color-coded JSON. Command-C copies a selection with indentation. Copy All copies the full original request.

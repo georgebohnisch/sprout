@@ -1,6 +1,6 @@
 # Sprout tool reference
 
-[Sprout](sprout.md) offers [57 tools](../README.md#tools) while the server is running. Each connection URL identifies a single Mac. Omit `target`. `get_status` combines the former `heartbeat` and `get_about` reports. An invalid argument is a JSON-RPC error. A normal operational failure is an MCP tool result with `isError`.
+[Sprout](sprout.md) offers [57 tools](../README.md#tools) while the server is running. Each connection URL identifies a single Mac. Use `ping` to check the connection and `get_status` to inspect the Mac. Invalid arguments produce a JSON-RPC error. A tool that runs into a problem returns an MCP result with `isError`.
 
 ## Windows, dialogs and controls
 
@@ -16,7 +16,7 @@ Title and process name matching is exact, case-insensitive and accent-sensitive.
 
 ## Automation and development
 
-Call `get_front_state` to inspect the foreground in one round trip. For a small screenshot, try `{"max_width":320,"color":"indexed"}`. Use [the upgrade notes](sprout.md#upgrading) when moving from a client with the earlier catalog.
+Call `get_front_state` to inspect the foreground in one round trip. For a small screenshot, try `{"max_width":320,"color":"indexed"}`.
 
 ### Work with the foreground application
 
