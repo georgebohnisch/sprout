@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {setTimeout as pause} from 'node:timers/promises';
 import {connect,modeOptions} from './classic-client.mjs';
 import {labProfile} from './classic-profile.mjs';
+import {decodePng} from './classic-png.mjs';
 
 const mode=modeOptions(true).mode;
 const observations=[];
@@ -46,14 +47,14 @@ try {
     assert.match(await front(),/Fixture modifiers 6912 answer 0/);
     console.log('PASS',mode,'disabled and non-Command items refused, all four modifiers reached the guest');
     for(const answer of [1,2]) {
-      await call('key_press',{key:'d',modifiers:'cmd'});
+      const nativePalette=answer===2;
+      await call('key_press',{key:nativePalette?'8':'d',modifiers:'cmd'});
       await pause(1850);
       assert.match(await call('get_front_window',{},true),/Mac OS is busy/);
-      const screenshot=await client.callTool({name:'screenshot',arguments:{}});
-      assert.equal(screenshot.content[0].mimeType,'image/png');
-      const png=Buffer.from(screenshot.content[0].data,'base64');
-      assert.ok(png.readUInt32BE(16)>=640 && png.readUInt32BE(20)>=480);
-      assert.equal(png.toString('ascii',png.length-8,png.length-4),'IEND');
+      const args=nativePalette?{color:'indexed'}:{detailed:true};
+      const screenshot=await client.callTool({name:'screenshot',arguments:args});
+      const png=decodePng(screenshot,8,nativePalette?3:2,256);
+      assert.ok(png.width>=640 && png.height>=480);
       if(answer===1){
         await call('mouse_move',{x:312,y:203});
         await call('click',{x:312,y:203});
@@ -61,7 +62,7 @@ try {
       await pause(600);
       assert.match(await front(),new RegExp('Fixture modifiers 6912 answer '+answer));
       console.log('PASS',mode,'blocking system-task service, fresh socket, full PNG,',
-          answer===1?'mouse and click':'Return','and normal recovery');
+          answer===1?'RGB, mouse and click':'native 256-color palette and Return','and normal recovery');
     }
     const partial=await call('type_text',{text:'abc~'+'z'.repeat(124)},true);
     assert.match(partial,/Focus changed.*Posted [1-9]\d? of 128 characters/);

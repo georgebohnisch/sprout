@@ -80,8 +80,15 @@ int main(void) {
         if (ev.modifiers & cmdKey) {
             if (letter == 'q')
                 break;
-            if (letter == 'd') {
+            if (letter == 'd' || letter == '8') {
+                /* Exercise the palette path while only system tasks are running. */
+                GDHandle gd = GetMainDevice();
+                int saved = (*(*gd)->gdPMap)->pixelSize;
+                if (letter == '8' && SetDepth(gd, 8, 0, 0))
+                    return 1;
                 answer = blocked();
+                if (letter == '8' && SetDepth(gd, saved, 0, 0))
+                    return 1;
                 SetPort(w);
             } else
                 mods = ev.modifiers & (cmdKey | shiftKey | optionKey | 0x1000 /* Control */);

@@ -2,7 +2,7 @@
 #include <string.h>
 #include <zlib.h>
 
-/* Sprout supplies RGB555 scanlines. The older kit unpacks run-length
+/* Sprout supplies RGB555 or native indexed scanlines. The older kit unpacks run-length
    packets into the same encoder. Each 4 KiB deflate block gets its own IDAT. */
 static struct {
     z_stream z;
@@ -16,6 +16,7 @@ static struct {
 #ifdef CLASSIC_MCP
     unsigned mode;
     uint32_t bytes;
+    uint8_t level[32];
 #endif
 } png;
 static uint64_t arena[6144];
@@ -131,7 +132,9 @@ uint32_t png_bytes(void) {
     return png.bytes;
 }
 
-static bool palette(void) {
+static bool palette(const CaptureBuffer *b) {
+    if (b->indexed)
+        return chunk("PLTE", (const uint8_t *)b->palette, sizeof b->palette);
     /* 216 colors plus all 32 grays, preserving the Platinum interface. */
     uint8_t colors[248 * 3];
     for (int i = 0; i < 216; ++i) {
@@ -139,34 +142,67 @@ static bool palette(void) {
         colors[3*i+1] = i / 6 % 6 * 51;
         colors[3*i+2] = i % 6 * 51;
     }
-    for (int i = 0; i < 32; ++i)
+    for (int i = 0; i < 32; ++i) {
         memset(colors + (216 + i) * 3, expand(i), 3);
+        png.level[i] = (i * 5 + 15) / 31; /* Map RGB555 to the six levels once per image. */
+    }
     return chunk("PLTE", colors, sizeof colors);
 }
 
-bool png_line(Output *out, const uint16_t *pixels, unsigned width, unsigned height, unsigned y) {
+static inline void mono_pixel(uint8_t *dest, unsigned i, unsigned r, unsigned g, unsigned b) {
+    if (r * 30 + g * 59 + b * 11 >= 1550)
+        dest[i >> 3] |= 128u >> (i & 7);
+}
+
+static void indexed_row(const CaptureBuffer *b, uint8_t *dest, unsigned width) {
+    const uint8_t *index = b->source.index;
+    if (png.mode == ScreenIndexed) {
+        memcpy(dest, index, width);
+    } else if (png.mode == ScreenRGB) {
+        for (unsigned i = 0; i < width; ++i)
+            memcpy(dest + 3 * i, b->palette[index[i]], 3);
+    } else {
+        for (unsigned i = 0; i < width; ++i) {
+            const uint8_t *color = b->palette[index[i]];
+            mono_pixel(dest, i, color[0] >> 3, color[1] >> 3, color[2] >> 3);
+        }
+    }
+}
+
+static void direct_row(const uint16_t *pixels, uint8_t *data, unsigned width) {
+    const unsigned mode = png.mode;
+    if (mode == ScreenRGB) {
+        for (unsigned i = 0; i < width; ++i) {
+            unsigned rgb = pixels[i];
+            *data++ = expand(rgb >> 10);
+            *data++ = expand(rgb >> 5);
+            *data++ = expand(rgb);
+        }
+        return;
+    }
+    for (unsigned i = 0; i < width; ++i) {
+        unsigned rgb = pixels[i], r = rgb >> 10, g = (rgb >> 5) & 31, b = rgb & 31;
+        if (mode == ScreenMono)
+            mono_pixel(data, i, r, g, b);
+        else
+            data[i] = r == g && g == b ? 216 + r :
+                      (png.level[r] * 6u + png.level[g]) * 6u + png.level[b];
+    }
+}
+
+bool png_line(Output *out, const CaptureBuffer *b, unsigned width, unsigned height, unsigned y) {
     if (!y) {
         uint8_t header[4] = {width >> 8, width, height >> 8, height};
-        if (!start(out, header) || (png.mode == ScreenIndexed && !palette()))
+        if (!start(out, header) || (png.mode == ScreenIndexed && !palette(b)))
             return false;
     }
     uint8_t *data = png.row + 1;
     if (png.mode == ScreenMono)
         memset(data, 0, (width + 7) / 8);
-    for (unsigned i = 0; i < width; ++i) {
-        unsigned rgb = pixels[i], r = rgb >> 10, g = (rgb >> 5) & 31, b = rgb & 31;
-        if (png.mode == ScreenMono) {
-            if (r * 30 + g * 59 + b * 11 >= 1550)
-                data[i >> 3] |= 128u >> (i & 7);
-        } else if (png.mode == ScreenIndexed) {
-            data[i] = r == g && g == b ? 216 + r :
-                      ((r * 5 + 15) / 31 * 6 + (g * 5 + 15) / 31) * 6 + (b * 5 + 15) / 31;
-        } else {
-            *data++ = expand(r);
-            *data++ = expand(g);
-            *data++ = expand(b);
-        }
-    }
+    if (b->indexed)
+        indexed_row(b, data, width);
+    else
+        direct_row(b->rgb555, data, width);
     bool last = y + 1 == height;
     return compress_row(last) && (!last || (chunk("IEND", NULL, 0) &&
            base64_end(&png.b64) && puts_json(out, "\"}]")));

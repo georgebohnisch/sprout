@@ -57,6 +57,7 @@ if(CLASSIC_MCP)
     # Built only by the isolated guest regression, never linked into Sprout.
     add_application(DialogTest ../../tests/classic_dialog.c ../../tests/classic_dialog.r CREATOR SpDt)
     target_link_libraries(DialogTest AppearanceLib)
+    add_application(ScreenTest ../../tests/classic_screen.c ../../tests/classic_screen.r CREATOR SpSc)
     target_compile_definitions(${APP} PRIVATE CLASSIC_MCP=1)
     if(SPROUT_UPDATE_LAB)
         set_source_files_properties(../transport.c PROPERTIES COMPILE_DEFINITIONS SPROUT_UPDATE_LAB=1)

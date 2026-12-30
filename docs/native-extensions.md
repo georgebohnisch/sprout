@@ -52,13 +52,15 @@ Existing `screenshot` calls still return a PNG image as the first content block.
 
 | Option | Behavior |
 | --- | --- |
-| `color` | `rgb` (default), `indexed` (216 colors and 32 grays) or `mono` (1-bit luminance threshold). |
+| `color` | `rgb` (default), `indexed` or `mono` (1-bit luminance threshold). On 256-color displays, `indexed` preserves the Mac’s palette and pixel indices. At higher depths it uses 216 colors and 32 grays. |
 | `max_width` | Optional integer from 1 to 4096 in `screenshot` or `wait_for_screen_change`. The larger of `step` and the source width divided by this limit rounded up becomes the sampling interval on both axes. Read the effective `step` from the result. A 333-pixel region capped at 120 produces 111 pixels. No upscaling. |
 | `step` | Sample every 1, 2 or 4 pixels. A larger step can miss small changes. |
 | `detailed` | Set true for `structuredContent` with the source rectangle, step, signature, total elapsed milliseconds and compressed PNG bytes before base64. This is also included for window, explicit color and conditional requests. Time uses 60 Hz ticks, so very short captures can report zero. |
 | `since` | Pass the eight lowercase hex digits from a prior capture with the same region and step. Unchanged pixels give a text response, `changed:false` and `pngBytes:0`. Changed pixels produce a new image. |
 
-[Capture](../native/classic/capture.c) reuses a transfer buffer and [encodes one row at a time](../native/kit/png.c). It retains no previous frame. A signature is a CRC of the geometry and sampled RGB555 pixels before the output color conversion. It is a hint that can collide. Use a fresh screenshot for consequential decisions. Conditional captures scan once for comparison and again for encoding when changed. Select a stable rectangle away from clocks, cursors and the request log.
+[Capture](../native/classic/capture.c) copies one row at a time into the shared 32 KiB transfer buffer for sampling and [PNG encoding](../native/kit/png.c). It retains no previous frame. On 256-color displays, RGB output also uses the original palette.
+
+The signature covers the region, sampling step and sampled pixels, independent of the output format. It uses RGB555 on direct-color displays. In 256 colors it tracks indices and only the palette entries those samples use, so a palette animation can trigger a wait even when the pixel indices stay the same. The signature is a CRC and can collide. Use a fresh screenshot for consequential decisions. Conditional captures scan once for comparison and again for encoding when changed. Select a stable rectangle away from clocks, cursors and the request log.
 
 ### Inspect and edit classic files
 

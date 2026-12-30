@@ -1,8 +1,9 @@
 #include "sample_wait.h"
+#include <string.h>
 #include <zlib.h>
 
-/* No frame cache. A signature describes the sampled RGB555 source, independent
-   of PNG color mode. It is a change hint, never an integrity check. */
+/* A signature describes sampled source colors, independent of PNG output
+   mode. It is a change hint, never an integrity check. */
 typedef struct {
     int x, y, w, h, step, columns, rows;
     Rect bounds;
@@ -24,7 +25,7 @@ static const char *region(Call *c, CaptureRegion *r) {
     if (!r->h)
         r->h = bottom - r->y;
     if (r->x < 0 || r->y < 0 || r->w <= 0 || r->h <= 0 || r->w > right - r->x ||
-        r->h > bottom - r->y || r->w > 4096 || r->h > 4096)
+        r->h > bottom - r->y || r->w > CaptureWidth || r->h > 4096)
         return "Invalid capture bounds";
     if (c->n[MaxWidth]) {
         int cap = c->n[MaxWidth];
@@ -39,23 +40,41 @@ static const char *region(Call *c, CaptureRegion *r) {
     return NULL;
 }
 
-/* Reacquire QuickDraw's pointers after every yield. Copy one row into
-   transfer scratch before compression or an operation that can suspend us. */
-static const char *scan(CaptureRegion *r, uint16_t *line, Output *out, bool signature) {
+/* A screen device's palette is indexed by table position. Snapshot it
+   once, before any yield. Do not retain a relocatable QuickDraw pointer. */
+static bool screen_palette(PixMapHandle pm, CaptureBuffer *b) {
+    CTabHandle ct = (*pm)->pmTable;
+    const Size bytes = offsetof(ColorTable, ctTable) + 256 * sizeof(ColorSpec);
+    if (!ct || !*ct || GetHandleSize((Handle)ct) < bytes || (*ct)->ctSize != 255)
+        return false;
+    for (int i = 0; i < 256; ++i) {
+        RGBColor rgb = (*ct)->ctTable[i].rgb;
+        b->palette[i][0] = rgb.red >> 8;
+        b->palette[i][1] = rgb.green >> 8;
+        b->palette[i][2] = rgb.blue >> 8;
+    }
+    return true;
+}
+
+/* Copy only the span from the first through the last sampled pixel.
+   Convert and subsample in ordinary RAM, before the encoder can yield. */
+static const char *scan(CaptureRegion *r, CaptureBuffer *b, Output *out, bool signature) {
     PixMapHandle pm = (*GetMainDevice())->gdPMap;
     int depth = (*pm)->pixelSize;
-    uint16_t palette[256];
-    if (depth == 8) {
-        CTabHandle ct = (*pm)->pmTable;
-        if (!ct || !*ct || (*ct)->ctSize < 255)
+    b->indexed = depth == 8;
+    if (b->indexed) {
+        if (!screen_palette(pm, b))
             return "Unavailable screen palette";
-        for (int i = 0; i < 256; i++) {
-            RGBColor rgb = (*ct)->ctTable[i].rgb;
-            palette[i] = ((rgb.red >> 11) << 10) | ((rgb.green >> 11) << 5) | (rgb.blue >> 11);
-        }
+        if (signature)
+            memset(b->used, 0, sizeof b->used);
     } else if (depth != 32 && depth != 16)
         return "Set display to 256, Thousands or Millions of colors";
-    uint16_t geometry[] = {r->x, r->y, r->w, r->h, r->step};
+    int pixelBytes = depth / 8;
+    const int columns = r->columns, step = r->step;
+    int span = (1 + (columns - 1) * step) * pixelBytes;
+    /* The 8- and 16-bit paths compact samples in place. */
+    void *row = depth == 16 ? (void *)b->rgb555 : (void *)&b->source;
+    uint16_t geometry[] = {r->x, r->y, r->w, r->h, step};
     uint32_t sum = crc32(0, (const Bytef *)geometry, sizeof geometry);
     for (int i = 0; i < r->rows; ++i) {
         if (i && !(i & 31))
@@ -65,32 +84,53 @@ static const char *scan(CaptureRegion *r, uint16_t *line, Output *out, bool sign
         pm = (*GetMainDevice())->gdPMap;
         int pitch = (*pm)->rowBytes & 0x3fff;
         if ((*pm)->pixelSize != depth || !EqualRect(&r->bounds, &(*pm)->bounds) ||
-            pitch < (r->x + r->w) * (depth / 8))
+            pitch < (r->x + r->w) * pixelBytes)
             return "Display changed during capture";
         const uint8_t *base = (const uint8_t *)GetPixBaseAddr(pm);
         if (!base)
             return "Display memory unavailable";
-        const uint8_t *src = base + (r->y + i * r->step) * pitch;
-        for (int j = 0, col = r->x; j < r->columns; ++j, col += r->step) {
+        const uint8_t *src = base + (r->y + i * step) * pitch + r->x * pixelBytes;
+        BlockMoveData(src, row, span);
+        if (b->indexed) {
+            uint8_t *indices = b->source.index;
+            if (step > 1)
+                for (int j = 1, k = step; j < columns; ++j, k += step)
+                    indices[j] = indices[k];
+            if (signature) {
+                for (int j = 0; j < columns; ++j)
+                    b->used[indices[j]] = 1;
+                sum = crc32(sum, indices, columns);
+            }
+        } else {
             if (depth == 32) {
-                uint32_t rgb = ((const uint32_t *)src)[col];
-                line[j] = ((rgb >> 9) & 0x7c00) | ((rgb >> 6) & 0x3e0) | ((rgb >> 3) & 31);
-            } else if (depth == 16)
-                line[j] = ((const uint16_t *)src)[col] & 0x7fff;
-            else
-                line[j] = palette[src[col]];
+                for (int j = 0, k = 0; j < columns; ++j, k += step) {
+                    uint32_t rgb = b->source.pixel[k];
+                    b->rgb555[j] = ((rgb >> 9) & 0x7c00) | ((rgb >> 6) & 0x3e0) | ((rgb >> 3) & 31);
+                }
+            } else {
+                for (int j = 0, k = 0; j < columns; ++j, k += step)
+                    b->rgb555[j] = b->rgb555[k] & 0x7fff;
+            }
+            if (signature)
+                sum = crc32(sum, (const Bytef *)b->rgb555, 2 * columns);
         }
-        if (signature)
-            sum = crc32(sum, (const Bytef *)line, 2 * r->columns);
-        if (out && !png_line(out, line, r->columns, r->rows, i))
+        if (out && !png_line(out, b, columns, r->rows, i))
             return "PNG encoding failed";
+    }
+    if (signature && b->indexed) {
+        /* Changes to colors used outside this crop must not wake a wait.
+           The PNG has already consumed the complete, original palette. */
+        for (int i = 0; i < 256; ++i)
+            if (!b->used[i])
+                memset(b->palette[i], 0, 3);
+        sum = crc32(sum, (const Bytef *)b->palette, sizeof b->palette);
     }
     if (signature)
         snprintf(r->signature, sizeof r->signature, "%08lx", (unsigned long)sum);
     return NULL;
 }
 
-void capture_screen(Call *c, Output *out, uint16_t *line) {
+void capture_screen(Call *c, Output *out, CaptureBuffer *buffer) {
     bool wait = c->id == T_WaitScreen, unchanged = false;
     char baseline[9];
     const char *since = c->s[ScreenToken];
@@ -104,7 +144,7 @@ void capture_screen(Call *c, Output *out, uint16_t *line) {
     }
     if (wait || since) {
         for (;;) {
-            err = scan(&r, line, NULL, true);
+            err = scan(&r, buffer, NULL, true);
             if (err) {
                 error_result(out, err);
                 return;
@@ -131,7 +171,7 @@ void capture_screen(Call *c, Output *out, uint16_t *line) {
         text_result(out, message, strlen(message), false);
     } else {
         png_options(c->n[ScreenMode]);
-        err = scan(&r, line, out, info);
+        err = scan(&r, buffer, out, info);
         bytes = png_bytes();
         png_reset();
         if (err) {

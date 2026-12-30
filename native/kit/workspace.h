@@ -24,7 +24,7 @@ typedef union {
     SearchHit hits[SearchCapacity];
 #endif
 #ifdef CLASSIC_MCP
-    uint16_t line[4096];
+    CaptureBuffer capture;
     Inventory inventory;
 #endif
 } ToolWorkspace;

@@ -364,7 +364,7 @@ void run_tool(Call *c, Output *o) {
         return;
     case T_Screen:
     case T_WaitScreen:
-        capture_screen(c, o, tool_work.line);
+        capture_screen(c, o, &tool_work.capture);
         return;
     case T_Compare:
     case T_FileInfo:

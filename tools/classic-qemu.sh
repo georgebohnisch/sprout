@@ -19,7 +19,7 @@ test ! -e classic/lab.sock && test ! -e classic/live || { echo 'Check existing l
 mode=${1:-2}
 case "$mode" in
     updates) subnets=2 ;;
-    volume|bad-clock|dialog) subnets=2 ;;
+    volume|bad-clock|dialog|screen) subnets=2 ;;
     2|3) subnets=${1:-2} ;;
     paste) subnets=2 ;;
     upgrade|upgrade-startup|suite)
@@ -75,6 +75,8 @@ for subnet in $subnets; do
         hcopy -m classic/Sprout.bin :
         if [ "$mode" = dialog ]; then
             hcopy -m classic/DialogTest.bin :
+        elif [ "$mode" = screen ]; then
+            hcopy -m classic/ScreenTest.bin :
         fi
         if [ "$mode" = suite ] || [ "$mode" = upgrade ] || [ "$mode" = upgrade-startup ]; then
             hcopy -m "$prior" :Earlier

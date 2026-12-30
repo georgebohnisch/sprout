@@ -4,6 +4,11 @@ set -eu
 cd "$(dirname "$0")/.."
 umask 077
 tools/secure-unit.sh --classic
+cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -fno-omit-frame-pointer -fsanitize=address,undefined \
+    -DKIT_HTTPS -DCLASSIC_MCP -Itests/capture -Inative/kit tests/classic_capture.c \
+    native/classic/capture.c native/kit/png.c native/kit/text.c native/kit/binary.c \
+    -lz -o scratch/secure/classic-capture
+UBSAN_OPTIONS=halt_on_error=1 scratch/secure/classic-capture
 mono=scratch/classic/monocypher-4.0.3/src
 cc -std=gnu11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
     -DKIT_HTTPS -DCLASSIC_MCP -Inative/classic -Inative/secure -Inative/kit \

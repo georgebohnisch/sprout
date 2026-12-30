@@ -301,7 +301,11 @@ Start `tools/classic-qemu.sh bad-clock` on a disposable disk and run `tools/clas
 
 Build the test application with `cmake --build scratch/classic --target DialogTest_APPL`. Run `tools/classic-qemu.sh dialog`, then `tools/classic-suite.sh dialog` at the Finder. Read the two lines of the public fingerprint from `scratch/classic/check.png` and run `tools/classic-suite.sh dialog-trust "$FP"` with those 64 digits. Allow three minutes for the connection timing checks.
 
-The separate test application runs only on the lab CD. It reports received modifiers and holds the foreground while giving system tasks time. The tests check menu shortcuts, a complete PNG, mouse and keyboard dismissal, partial typing and recovery over HTTP and HTTPS.
+The separate test application runs only on the lab CD. It reports received modifiers and holds the foreground while giving system tasks time. The tests check menu shortcuts, full-screen RGB and 256-color PNGs, mouse and keyboard dismissal, partial typing and recovery over HTTP and HTTPS.
+
+### Test screenshot colors
+
+Build the QuickDraw fixture with `cmake --build scratch/classic --target ScreenTest_APPL`. Start `tools/classic-qemu.sh screen` and run `tools/classic-suite.sh screen` in the second terminal once Finder is ready. The [test](../tools/classic-screen-test.mjs) checks a 256-tile grid at 8, 16 and 32 bits, compares the PNG palette with QuickDraw, checks cropping, scaling and change signatures, then shuts down the disposable guest.
 
 ### Test a live eject and remount
 
@@ -319,6 +323,6 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 
 ## Verification
 
-[Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) is 894,464 bytes. Its SHA-256 is `cdf37ac8a8b5b088ff0df80b9171e034a019b344ef968cc8b94a65426603a450`.
+[Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) is 894,592 bytes. Its SHA-256 is `d63b54c28701b9ab4f4261647f7b1b2e45b1f48f0ece19c8d21060df5df8b217`.
 
 All 57 tools passed on Mac OS 9.2.1 in QEMU over HTTP and HTTPS, each with and without a bearer token. These runs covered application switching, volume changes, two clients taking turns and multipart transfers with both MacBinary forks. The [blocking-dialog test](#test-foreground-input-and-a-blocking-dialog) verified full-screen capture and mouse and keyboard input in a synthetic foreground application over both transports.

@@ -189,7 +189,19 @@ void network_info(Output *);
 void execute_applescript(Call *, Output *);
 void script_dictionary(Call *, Output *);
 enum { ScreenRGB, ScreenMono, ScreenIndexed };
-void capture_screen(Call *, Output *, uint16_t *line);
+/* One row of source pixels and its working data share ToolWorkspace with
+   file transfers. The indexed path keeps the original display indices. */
+enum { CaptureWidth = 4096 };
+typedef struct {
+    union {
+        uint8_t index[CaptureWidth];
+        uint32_t pixel[CaptureWidth];
+    } source;
+    uint16_t rgb555[CaptureWidth];
+    uint8_t palette[256][3], used[256];
+    bool indexed;
+} CaptureBuffer;
+void capture_screen(Call *, Output *, CaptureBuffer *);
 void wait_for_item(Call *, Output *);
 void developer_tool(Call *, Output *, uint8_t *work);
 void menu_state(Call *, Output *);
@@ -200,7 +212,7 @@ void dialog_text(Call *, Output *, uint8_t *buffer);
 bool screen_window(Call *, int *x, int *y, int *width, int *height);
 void png_options(int mode);
 uint32_t png_bytes(void);
-bool png_line(Output *, const uint16_t *, unsigned, unsigned, unsigned);
+bool png_line(Output *, const CaptureBuffer *, unsigned, unsigned, unsigned);
 #endif
 bool emit(Output *, const void *, size_t);
 bool puts_json(Output *, const char *);

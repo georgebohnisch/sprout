@@ -43,7 +43,7 @@ if [ "$1" = third ]; then subnet=3; fi
 status=$(q status)
 echo "$status" | grep -F 'running: true' >/dev/null
 if [ "$1" = clock-trust ] || [ "$1" = appearance ] || [ "$1" = updates ] ||
-   [ "$1" = bad-clock ] || [ "$1" = dialog ] || [ "$1" = dialog-trust ]; then
+   [ "$1" = bad-clock ] || [ "$1" = screen ] || [ "$1" = dialog ] || [ "$1" = dialog-trust ]; then
     ports=19862
     count=1
 elif "$volume"; then
@@ -59,6 +59,13 @@ for port in $ports; do
     echo "$status" | grep -E "HOST_FORWARD.*127[.]0[.]0[.]1 +$port +10[.]0[.]$subnet[.]15 +$port " >/dev/null
 done
 case "$1" in
+    screen)
+        first_launch
+        node tools/classic-screen-test.mjs
+        q status-window quit-app
+        boundary closed
+        q power-key return
+        ;;
     bad-clock)
         first_launch
         node tools/classic-sdk.mjs
@@ -347,7 +354,7 @@ case "$1" in
         boundary closed
         q power-key return
         ;;
-    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | appearance | updates | volume | volume-trust SHA256 | bad-clock | dialog | dialog-trust SHA256' >&2; exit 2 ;;
+    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | appearance | updates | volume | volume-trust SHA256 | bad-clock | screen | dialog | dialog-trust SHA256' >&2; exit 2 ;;
 esac
 if [ "$1" = appearance ]; then echo 'PASS Appearance suite'
 elif "$volume"; then echo "PASS volume suite phase $1"

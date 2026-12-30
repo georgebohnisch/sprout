@@ -77,7 +77,7 @@ The QEMU tests use the official TypeScript MCP client. CLI examples describe con
 - “After I click Mount, wait for the new CD to appear and list its top-level files.”
 - “In the folder I specify, find files created by SimpleText. Copy one to an unused name and verify both fork lengths.”
 
-For example, a client can call `screenshot` with `{"max_width":320,"color":"indexed"}`, then `screenshot` with `{"x":16,"y":48,"width":320,"height":120}` for detail. Use full-resolution coordinates for input even after a preview.
+For example, a client can call `screenshot` with `{"max_width":320,"color":"indexed"}`, then `screenshot` with `{"x":16,"y":48,"width":320,"height":120}` for detail. On a Mac set to 256 colors, `indexed` preserves the display’s palette. Use full-resolution coordinates for input even after a preview.
 
 ## Tools
 
