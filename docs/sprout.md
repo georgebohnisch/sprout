@@ -6,7 +6,7 @@ One PowerPC application serves [57 native tools](native-extensions.md) directly 
 
 ## First launch
 
-1. Download [Sprout-0.5.5.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.5/Sprout-0.5.5.bin). Transfer the intact MacBinary to your Mac and expand it on a local hard disk with StuffIt Expander. Open **Sprout**.
+1. Download [Sprout-0.5.6.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.6/Sprout-0.5.6.bin). Transfer the intact MacBinary to your Mac and expand it on a local hard disk with StuffIt Expander. Open **Sprout**.
 2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings.
 3. Check that you are on a trusted private network, then click **Start Server** in the foreground status window. It starts immediately with the saved settings. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
@@ -307,6 +307,6 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 
 ## Verification
 
-[Sprout-0.5.5.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.5/Sprout-0.5.5.bin) is 890,240 bytes. Its SHA-256 is `eccc0c8db1e998b5129deb8a6dd3b790c4e0f00af2f7f8609da95a9bfd94bc91`.
+[Sprout-0.5.6.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.6/Sprout-0.5.6.bin) is 890,240 bytes. Its SHA-256 is `41f0c6c9c06f372891de74cca5503518abc3cf39e1e4f261561053fe86bdbfeb`.
 
-All 57 tools passed in Mac OS 9.2.1 under QEMU over HTTP and HTTPS, with and without a bearer token. The tests covered application switching, modal dialogs, both MacBinary forks and multi-part file transfers. Request Detail checks covered formatted selections, Copy All and scrolling.
+All 57 tools passed over HTTP in Mac OS 9.2.1 under QEMU, including application switching, modal dialogs and multi-part transfers with both MacBinary forks. The [Appearance test](#test-the-icon-picker) checked all 14 previews, Finder, About and the Application menu, including restoring Classic after a relaunch.

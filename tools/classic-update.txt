@@ -1,7 +1,5 @@
 Sprout @CLASSIC_VERSION@ for PowerPC Macs
 
-Choose File > Check for Updates to check GitHub at any time. Automatic checks run when Sprout opens and once a day while it stays open.
+All 13 iMac G3 icons now have little feet. Choose a color or pattern in Edit > Preferences > Appearance. Classic remains the default.
 
-In Edit > Preferences, select Use HTTPS to export the public certificate. Select Require bearer token and click Show to read the token.
-
-All 57 MCP tools are available. Use the address in Server Status to connect.
+Click OK to save your choice. Reopen Sprout to refresh the Application menu icon.

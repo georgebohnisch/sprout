@@ -14,7 +14,7 @@ Sprout is a native [Model Context Protocol](https://modelcontextprotocol.io/) se
 
 ## Install
 
-1. Download [**Sprout-0.5.5.bin**](https://github.com/georgebohnisch/sprout/releases/download/v0.5.5/Sprout-0.5.5.bin) from [GitHub Releases](https://github.com/georgebohnisch/sprout/releases/tag/v0.5.5) or [build the MacBinary package](#build-from-source).
+1. Download [**Sprout-0.5.6.bin**](https://github.com/georgebohnisch/sprout/releases/download/v0.5.6/Sprout-0.5.6.bin) from [GitHub Releases](https://github.com/georgebohnisch/sprout/releases/tag/v0.5.6) or [build the MacBinary package](#build-from-source).
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Sprout**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
 
