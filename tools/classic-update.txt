@@ -1,10 +1,7 @@
-Sprout @CLASSIC_VERSION@ - highlights
+Sprout @CLASSIC_VERSION@ for PowerPC Macs
 
-Appearance
-Choose Classic or one of 13 iMac G3 designs in Edit > Preferences > Appearance. You can change the icon while the server runs.
+Choose File > Check for Updates to check GitHub at any time. Automatic checks run when Sprout opens and once a day while it stays open.
 
-Software updates
-Sprout checks GitHub at launch and once a day while open. Use Edit > Preferences > Updates to manage checks, save a verified MacBinary or copy the release link.
+In Edit > Preferences, select Use HTTPS to export the public certificate. Select Require bearer token and click Show to read the token.
 
-Request Detail
-Double-click a request in the log to see indented, color-coded JSON. Command-C copies a selection with indentation. Copy All copies the full original request.
+All 57 MCP tools are available. Use the address in Server Status to connect.
