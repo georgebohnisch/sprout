@@ -102,8 +102,9 @@ void finish_text(void) {
     else
         send_frame(kOK, tool_work.data, response.size);
 }
-static bool finish(Output *o, bool ack) {
+static bool finish(Call *c, Output *o, bool ack) {
 #ifndef CLASSIC_MCP
+    (void)c;
     if (response.started) {
         if (!response.complete)
             o->failed = true;
@@ -119,10 +120,13 @@ static bool finish(Output *o, bool ack) {
         text_result(o, tool_work.data, response.size, true);
         return false;
     }
-    if (ack)
-        text_result(o, "OK", 2, false);
-    else
-        text_result(o, tool_work.data, response.size, false);
+    const void *data = ack ? (const void *)"OK" : tool_work.data;
+    size_t size = ack ? 2 : response.size;
+#ifdef CLASSIC_MCP
+    action_result(c, o, data, size);
+#else
+    text_result(o, data, size, false);
+#endif
     return true;
 }
 static void add(Request *r, const void *p, size_t len) {
@@ -312,11 +316,58 @@ bool save_stream(Call *c, Output *o, const ForkInfo *info) {
 #endif
     dispatch(&r);
     if (!response.complete || response.error) {
-        finish(o, false);
+        finish(c, o, false);
         return false;
     }
     return true;
 }
+#ifdef CLASSIC_MCP
+/* Write the action's original acknowledgement before reusing its workspace.
+   Dispatch no second RPC and never carry gesture coordinates or title guards
+   into the observation. Only the outer service loop can lend the buffers. */
+void action_result(Call *c, Output *o, const void *data, size_t size) {
+    unsigned next = c->n[AfterAction];
+    if (next == AfterNone) {
+        text_result(o, data, size, false);
+        return;
+    }
+    puts_json(o, "\"content\":[{\"type\":\"text\",\"text\":");
+    quote_mac(o, data, size);
+    puts_json(o, "}");
+    if (o->failed)
+        return;
+    o->after_action = true;
+    if (modal_service) {
+        error_result(o, "Mac OS is busy");
+        return;
+    }
+    /* Let the foreground process consume input and redraw. This is a
+       snapshot, not a wait for the target application to finish. */
+    uint32_t start = TickCount();
+    while (kit_live() && (uint32_t)(TickCount() - start) < 6)
+        pump(1);
+    if (!kit_live()) {
+        o->failed = true;
+        return;
+    }
+    if (!click_released(false)) {
+        error_result(o, "Mouse release pending");
+        return;
+    }
+    memset(c, 0, sizeof *c);
+    if (next == AfterFront) {
+        c->id = T_FrontState;
+        front_state(c, o, tool_work.data);
+    } else {
+        c->id = T_Screen;
+        c->n[Step] = 1;
+        c->n[ScreenMode] = ScreenIndexed;
+        c->present[ScreenMode] = true;
+        capture_screen(c, o, &tool_work.capture);
+    }
+}
+#endif
+
 void run_tool(Call *c, Output *o) {
     if (!kit_live()) {
         o->failed = true;
@@ -552,5 +603,5 @@ void run_tool(Call *c, Output *o) {
         ack = false;
     }
 #endif
-    finish(o, ack);
+    finish(c, o, ack);
 }

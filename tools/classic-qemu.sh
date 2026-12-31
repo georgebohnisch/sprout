@@ -22,7 +22,7 @@ nic=52:54:00:12:34:56
 if [ "$mode" = dialog ]; then nic=52:54:00:12:34:57; fi
 case "$mode" in
     updates) subnets=2 ;;
-    volume|bad-clock|dialog|screen) subnets=2 ;;
+    volume|bad-clock|dialog|screen|wake) subnets=2 ;;
     hostname)
         # Unprovisioned fixed-name build. Its keys are created only on this disposable disk.
         subnets=2

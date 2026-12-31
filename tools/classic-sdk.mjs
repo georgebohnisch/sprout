@@ -29,7 +29,13 @@ try{
   const catalog=new Map(tools.map(t=>[t.name,t]));
   const external=['menu_select','mouse_move','click','mouse_drag','key_press','type_text',
     'launch_app','activate_app','quit_app','send_appleevent','open_document','execute_applescript','click_control'];
-  for(const {name,annotations:a} of tools){
+  for(const {name,annotations:a,inputSchema:schema} of tools){
+    const after=schema.properties.then;
+    if(external.includes(name) && name!=='execute_applescript'){
+      assert.deepEqual(after.enum,['none','front_state','screenshot'],name);
+      assert.equal(after.default,'none');
+      assert.ok(!schema.required?.includes('then'));
+    }else assert.equal(after,undefined,name);
     assert.equal(a.openWorldHint,external.includes(name),name);
     if(a.readOnlyHint)assert.ok(!a.destructiveHint&&!a.openWorldHint,name);
     if(['launch_app','open_document','execute_applescript'].includes(name))assert.equal(a.destructiveHint,true);

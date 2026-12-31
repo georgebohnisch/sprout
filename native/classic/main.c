@@ -225,7 +225,7 @@ int main(void) {
         start_server();
     uint32_t last = 0;
     while (!quitting) {
-        idle_pump(update_busy() ? 1 : !remote_consent() ? 30 : (uint32_t)(TickCount() - last) < 90 ? 1 : 10);
+        idle_pump(update_busy() ? 1 : !remote_consent() ? 30 : listener_wait((uint32_t)(TickCount() - last) < 90));
         if (!quitting) {
             activity_flush(TickCount());
             poll_update();

@@ -10,6 +10,11 @@
 #define ACTION false, false, false
 #define INPUT false, false, true
 #define COMMAND false, true, true
+#ifdef CLASSIC_MCP
+#define UI_ARGS(...) {__VA_ARGS__, -AfterAction}
+#else
+#define UI_ARGS(...) {__VA_ARGS__}
+#endif
 const Tool tools[ToolCount] = {
     [T_Ping] = {"ping", "Check the local app.", READ, {0}},
 #ifdef CLASSIC_MCP
@@ -50,39 +55,39 @@ const Tool tools[ToolCount] = {
     [T_MenuSelect] = {"menu_select",
                       "Invoke a unique menu item with its Command shortcut.",
                       COMMAND,
-                      {Menu, Item}},
-    [T_Move] = {"mouse_move", "Move to full resolution screen coordinates.", INPUT, {X, Y}},
+                      UI_ARGS(Menu, Item)},
+    [T_Move] = {"mouse_move", "Move to full resolution screen coordinates.", INPUT, UI_ARGS(X, Y)},
 #ifdef CLASSIC_MCP
     [T_Click] = {"click", "Click below the menu bar. For menu commands use menu_select or key_press.",
-                 COMMAND, {X, Y, -Clicks}},
+                 COMMAND, UI_ARGS(X, Y, -Clicks)},
 #else
-    [T_Click] = {"click", "Click at full resolution coordinates.", COMMAND, {X, Y, -Clicks}},
+    [T_Click] = {"click", "Click at full resolution coordinates.", COMMAND, UI_ARGS(X, Y, -Clicks)},
 #endif
     [T_Drag] = {"mouse_drag",
                 "Drag between two full resolution screen points.",
                 COMMAND,
-                {X1, Y1, X2, Y2}},
+                UI_ARGS(X1, Y1, X2, Y2)},
     [T_Key] = {"key_press",
                "Send a US key to the foreground application.",
                COMMAND,
-               {KeyName, -Modifiers}},
-    [T_TypeText] = {"type_text", "Type Mac Roman text into the foreground app.", COMMAND, {Text}},
+               UI_ARGS(KeyName, -Modifiers)},
+    [T_TypeText] = {"type_text", "Type Mac Roman text into the foreground app.", COMMAND, UI_ARGS(Text)},
     [T_GetClip] = {"get_clipboard", "Read up to 32 KiB of TEXT scrap.", READ, {0}},
     [T_SetClip] = {"set_clipboard", "Replace TEXT scrap with Mac Roman text.", CHANGE, {Text}},
     [T_Launch] = {"launch_app",
                   "Launch by full HFS path or four-character creator. Supply exactly one.",
                   COMMAND,
-                  {-Path, -Creator}},
-    [T_Activate] = {"activate_app", "Activate a running app by name or creator.", INPUT, {Name}},
-    [T_QuitApp] = {"quit_app", "Request a normal quit. Save dialogs may remain.", COMMAND, {Name}},
+                  UI_ARGS(-Path, -Creator)},
+    [T_Activate] = {"activate_app", "Activate a running app by name or creator.", INPUT, UI_ARGS(Name)},
+    [T_QuitApp] = {"quit_app", "Request a normal quit. Save dialogs may remain.", COMMAND, UI_ARGS(Name)},
     [T_AppleEventTool] = {"send_appleevent",
                           "Send open application or quit to a running app.",
                           COMMAND,
-                          {App, Event}},
+                          UI_ARGS(App, Event)},
     [T_OpenDocument] = {"open_document",
                         "Send an open-document event to Finder or a running app.",
                         COMMAND,
-                        {Path, -App}},
+                        UI_ARGS(Path, -App)},
     [T_Volumes] = {"get_volumes", "List mounted volumes and free space.", READ, {0}},
     [T_Folder] = {"list_folder",
                   "List up to 128 entries with type, creator and fork lengths.",
@@ -182,7 +187,7 @@ const Tool tools[ToolCount] = {
 #undef INVENTORY
     [T_ClickControl] = {"click_control", "Click one visible, enabled standard button, checkbox or radio by "
                         "exact label. Optional front owner and title guards. Verify the outcome before retrying.",
-                        COMMAND, {Label, -Owner, -Title}},
+                        COMMAND, UI_ARGS(Label, -Owner, -Title)},
     [T_DialogText] = {"get_dialog_text", "Read static message text from the front standard dialog. "
                       "Edit fields and custom drawing are omitted.", READ, {-Owner, -Title}},
     [T_WaitProcess] = {"wait_for_process", "Wait for an exact process name to be running or exited. "
@@ -226,7 +231,7 @@ static const char *names[FieldCount] = {
 #ifdef CLASSIC_MCP
     "state", "previous_names", "source", "detailed",
     "label", "state", "state", "stable_ms", "window", "color", "since",
-    "resource_type", "id", "old_text", "new_text", "max_width",
+    "resource_type", "id", "old_text", "new_text", "max_width", "then",
 #endif
 };
 #define STR "\"type\":\"string\""
@@ -252,6 +257,8 @@ static const char *schema(enum ToolID t, int f) {
         return STR ",\"minLength\":1,\"maxLength\":32768";
     case NewText:
         return STR ",\"maxLength\":32768";
+    case AfterAction:
+        return STR ",\"enum\":[\"none\",\"front_state\",\"screenshot\"],\"default\":\"none\"";
     case ScreenMode:
         return STR ",\"enum\":[\"rgb\",\"mono\",\"indexed\"],\"default\":\"rgb\"";
     case ScreenToken:
@@ -354,6 +361,7 @@ static const char *field_help(enum ToolID t, int f) {
     case Step: return "Sample every Nth pixel in both axes, in full-size screen coordinates.";
     case MaxWidth: return "Cap output width in pixels by increasing the sampling step.";
     case ScreenWindow: return "Crop to the front window instead of specifying x, y, width or height.";
+    case AfterAction: return "Append a brief foreground snapshot or indexed PNG after success.";
     case ScreenMode: return "PNG colors: full RGB, black and white, or a compact indexed palette.";
     case ScreenToken: return "Signature from the same region, step and max_width, not a timestamp.";
     case Detailed: return t == T_Screen ? "Include the signature, bounds, timing and PNG size."
@@ -528,10 +536,10 @@ static bool value(Call *c, int f, yyjson_val *v) {
         c->n[f] = (uint32_t)number;
         return true;
     }
-    if (f == ProcessState || f == FileState || f == ScreenMode) {
+    if (f == ProcessState || f == FileState || f == ScreenMode || f == AfterAction) {
         const char *const states[][3] = {{"running","exited",NULL},{"exists","absent","stable"},
-                                         {"rgb","mono","indexed"}};
-        int k = f == ProcessState ? 0 : f == FileState ? 1 : 2;
+                                         {"rgb","mono","indexed"},{"none","front_state","screenshot"}};
+        int k = f == ProcessState ? 0 : f == FileState ? 1 : f == ScreenMode ? 2 : 3;
         for (int i = 0; i < 3 && states[k][i]; ++i)
             if (yyjson_equals_str(v, states[k][i])) {
                 c->n[f] = i;
@@ -696,6 +704,7 @@ static const char *requirement(enum ToolID id, int field) {
     case FileState: return "exists, absent or stable";
     case VolumeState: return "mounted or unmounted";
     case ProcessState: return "running or exited";
+    case AfterAction: return "none, front_state or screenshot";
     case ScreenMode: return "rgb, mono or indexed";
     case ScreenToken: return "eight lowercase hexadecimal digits";
     case PreviousNames: return "1 to 128 valid volume names";

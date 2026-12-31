@@ -88,7 +88,7 @@ static bool start(Output *out, const uint8_t *p) {
         header[9] = 3;
 #endif
     const uint8_t sig[] = {137, 80, 78, 71, 13, 10, 26, 10};
-    return puts_json(out, "\"content\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"") &&
+    return begin_content(out) && puts_json(out, "{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"") &&
            base64_add(&png.b64, sig, sizeof sig) && chunk("IHDR", header, sizeof header);
 }
 static bool compress_row(bool last) {

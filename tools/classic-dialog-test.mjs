@@ -56,7 +56,11 @@ try {
       const png=decodePng(screenshot,8,nativePalette?3:2,256);
       assert.ok(png.width>=640 && png.height>=480);
       if(answer===1){
-        await call('mouse_move',{x:312,y:203});
+        const moved=await client.callTool({name:'mouse_move',arguments:{x:312,y:203,then:'front_state'}});
+        assert.ok(!moved.isError);
+        assert.equal(moved.content[0].text,'OK');
+        assert.match(moved.content[1].text,/Action sent.*unavailable.*busy.*Do not repeat/);
+        console.log('PASS',mode,'blocked follow-up preserves successful action without replay');
         await call('click',{x:312,y:203});
       }else await call('key_press',{key:'return'});
       await pause(600);

@@ -8,4 +8,6 @@ The Request Log keeps transfer details and omits uploaded file data.
 
 Screenshots preserve the Mac's palette in 256-color mode.
 
-Connections stay open longer between requests. A disconnected client no longer cancels an upload.
+UI actions can return the foreground state or a screenshot in the same reply.
+
+Open Transport wakes Sprout when requests arrive. Connections stay open longer between requests. A disconnected client no longer cancels an upload.

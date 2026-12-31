@@ -759,7 +759,7 @@ void menu_state(Call *c, Output *out) {
         else if (key_event(message, mask, NULL))
             error_result(out, "Could not post the menu shortcut");
         else
-            text_result(out, "OK", 2, false);
+            action_result(c, out, "OK", 2);
         return;
     }
     bool submenu = q.key == 0x1b, checked = !submenu && q.mark == checkMark;

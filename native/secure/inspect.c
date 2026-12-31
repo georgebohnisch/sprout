@@ -353,7 +353,8 @@ void front_state(Call *c, Output *out, uint8_t *buffer) {
         return;
     }
     size_t menus = sampled_menus(buffer + length, KitBlock - length, &view.truncated);
-    puts_json(out, "\"content\":[{\"type\":\"text\",\"text\":\"");
+    begin_content(out);
+    puts_json(out, "{\"type\":\"text\",\"text\":\"");
     escape_mac(out, view.owner + 1, view.owner[0]);
     if (view.title[0]) {
         puts_json(out, " | ");

@@ -2,6 +2,20 @@
 
 [Sprout](sprout.md) offers [57 tools](../README.md#tools) while the server is running. Each connection URL identifies a single Mac. Use `ping` to check the connection and `get_status` to inspect the Mac. Invalid arguments produce a JSON-RPC error. A tool that runs into a problem returns an MCP result with `isError`.
 
+## Action results
+
+`mouse_move`, `click`, `mouse_drag`, `click_control`, `key_press`, `type_text`, `menu_select`, `launch_app`, `activate_app`, `quit_app`, `send_appleevent` and `open_document` accept an optional `then` argument.
+
+| `then` | Result after success |
+| --- | --- |
+| `none` or omitted | The usual action reply, with no extra wait. |
+| `front_state` | The original acknowledgement followed by the text and `structuredContent` from `get_front_state`. |
+| `screenshot` | The original acknowledgement followed by an indexed PNG of the full display and its capture metadata. |
+
+For example, call `key_press` with `{"key":"f","modifiers":"cmd","then":"front_state"}` in SimpleText. Read the first content block for the action result and the second for the observation. Sprout yields to the foreground app for about 100 ms before sampling. A slow window can still be opening. Use `wait_for_window` or `wait_for_dialog` when you need a specific state.
+
+An action error skips the observation. If the action succeeded and the view is unavailable, including during blocked-dialog service, a second text block explains why. Inspect state separately before sending more input. An app that takes over the event loop during the redraw can delay the reply. For that case, omit `then` and inspect separately. If the connection drops during a streamed reply, check the outcome before retrying.
+
 ## Windows, dialogs and controls
 
 | Tool | Arguments and behavior |

@@ -16,6 +16,9 @@ typedef struct {
     WriteBytes write;
     void *context;
     bool failed;
+#ifdef CLASSIC_MCP
+    bool after_action; /* The acknowledgement already opened the content array. */
+#endif
 } Output;
 
 /* Retro68's small printf consumes only the high word for %llu. */
@@ -155,7 +158,7 @@ enum Field {
     ScriptSource,
     Detailed,
     Label, ProcessState, FileState, StableMs, ScreenWindow, ScreenMode, ScreenToken,
-    ResourceType, ResourceID, OldText, NewText, MaxWidth,
+    ResourceType, ResourceID, OldText, NewText, MaxWidth, AfterAction,
 #endif
     FieldCount
 };
@@ -189,6 +192,8 @@ void wait_for_volume(Call *, Output *);
 void network_info(Output *);
 void execute_applescript(Call *, Output *);
 void script_dictionary(Call *, Output *);
+enum { AfterNone, AfterFront, AfterScreen };
+void action_result(Call *, Output *, const void *, size_t);
 enum { ScreenRGB, ScreenMono, ScreenIndexed };
 /* One row of source pixels and its working data share ToolWorkspace with
    file transfers. The indexed path keeps the original display indices. */
@@ -217,6 +222,7 @@ bool png_line(Output *, const CaptureBuffer *, unsigned, unsigned, unsigned);
 #endif
 bool emit(Output *, const void *, size_t);
 bool puts_json(Output *, const char *);
+bool begin_content(Output *);
 bool print_json(Output *, const char *, ...) __attribute__((format(printf, 2, 3)));
 bool escape_mac(Output *, const void *, size_t);
 bool quote_mac(Output *, const void *, size_t);

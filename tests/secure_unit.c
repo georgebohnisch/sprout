@@ -913,6 +913,10 @@ int main(void) {
 #ifdef CLASSIC_MCP
         {"get_front_state", "{\"owner\":42}"},
         {"get_front_state", "{\"label\":\"Passwords\"}"},
+        {"click", "{\"x\":10,\"y\":30,\"then\":\"again\"}"},
+        {"type_text", "{\"text\":\"hello\",\"then\":true}"},
+        {"ping", "{\"then\":\"screenshot\"}"},
+        {"screenshot", "{\"then\":\"front_state\"}"},
         {"screenshot", "{\"max_width\":0}"},
         {"screenshot", "{\"max_width\":4097}"},
         {"wait_for_screen_change", "{\"max_width\":-1}"},

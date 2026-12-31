@@ -80,9 +80,11 @@ After `activate_app`, the server checks the front process before returning succe
 
 A mouse click on a menu title can leave Mac OS 9 tracking that menu while other applications cannot respond. Sprout declines `click` in the menu bar. Use `get_menu_items`, then `menu_select` for a unique Command shortcut or `key_press` for the appropriate key combination. Sprout checks whether an item is enabled and reads Shift, Option and Control from the menu. `get_menu_state` returns the key and its `modifiers` when available. A menu that is already tracking may require a local Escape. Check the result before retrying a timed-out action.
 
-After a click, drag, key, typed text, menu command or application event, Sprout sends the result with `Connection: close`. Use a fresh connection to check the outcome. A window or volume may take time to appear even if the action succeeded. If a reply is lost, check `get_window_controls` or `screenshot` before repeating the action. For a mount or eject, use [`wait_for_volume`](native-extensions.md#waiting-for-a-volume).
+After a click, drag, key, typed text, menu command or application event, Sprout sends the result with `Connection: close`. To see the foreground or screen in the same response, use the [optional `then` argument](native-extensions.md#action-results). Use a fresh connection for subsequent calls. A window or volume may take time to appear even if the action succeeded. If a reply is lost, check `get_window_controls` or `screenshot` before repeating the action. For a mount or eject, use [`wait_for_volume`](native-extensions.md#waiting-for-a-volume).
 
 `quit_app` and a quit sent by `send_appleevent` acknowledge sending an Apple event. The target can ignore the event, delay exit, or display a modal dialog. Check `wait_for_process` with `state` set to `exited`, `wait_for_dialog` and the screen. A restart-only dialog may require local intervention. There is no force-quit tool.
+
+[Open Transport notifications](../native/transport.c) wake the application for new connections, incoming data and disconnects. The callback only signals the process. The event loop still handles requests one at a time. When idle, Sprout wakes for housekeeping at least every 30 ticks while Mac OS is scheduling it. If notification registration fails, it keeps polling every 10 ticks.
 
 ### When an alert holds the event loop
 
@@ -297,6 +299,10 @@ Use a fresh `tools/classic-qemu.sh clock` run. The overlay boots with three emul
 
 Start `tools/classic-qemu.sh bad-clock` on a disposable disk and run `tools/classic-suite.sh bad-clock` once Finder is ready. This tests HTTP at first launch in 2015, briefly disconnects the guest network adapter, checks that selecting HTTPS with an invalid clock fails and checks HTTP again. The clock recovery test above starts with a saved HTTPS configuration, which must stay offline.
 
+### Test idle connections
+
+Start `tools/classic-qemu.sh wake` in the same environment as the single-boot test. Once Finder is ready, run `tools/classic-suite.sh wake` in the other terminal. It times 12 new and 12 reused HTTP connections after quiet intervals, checks every ping and verifies Stop, Start and the request viewer. Compare repeated runs on the same machine. The timings include emulation and host networking.
+
 ### Test foreground input and a blocking dialog
 
 Build the test application with `cmake --build scratch/classic --target DialogTest_APPL`. Run `tools/classic-qemu.sh dialog`, then `tools/classic-suite.sh dialog` at the Finder. Read the two lines of the public fingerprint from `scratch/classic/check.png` and run `tools/classic-suite.sh dialog-trust "$FP"` with those 64 digits. Allow three minutes for the connection timing checks.
@@ -329,6 +335,6 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 
 ## Verification
 
-[Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) is 902,912 bytes. Its SHA-256 is `50d8475b0af6c4d7e1af89119e32ecfba0c2b7cab806032f0d5164edc72f28d8`.
+[Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) is 903,296 bytes. Its SHA-256 is `226321cc3a220431825fe295795b83c32ebee46f98d8cf5cd8caa880b4fdff43`.
 
-All 57 tools passed on Mac OS 9.2.1 in QEMU over HTTP and HTTPS, each with and without a bearer token. These runs covered application switching, volume changes, two clients taking turns and multipart transfers with both MacBinary forks. The [blocking-dialog test](#test-foreground-input-and-a-blocking-dialog) verified full-screen capture and mouse and keyboard input in a synthetic foreground application over both transports.
+All 57 tools passed on Mac OS 9.2.1 in QEMU over HTTP and HTTPS, each with and without a bearer token. These runs covered `then` on all 12 supported actions, application switching, volume changes, two clients taking turns and multipart transfers with both MacBinary forks. The [blocking-dialog test](#test-foreground-input-and-a-blocking-dialog) verified full-screen capture and mouse and keyboard input in a synthetic foreground application over both transports.

@@ -2,7 +2,40 @@
    opening any sockets or depending on a second service inside the guest. */
 #include <assert.h>
 #include <stdio.h>
+typedef struct { unsigned long high, low; } ProcessSerialNumber;
+static int wakes;
+static int GetCurrentProcess(ProcessSerialNumber *psn) { psn->low = 73; return 0; }
+static int WakeUpProcess(ProcessSerialNumber *psn) { assert(psn->low == 73); ++wakes; return 0; }
 #include "../native/transport.c"
+
+static OTNotify callback;
+static void *target;
+static bool refuse;
+static Endpoint watched_peer;
+int32_t OTInstallNotifier(Endpoint ep, OTNotify fn, void *context) {
+    assert(ep && context);
+    if (ep != listener) {
+        assert(!watched_peer && fn == callback && context == target);
+        watched_peer = ep;
+        return 0;
+    }
+    assert(!callback);
+    if (refuse)
+        return -1;
+    callback = fn;
+    target = context;
+    return 0;
+}
+void OTRemoveNotifier(Endpoint ep) {
+    assert(ep && callback);
+    if (ep == watched_peer) {
+        watched_peer = NULL;
+        return;
+    }
+    assert(ep == listener && !watched_peer);
+    callback = NULL;
+    target = NULL;
+}
 
 Options options = {.port = 60443};
 static int attempts, opens, mode;
@@ -12,7 +45,7 @@ static int tasks, queued;
 static bool due;
 bool modal_due(void) { return due; }
 bool click_released(bool stopping) { return true; }
-void https_drop(void) { assert(0 && "unexpected idle connection"); }
+void https_drop(void) { assert(idle_peer && idle_peer == watched_peer); }
 static void (*tick)(void *);
 void modal_poll(void *unused) {}
 uint32_t OTCreateSystemTaskPriv(void (*fn)(void *), void *data, uint32_t context) {
@@ -170,5 +203,32 @@ int main(void) {
     assert(start_listener() != 0 && attempts == 10);
     stop_listener();
     assert(!opens);
+    assert(!callback);
+    current.address = 0x0a00020f;
+    assert(!start_listener() && callback && listener_wait(false) == 30 && listener_wait(true) == 1);
+    callback(target, 32, 0, NULL);
+    assert(!wakes);
+    callback(target, kListen, 0, NULL);
+    callback(target, 4, 0, NULL);
+    assert(wakes == 1 && !listener_wait(false));
+    callback(target, 4, 0, NULL);
+    assert(wakes == 2 && !listener_wait(true));
+    callback(target, kOrderly, 0, NULL);
+    assert(wakes == 3 && !listener_wait(false));
+    int dummy;
+    idle_peer = &dummy;
+    ++opens;
+    assert(listener_wait(false) == 10);
+    peer_notified = !OTInstallNotifier(idle_peer, notify, &server_process);
+    assert(peer_notified && listener_wait(false) == 30);
+    callback(target, kDisconnect, 0, NULL);
+    assert(wakes == 4);
+    stop_listener();
+    assert(!callback && !watched_peer && !peer_notified && !idle_peer && !opens);
+    refuse = true;
+    assert(!start_listener() && !callback && listener_wait(false) == 10 && listener_wait(true) == 1);
+    stop_listener();
+    assert(!opens);
+    puts("PASS OT notification filtering, coalescing, shutdown and polling fallback");
     puts("PASS bind refusal, wrong port/address, missing queue, zero, 65535, DHCP, non-private IP and modal task lifecycle");
 }

@@ -54,7 +54,7 @@ if [ "$1" = third ]; then subnet=3; fi
 status=$(q status)
 echo "$status" | grep -F 'running: true' >/dev/null
 if [ "$1" = hostname ] || [ "$1" = hostname-trust ] || [ "$1" = clock-trust ] || [ "$1" = appearance ] || [ "$1" = updates ] ||
-   [ "$1" = bad-clock ] || [ "$1" = screen ] || [ "$1" = dialog ] || [ "$1" = dialog-trust ]; then
+   [ "$1" = wake ] || [ "$1" = bad-clock ] || [ "$1" = screen ] || [ "$1" = dialog ] || [ "$1" = dialog-trust ]; then
     ports=19862
     count=1
 elif "$volume"; then
@@ -70,6 +70,19 @@ for port in $ports; do
     echo "$status" | grep -E "HOST_FORWARD.*127[.]0[.]0[.]1 +$port +10[.]0[.]$subnet[.]15 +$port " >/dev/null
 done
 case "$1" in
+    wake)
+        first_launch
+        node tools/classic-wake-test.mjs
+        q status-window toggle-server wait-stopped
+        boundary closed
+        q toggle-server wait-running
+        node tools/classic-sdk.mjs
+        # Exercise the native log and inspector alongside continued service.
+        node tools/classic-log-test.mjs --json
+        q status-window quit-app
+        boundary closed
+        q power-key return
+        ;;
     screen)
         first_launch
         node tools/classic-screen-test.mjs
@@ -377,7 +390,7 @@ case "$1" in
         boundary closed
         q power-key return
         ;;
-    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | appearance | updates | volume | volume-trust SHA256 | hostname | hostname-trust SHA256 | bad-clock | screen | dialog | dialog-trust SHA256' >&2; exit 2 ;;
+    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | appearance | updates | volume | volume-trust SHA256 | hostname | hostname-trust SHA256 | bad-clock | wake | screen | dialog | dialog-trust SHA256' >&2; exit 2 ;;
 esac
 if [ "$1" = appearance ]; then echo 'PASS Appearance suite'
 elif "$volume"; then echo "PASS volume suite phase $1"

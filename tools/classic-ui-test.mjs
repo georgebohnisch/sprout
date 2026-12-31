@@ -24,6 +24,28 @@ const call=async (name,args={},error=false)=>{
   }
   assert.equal(!!r.isError,error,name);
   if(!error)successes.add(name);
+  if(args.then){
+    if(error||args.then==='none'){
+      assert.equal(r.content.length,1,name);
+      assert.equal(r.structuredContent,undefined,name);
+    }else{
+      assert.equal(r.content.length,2,name);
+      assert.equal(r.content[0].type,'text');
+      assert.ok(!r.isError);
+      if(args.then==='screenshot'){
+        const png=decodePng({...r,content:r.content.slice(1)},8,3);
+        assert.ok(png.width>=640 && png.height>=480);
+        assert.equal(r.structuredContent.x,0);
+        assert.equal(r.structuredContent.y,0);
+      }else{
+        assert.ok(r.structuredContent?.owner && Array.isArray(r.structuredContent.menus),name);
+        assert.equal(r.content[1].type,'text');
+      }
+      if(name==='type_text')assert.equal(r.content[0].text,'Posted '+args.text.length+' of '+args.text.length+' characters');
+      else if(name==='quit_app')assert.match(r.content[0].text,/Quit request sent/);
+      else assert.equal(r.content[0].text,'OK',name);
+    }
+  }
   return r.structuredContent??(r.content[0].text??r.content[0]);
 };
 try{
@@ -192,7 +214,7 @@ async function visual(){
   assert.ok(!same.changed && same.pngBytes===0 && same.signature===since);
   const timeout=await call('wait_for_screen_change',{...region,timeout_ms:200},true);
   assert.ok(timeout.timedOut && !timeout.changed && timeout.pngBytes===0 && timeout.elapsedMs>=200);
-  assert.equal(await call('click_control',{...guard,label:'Hide Log'}),'OK');
+  assert.equal((await call('click_control',{...guard,label:'Hide Log',then:'front_state'})).owner,'Sprout');
   assert.equal(exchanges.at(-1).connection,'close');
   const next=await call('wait_for_screen_change',{...region,since,timeout_ms:1500});
   assert.ok(next.matched && next.changed && next.signature!==since);
@@ -580,11 +602,11 @@ async function workflow(){
   };
   assert.ok((await call('wait_for_process',{name:editor,state:'exited',timeout_ms:0})).matched);
   assert.ok((await call('wait_for_process',{name:editor,timeout_ms:150},true)).timedOut);
-  await call('launch_app',{creator:'ttxt'});
+  await call('launch_app',{creator:'ttxt',then:'screenshot'});
   assert.ok((await call('wait_for_process',{name:editor})).matched);
   await front(editor);
-  await call('send_appleevent',{app:editor,event:'oapp'});
-  await call('open_document',{app:editor,path:file});
+  await call('send_appleevent',{app:editor,event:'oapp',then:'front_state'});
+  await call('open_document',{app:editor,path:file,then:'front_state'});
   await front(editor);
   const page=await call('wait_for_window',{owner:editor,title:leaf,timeout_ms:3000});
   assert.ok(page.matched && (await call('get_front_window')).includes(leaf));
@@ -602,32 +624,37 @@ async function workflow(){
       if(name===editor)assert.ok(win.includes(leaf));
     }
   }
-  assert.match(await call('activate_app',{name:'No such app 042'},true),/not running.*-600/);
+  assert.match(await call('activate_app',{name:'No such app 042',then:'screenshot'},true),/not running.*-600/);
   assert.ok((await call('get_front_window')).includes(leaf));
-  await call('activate_app',{name:'Finder'});
+  const finderState=await call('activate_app',{name:'Finder',then:'front_state'});
+  assert.equal(finderState.owner,'Finder');
   assert.match(await call('get_menu_items',{menu:'Special'}),/Restart/);
-  assert.match(await call('click',{x:220,y:10},true),/menu_select or key_press/);
+  assert.match(await call('click',{x:220,y:10,then:'front_state'},true),/menu_select or key_press/);
   assert.equal(await call('ping'),'pong');
   await call('activate_app',{name:editor});
   assert.ok((await call('get_front_window')).includes(leaf));
-  await call('menu_select',{menu:'Edit',item:'Select All'});
-  await key('c');
+  assert.equal((await call('menu_select',{menu:'Edit',item:'Select All',then:'front_state'})).owner,editor);
+  assert.equal((await call('key_press',{key:'c',modifiers:'cmd',then:'front_state'})).title,leaf);
   assert.equal(await call('get_clipboard'),text);
   console.log('PASS 12 immediate foreground and menu checks, missing app, menu bar guard, shortcut and clipboard');
   const x=page.bounds.left+20,y=page.bounds.top+32;
-  await call('mouse_move',{x,y});
-  await call('click',{x,y});
+  assert.equal(await call('mouse_move',{x,y,then:'none'}),'OK');
+  await call('mouse_move',{x,y,then:'screenshot'});
+  const clicked=await call('click',{x,y,then:'front_state'});
+  assert.equal(clicked.title,leaf);
+  assert.equal(clicked.owner,editor);
   assert.equal(exchanges.at(-1).connection,'close');
   const tile=await call('screenshot',{x,y,width:16,height:16});
   assert.equal(tile.mimeType,'image/png');
   assert.equal(exchanges.at(-1).reused,false);
-  await call('mouse_drag',{x1:x,y1:y,x2:x+44,y2:y});
+  await call('mouse_drag',{x1:x,y1:y,x2:x+44,y2:y,then:'front_state'});
   await front(editor);
   assert.ok((await call('get_front_window')).includes(leaf));
   await call('menu_select',{menu:'Edit',item:'Select All'});
   await key('c');
   assert.equal(await call('get_clipboard'),text);
-  assert.equal(await call('type_text',{text:changed}),'Posted '+changed.length+' of '+changed.length+' characters');
+  assert.equal((await call('type_text',{text:changed,then:'front_state'})).title,leaf);
+  console.log('PASS action acknowledgements, then none, front state, full indexed PNG, close and errors');
   await key('s');
   assert.equal((await call('read_text',{path:file})).trim(),changed);
   await key('f');
@@ -642,8 +669,7 @@ async function workflow(){
   await pause(350);
   await call('type_text',{text:'Unsaved example'});
   await pause(350);
-  const quit=async()=>assert.match(await call('quit_app',{name:editor}),/^Quit request sent/);
-  await quit();
+  assert.match(await call('quit_app',{name:editor}),/^Quit request sent/);
   assert.ok((await call('wait_for_dialog',{owner:editor,timeout_ms:3000})).matched);
   assert.ok((await call('list_processes')).includes(editor));
   const prompt=await call('get_dialog_text',{owner:editor});
@@ -662,7 +688,7 @@ async function workflow(){
   assert.ok((await call('get_front_window')).includes(leaf));
   await key('s');
   assert.equal((await call('read_text',{path:file})).trim(),'Unsaved example');
-  await quit();
+  await call('quit_app',{name:editor,then:'screenshot'});
   assert.ok((await call('wait_for_process',{name:editor,state:'exited',timeout_ms:4000})).matched);
   console.log('PASS process start, blocked quit, save message with document name, named Cancel and exit');
   assert.ok(!(await call('list_processes')).includes(editor));

@@ -109,6 +109,15 @@ int main(void) {
     live = true;
     pm.rowBytes = CaptureWidth - 1;
     assert(capture(&c) && !copies && strstr(output, "Display changed"));
+    /* Once input has succeeded, failure before a PNG must remain a text
+       observation, with no isError signal that could replay the input. */
+    written = 0;
+    Output after = {.write = sink, .after_action = true};
+    capture_screen(&c, &after, &work);
+    assert(!after.failed && !strncmp(output, ",{\"type\":\"text\",", 16));
+    assert(strstr(output, "Action sent. State unavailable: Display changed"));
+    assert(strstr(output, "Do not repeat the action.") && !strstr(output, "isError"));
+    puts("PASS unavailable follow-up screenshot preserves the original success");
     pm.rowBytes = CaptureWidth;
     for (int depth = 16; depth <= 32; depth *= 2) {
         pm.pixelSize = depth;

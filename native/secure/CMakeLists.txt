@@ -37,7 +37,8 @@ if(CLASSIC_MCP)
         ../classic/script.c ../classic/dictionary.c ../classic/terminology.c
         ../classic/inventory.c ../classic/inventory_mac.c
         ../classic/waits.c ../classic/capture.c ../classic/developer.c ../classic/resource_map.c
-        ../classic/journal.c ../classic/journal_mac.c ../classic/main.c ../classic/identity.c ../classic/auth.c ../classic/activity.c ../classic/windows.c ../classic/startup.c ${MONO}/monocypher.c)
+        ../classic/journal.c ../classic/journal_mac.c ../classic/main.c ../classic/identity.c ../classic/auth.c ../classic/activity.c
+        ../classic/windows.c ../classic/preferences.c ../classic/log_window.c ../classic/startup.c ${MONO}/monocypher.c)
     set(CREATOR_CODE McPk)
 else()
     set(APP SecureMac)

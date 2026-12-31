@@ -106,14 +106,29 @@ bool escape_mac(Output *o, const void *bytes, size_t len) {
 bool quote_mac(Output *o, const void *bytes, size_t len) {
     return puts_json(o, "\"") && escape_mac(o, bytes, len) && puts_json(o, "\"");
 }
+bool begin_content(Output *o) {
+#ifdef CLASSIC_MCP
+    if (o->after_action)
+        return puts_json(o, ",");
+#endif
+    return puts_json(o, "\"content\":[");
+}
 void text_result(Output *o, const void *data, size_t n, bool error) {
 #ifdef CLASSIC_MCP
+    if (error && o->after_action) {
+        /* A failed observation must never invite replay of successful input. */
+        puts_json(o, ",{\"type\":\"text\",\"text\":\"Action sent. State unavailable: ");
+        escape_mac(o, data, n);
+        puts_json(o, ". Do not repeat the action.\"}]");
+        return;
+    }
     if (error)
         activity_tool_error(data, n);
 #endif
     if (error)
         puts_json(o, "\"isError\":true,");
-    puts_json(o, "\"content\":[{\"type\":\"text\",\"text\":");
+    begin_content(o);
+    puts_json(o, "{\"type\":\"text\",\"text\":");
     quote_mac(o, data, n);
     puts_json(o, "}]");
 }

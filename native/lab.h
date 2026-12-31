@@ -50,6 +50,9 @@ int handle_rpc(Exchange *x);
 int response_headers(const Exchange *x, int status, char *buf, size_t size);
 
 int start_listener(void);
+#ifdef CLASSIC_MCP
+int listener_wait(bool recent);
+#endif
 void serve_once(void);
 void stop_listener(void);
 void pump(int ticks);

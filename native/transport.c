@@ -138,6 +138,44 @@ extern uint8_t OTScheduleSystemTask(uint32_t);
 extern uint8_t OTScheduleTimerTask(uint32_t, uint32_t);
 static volatile uint32_t timer, task;
 static Endpoint idle_peer;
+typedef void (*OTNotify)(void *, uint32_t, int32_t, void *);
+extern int32_t OTInstallNotifier(Endpoint, OTNotify, void *);
+extern void OTRemoveNotifier(Endpoint);
+static ProcessSerialNumber server_process;
+static bool listener_notified, peer_notified;
+static volatile bool wake_pending;
+
+/* Interrupt context. Leave all OT reads, Toolbox events and MCP dispatch to
+   the existing service loop. Coalesce bursts until the next wait. */
+static void notify(void *context, uint32_t event, int32_t result, void *cookie) {
+    enum { kData = 4 };
+    (void)result;
+    (void)cookie;
+    if (!wake_pending && (event == kListen || event == kData || event == kDisconnect || event == kOrderly)) {
+        wake_pending = true;
+        WakeUpProcess((ProcessSerialNumber *)context);
+    }
+}
+
+int listener_wait(bool recent) {
+    if (wake_pending) {
+        wake_pending = false;
+        return 0;
+    }
+    if (recent)
+        return 1;
+    /* Retain periodic housekeeping, with the original polling interval
+       whenever either endpoint lacks a working notifier. */
+    return listener_notified && (!idle_peer || peer_notified) ? 30 : 10;
+}
+
+static void close_peer(Endpoint peer) {
+    if (peer_notified)
+        OTRemoveNotifier(peer);
+    peer_notified = false;
+    OTCloseProviderPriv(peer, &client);
+}
+
 /* A deferred timer may only request task time. The actual listener,
    TLS, QuickDraw and journal calls all stay at system task level. */
 static void wake(void *unused) {
@@ -159,9 +197,12 @@ void stop_listener(void) {
     click_released(true);
     if (idle_peer) {
         https_drop();
-        OTCloseProviderPriv(idle_peer, &client);
+        close_peer(idle_peer);
         idle_peer = NULL;
     }
+    if (listener_notified)
+        OTRemoveNotifier(listener);
+    listener_notified = wake_pending = false;
 #endif
     if (listener)
         OTCloseProviderPriv(listener, &client);
@@ -328,6 +369,8 @@ int start_listener(void) {
             timer = OTCreateTimerTask(wake, NULL);
         if (!timer || !OTScheduleTimerTask(timer, 75))
             return memFullErr;
+        listener_notified = !GetCurrentProcess(&server_process) &&
+                            !OTInstallNotifier(listener, notify, &server_process);
     }
 #endif
     return err;
@@ -424,7 +467,7 @@ static void exchange_peer(Endpoint peer) {
     }
     if (status && !quitting)
         finish(peer);
-    OTCloseProviderPriv(peer, &client);
+    close_peer(peer);
 }
 #endif
 
@@ -446,7 +489,7 @@ void serve_once(void) {
         }
         https_drop();
         finish(peer);
-        OTCloseProviderPriv(peer, &client);
+        close_peer(peer);
         /* finish() yields. Stop or a network change cancels the handoff. */
         if (!remote_consent())
             return;
@@ -486,8 +529,10 @@ void serve_once(void) {
     if (OTSetNonBlocking(peer)) {
         ++rejected;
         OTCloseProviderPriv(peer, &client);
-    } else
+    } else {
+        peer_notified = listener_notified && !OTInstallNotifier(peer, notify, &server_process);
         exchange_peer(peer);
+    }
 #else
 #ifdef KIT_HTTPS
     int status = OTSetNonBlocking(peer) ? 0 : https_serve(peer);
