@@ -30,6 +30,8 @@ Choose **Stop Server** before editing **General**. **Appearance** and **Updates*
 
 **HTTPS**
 
+![Sprout Preferences with HTTPS and bearer authentication enabled, the host name, a masked token and the public certificate fingerprint](sprout-https.png)
+
 1. Check the Mac’s date, time and time zone. While stopped, select **Use HTTPS**. Use the suggested **Host name** or enter a DNS name such as `studio.home.arpa` (up to 31 characters, without a scheme or port). If you change the name, click **OK** and reopen Preferences. Saving a new name replaces the certificate, so export and verify it again on each client. Cancel keeps the old name and certificate.
 2. Choose **Export Certificate** (Command-E) and click **OK**. Sprout saves the public CA as `Sprout.pem` on the Desktop and refuses to overwrite an existing file. Transfer it to the client and [verify the fingerprint](#client-trust) against the local display before trusting it.
 3. Use the TLS 1.3 URL shown in Preferences. Sprout suggests a name like `sprout-1234abcd.home.arpa` on a new Mac. It saves the name locally. Configure the mapping in private DNS or your client’s hosts file. Only the chosen protocol listens. TLS failure never selects HTTP.
@@ -204,9 +206,13 @@ The optional one-shot diagnostic client supports four explicit modes. For exampl
 
 While connected, call [`get_network_info`](native-extensions.md#network-information) with `{}` to see the active IPv4 address, MAC address, router, primary DNS and DHCP status. The call reads local settings. Use `ping` to verify that the MCP server is responding.
 
-The app uses [Open Transport interface settings](https://dev.os9.ca/techpubs/mac/OpenTransport/OpenTransport-140.html) to bind one [private IPv4](https://www.rfc-editor.org/rfc/rfc1918#section-3) address on the selected TCP port (default 19862). It allows peers in the connected subnet, restricted further to the same /24. A missing or malformed netmask, public address, self, subnet broadcast or network address fails closed. The server rejects Origin headers, unexpected Host values and common proxy forwarding headers. An HTTP Host must match the bound address or the fixed server name with the exact port. Clients may omit only the standard port for the selected scheme (HTTP 80 or HTTPS 443). See the [MCP Streamable HTTP security considerations](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Local networks and IP filters alone do not establish client identity.
+The app uses [Open Transport interface settings](https://dev.os9.ca/techpubs/mac/OpenTransport/OpenTransport-140.html) to bind one [private IPv4](https://www.rfc-editor.org/rfc/rfc1918#section-3) address on the selected TCP port (default 19862). It allows peers in the connected subnet, restricted further to the same /24. A missing or malformed netmask, public address, self, subnet broadcast or network address fails closed. The server rejects Origin headers, unexpected Host values and common proxy forwarding headers. The `Host` header must match the Mac’s bound IP address or the host name set in Preferences. Include the configured port unless it’s the standard port for HTTP (80) or HTTPS (443). See the [MCP Streamable HTTP security considerations](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Local networks and IP filters alone do not establish client identity.
 
-While running, Sprout checks the interface about once a second and before authorizing requests. A failed lookup suspends requests. An address or netmask change, or three seconds without a valid lookup, stops the server. Check that you trust the new network before choosing **Start Server** locally. If the address was temporarily unavailable when Sprout stopped, open Preferences to read the new address. The status URL updates on Start. Update an HTTP client’s IP URL or update the HTTPS name in private DNS or the client’s hosts file. The certificate and token can stay the same. Sprout uses a single fixed DNS name. It cannot distinguish trusted devices from other machines on the same LAN, or reliably identify a forwarding device that rewrites source addresses. Never forward this port.
+Sprout checks the interface about once a second and before authorizing requests. A failed lookup suspends requests. An address or netmask change, or three seconds without a valid lookup, stops the server. Check the new address in Preferences. Once you trust the network, click **Start Server** locally to refresh the status URL.
+
+If DHCP assigns a new IP address, update any client URL that uses the old address. For HTTPS, keep the same host name and point it to the new IP in private DNS or the client’s hosts file. You can keep the certificate and token when only the IP changes.
+
+Sprout cannot distinguish trusted devices from other machines on the same LAN, or reliably identify a forwarding device that rewrites source addresses. Never forward this port.
 
 ## Storage and recovery
 

@@ -31,7 +31,7 @@ You can use **Appearance** and [Updates](docs/sprout-software-update.png) while 
 | Option | Default | How it works |
 | --- | --- | --- |
 | Port | 19862 | Enter 1–65535 in decimal. A busy port fails visibly. Update your client to match. |
-| Use HTTPS | Off | Use the suggested **Host name** or enter your own while stopped. Export the public CA and verify its fingerprint. |
+| [Use HTTPS](docs/sprout-https.png) | Off | Use the suggested **Host name** or enter your own while stopped. Export the public CA and verify its fingerprint. |
 | Require bearer token | Off | Use **Show** to read the token and **New Token** to replace it. Send it in the Authorization header on every request. HTTP exposes tokens to observers. |
 | Launch at startup | Off | Puts an alias in Startup Items so Finder opens Sprout when the Mac starts. |
 | Start server on launch | Off | Starts listening with the saved settings each time Sprout opens. |
@@ -253,7 +253,7 @@ The [icon picker test](docs/sprout.md#test-the-icon-picker) checks the actual Fi
 
 ## Project and credits
 
-Sprout is licensed under the [MIT License](LICENSE). See the [third-party notices](docs/credits.md) for dependencies and their licenses. Confirm artwork permissions before public distribution.
+Sprout is licensed under the [MIT License](LICENSE). See the [third-party notices](docs/credits.md) for dependencies and their licenses.
 
 Contributions should include a small repeatable regression, especially for UI timing, memory use or file forks. See [verification results](docs/sprout.md#verification).
 
