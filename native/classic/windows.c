@@ -110,7 +110,7 @@ static Rect updateLink;
 static void make_url(char *dest, size_t size, const Options *config, const char *ip) {
     if (config->port && (config->https || (ip && *ip)))
         snprintf(dest, size, "%s://%s:%u/mcp", config->https ? "https" : "http",
-                 config->https ? CLASSIC_HOST : ip, (unsigned)config->port);
+                 config->https ? config->hostname : ip, (unsigned)config->port);
     else
         *dest = 0;
 }
@@ -665,18 +665,19 @@ static void grow_log(Point where) {
 }
 
 static WindowPtr preferences;
-static TEHandle portText;
-static bool portFocused;
+static TEHandle portText, hostText, focusedField;
+static Rect hostField = {120, 87, 140, 291};
+static Rect hostBox = {124, 92, 138, 288};
 static Rect portField = {97, 350, 117, 410};
 static Rect portBox = {101, 355, 115, 407};
 
 /* A user scrolling back stays at the same row as requests arrive. */
 void refresh_windows(void) {
-    if (portFocused && FrontWindow() == preferences) {
+    if (focusedField && FrontWindow() == preferences) {
         GrafPtr prior;
         GetPort(&prior);
         SetPort(preferences);
-        TEIdle(portText);
+        TEIdle(focusedField);
         SetPort(prior);
     }
     if (displayed == log_stats.revision || (uint32_t)(TickCount() - lastDraw) < 12)
@@ -811,28 +812,39 @@ static Options draft;
 static unsigned entered;
 static char notice[72], localIP[32];
 static void show_preferences(bool open);
-static void focus_port(bool focus) {
+static void focus_field(TEHandle field) {
     SetPort(preferences);
-    if (focus && (panel.phase == Serving || panel.phase == SetupFailure || editing))
+    if (field && (panel.phase == Serving || panel.phase == SetupFailure || editing ||
+                  (field == hostText && (!draft.https || stagingKeys || !has_certificate()))))
         return;
-    if (portFocused && !focus)
-        TEDeactivate(portText);
-    if (!portFocused && focus)
-        TEActivate(portText);
-    portFocused = focus;
+    if (focusedField != field) {
+        if (focusedField)
+            TEDeactivate(focusedField);
+        focusedField = field;
+        if (field)
+            TEActivate(field);
+    }
 }
-static void reset_port(void) {
+static void reset_host(void) {
+    memcpy(draft.hostname, options.hostname, sizeof draft.hostname);
+    TESetText((Ptr)draft.hostname, strlen(draft.hostname), hostText);
+}
+static void reset_fields(void) {
     char port[6];
-    focus_port(false);
+    focus_field(NULL);
+    reset_host();
     snprintf(port, sizeof port, "%u", (unsigned)draft.port);
     TESetText((Ptr)port, strlen(port), portText);
+}
+static bool name_changed(void) {
+    return draft.https && strcmp(draft.hostname, options.hostname) != 0;
 }
 static bool can_save(void) {
     if (panel.phase == Serving)
         return !general_tab() || iconChoice != current_icon() || GetControlValue(autoCheck) != automatic_updates();
     return panel.phase != SetupFailure &&
            (!editing || entered == TokenChars) && valid_options(&draft) &&
-           (!draft.https || has_certificate());
+           (!draft.https || (draft.hostname[0] && has_certificate()));
 }
 static bool retry_clock(void) {
     return panel.phase == SetupFailure &&
@@ -840,7 +852,7 @@ static bool retry_clock(void) {
             panel.problem == ExpiredCertificate);
 }
 static bool can_replace(void) {
-    return draft.https && stored_keys() && !editing && !stagingKeys &&
+    return draft.https && stored_keys() && !editing && !stagingKeys && !name_changed() &&
            (panel.phase == AskControl || panel.phase == Paused ||
             (retry_clock() && panel.problem == ExpiredCertificate));
 }
@@ -852,7 +864,7 @@ static void draw_general(void) {
     rule(106, 411, 85);
     text(307, 111, "Port:");
     paint_rect(portField, live ? &tabFill : &white);
-    RGBForeColor(portFocused ? &blue : &darkGray);
+    RGBForeColor(focusedField == portText ? &blue : &darkGray);
     FrameRect(&portField);
     RGBForeColor(live ? &darkGray : &black);
     RGBBackColor(live ? &tabFill : &white);
@@ -865,15 +877,30 @@ static void draw_general(void) {
         strcpy(url, "Enter a port from 1 to 65535.");
     else if (!*url)
         strcpy(url, "No private IPv4 address. Check TCP/IP.");
-    font(monaco, 9, 0);
-    text(20, 134, url);
-    if (draft.https && *localIP)
+    if (draft.https) {
+        font(geneva, 10, 0);
+        text(20, 134, "Host name:");
+        bool locked = live || stagingKeys || !has_certificate();
+        paint_rect(hostField, locked ? &tabFill : &white);
+        RGBForeColor(focusedField == hostText ? &blue : &darkGray);
+        FrameRect(&hostField);
+        RGBForeColor(locked ? &darkGray : &black);
+        RGBBackColor(locked ? &tabFill : &white);
+        TEUpdate(&hostBox, hostText);
+        RGBBackColor(&tabFill);
+        font(monaco, 9, 0);
         right_text(408, 134, localIP);
-    font(geneva, 10, 0);
-    RGBForeColor(&darkGray);
-    text(20, 151,
-         draft.https ? "Verify the exported CA. Point the host name to this Mac."
-                     : "HTTP is unencrypted. Traffic and tokens can be read and replayed.");
+        if (!*draft.hostname)
+            strcpy(url, "Enter a DNS name such as mac.home.arpa (31 characters max).");
+        text(20, 151, url);
+        font(geneva, 10, 0);
+    } else {
+        font(monaco, 9, 0);
+        text(20, 134, url);
+        font(geneva, 10, 0);
+        RGBForeColor(&darkGray);
+        text(20, 151, "HTTP is unencrypted. Traffic and tokens can be read and replayed.");
+    }
     RGBForeColor(&darkGray);
     text(20, 166,
          draft.bearer ? "Send the Authorization header with Bearer and your token."
@@ -918,6 +945,9 @@ static void draw_general(void) {
                       : panel.problem == FutureCertificate ? "Certificate not yet valid."
                                                           : "Invalid Mac clock.");
         text(20, 317, "Check Date & Time and zone.");
+    } else if (name_changed()) {
+        text(20, 301, "OK replaces the certificate.");
+        text(20, 317, "Export it again for your clients.");
     } else if (draft.https && has_certificate()) {
         text(20, 292, "Public CA fingerprint (SHA-256)");
         font(monaco, 9, 0);
@@ -933,7 +963,7 @@ static void draw_general(void) {
         text(20, 301, "HTTP needs no certificate.");
         text(20, 317, "Select HTTPS for encryption.");
     }
-    if (draft.https && *certificate_end) {
+    if (draft.https && !name_changed() && *certificate_end) {
         char expires[40];
         snprintf(expires, sizeof expires, "Valid until %s UTC", certificate_end);
         font(geneva, 9, 0);
@@ -1104,7 +1134,7 @@ static void pref_controls(void) {
     HiliteControl(change, token ? 0 : 255);
     HiliteControl(generate, token ? 0 : 255);
     HiliteControl(reveal, token && draft.token[0] ? 0 : 255);
-    bool keyAction = can && draft.https && has_certificate() && !stagingKeys;
+    bool keyAction = can && draft.https && has_certificate() && !stagingKeys && !name_changed();
     HiliteControl(export, keyAction || retry_clock() ? 0 : 255);
     visible_control(renew, general && can_replace());
     visible_control(stop, general && live);
@@ -1146,7 +1176,7 @@ static void show_preferences(bool open) {
         startup = startup_setting(-1);
         SetControlValue(launch, startup.enabled);
         draft = options;
-        reset_port();
+        reset_fields();
         if (panel.phase == Serving) {
             crypto_wipe(draft.token, sizeof draft.token);
             if (draft.bearer)
@@ -1156,7 +1186,7 @@ static void show_preferences(bool open) {
             lan_address(localIP);
         pref_controls();
     } else {
-        focus_port(false);
+        focus_field(NULL);
         HideWindow(preferences);
         crypto_wipe(&draft, sizeof draft);
         if (stagingKeys) {
@@ -1171,27 +1201,31 @@ static void show_preferences(bool open) {
         DisableItem(fileMenu, 1);
 }
 static void new_token(void) {
-    if (prepare_keys(false) || generate_token(draft.token))
+    if (prepare_keys(NULL) || generate_token(draft.token))
         strcpy(notice, "No random bytes available.");
     else {
+        if (!draft.https)
+            reset_host();
         editing = visibleToken = false;
         strcpy(notice, "Click OK to save the new token.");
     }
 }
 static void load_certificate(bool replace) {
     visibleToken = false;
-    int err = prepare_keys(replace);
+    int err = prepare_keys(replace ? draft.hostname : NULL);
     if (err) {
         snprintf(notice, sizeof notice, "Check clock or certificate (%d).", err);
         if (panel.phase == SetupFailure)
             panel_changed();
-    } else if (replace) {
+    } else if (!replace) {
+        reset_host();
+    } else {
         stagingKeys = true;
         strcpy(notice, "OK replaces the certificate. Update client trust.");
     }
 }
 static void pref_click(ControlHandle button) {
-    focus_port(false);
+    focus_field(NULL);
     if (button == cancel) {
         show_preferences(false);
         return;
@@ -1244,6 +1278,14 @@ static void pref_click(ControlHandle button) {
     if (button == done) {
         if (!can_save())
             return;
+        if (!live && name_changed()) {
+            load_certificate(true);
+            if (!stagingKeys) {
+                SetControlValue(tabs, General);
+                pref_controls();
+                return;
+            }
+        }
         int previous = current_icon();
         if (iconChoice != previous) {
             iconProblem = apply_icon(iconChoice);
@@ -1266,6 +1308,8 @@ static void pref_click(ControlHandle button) {
         }
         if (!live && (stagingKeys || memcmp(&options, &draft, sizeof options))) {
             int err = save_options(&draft);
+            if (err && stagingKeys)
+                reset_keys();
             stagingKeys = false;
             if (err) {
                 apply_icon(previous);
@@ -1301,6 +1345,8 @@ static void pref_click(ControlHandle button) {
             draft.https = !draft.https;
             if (draft.https && !has_certificate())
                 load_certificate(false);
+            else if (!draft.https)
+                reset_host();
         } else {
             draft.bearer = !draft.bearer;
             if (!draft.bearer) {
@@ -1310,7 +1356,7 @@ static void pref_click(ControlHandle button) {
                 new_token();
         }
     } else if (button == export) {
-        if (draft.https && has_certificate() && !stagingKeys) {
+        if (draft.https && has_certificate() && !stagingKeys && !name_changed()) {
             int err = export_ca();
             if (err == dupFNErr)
                 strcpy(notice, "Sprout.pem already exists.");
@@ -1370,20 +1416,28 @@ static void pref_key(unsigned key) {
         if (key == 32 && panel.phase != SetupFailure)
             pref_click(autoCheck);
     } else if (key == 9 && !editing) {
-        if (draft.bearer)
+        if (focusedField == portText && draft.https)
+            focus_field(hostText);
+        else if (draft.bearer)
             pref_click(change);
-        else {
-            focus_port(true);
-            TESetSelect(0, (*portText)->teLength, portText);
-            pref_controls();
-        }
-    } else if (portFocused) {
+        else
+            focus_field(portText);
+        if (focusedField)
+            TESetSelect(0, (*focusedField)->teLength, focusedField);
+        pref_controls();
+    } else if (focusedField) {
         SetPort(preferences);
+        TEHandle field = focusedField;
+        int limit = field == portText ? 7 : HostChars + 1;
         if (key == 8 || key == 127 || key == 28 || key == 29 ||
-            (key >= 32 && key < 127 && ((*portText)->teLength < 7 ||
-                                        (*portText)->selEnd > (*portText)->selStart))) {
-            TEKey(key, portText);
-            draft.port = parse_port((const char *)*(*portText)->hText, (*portText)->teLength);
+            (key >= 32 && key < 127 && ((*field)->teLength < limit ||
+                                        (*field)->selEnd > (*field)->selStart))) {
+            TEKey(key, field);
+            const char *s = (const char *)*(*field)->hText;
+            if (field == portText)
+                draft.port = parse_port(s, (*field)->teLength);
+            else if (!parse_hostname(draft.hostname, s, (*field)->teLength))
+                draft.hostname[0] = 0;
             pref_controls();
         } else
             SysBeep(1);
@@ -1444,7 +1498,7 @@ void panel_changed(void) {
         SetMenuItemText(fileMenu, 3, pascal_text(panel.phase == Serving ? "Stop Server" : "Start Server", label));
         if (preferencesOpen && (panel.phase == AskControl || panel.phase == Paused)) {
             draft = options;
-            reset_port();
+            reset_fields();
             pref_controls();
             SetPort(statusWindow);
         }
@@ -1456,7 +1510,7 @@ void panel_changed(void) {
     }
     draw_status();
 }
-static void paste_token(void);
+static void paste_preference(void);
 static void update_paste(void) {
     WindowPtr front = FrontWindow();
     if (is_notice(front) || front == inspector || front == preferences || showing)
@@ -1468,7 +1522,7 @@ static void update_paste(void) {
         EnableItem(fileMenu, 3);
     else
         DisableItem(fileMenu, 3);
-    if (FrontWindow() == preferences && general_tab() && editing && panel.phase != Serving)
+    if (FrontWindow() == preferences && general_tab() && (editing || focusedField == hostText) && panel.phase != Serving)
         EnableItem(edit, 4);
     else
         DisableItem(edit, 4);
@@ -1477,7 +1531,7 @@ static void update_paste(void) {
         EnableItem(edit, 1);
     else
         DisableItem(edit, 1);
-    if (detail || (FrontWindow() == preferences && portFocused))
+    if (detail || (FrontWindow() == preferences && focusedField))
         EnableItem(edit, 2);
     else
         DisableItem(edit, 2);
@@ -1488,7 +1542,7 @@ static void show_updates(bool checkNow) {
     show_preferences(true);
     if (general_tab() && panel.phase != Serving && !can_save())
         return;
-    focus_port(false);
+    focus_field(NULL);
     visibleToken = false;
     SetControlValue(tabs, Updates);
     if (checkNow && stored_keys() && !stagingKeys)
@@ -1532,11 +1586,11 @@ static void menu_choice(int32_t choice) {
             copy_body();
         else
             TESetSelect(0, (*bodyText)->teLength, bodyText);
-    } else if (menu == EditID && number == 2 && FrontWindow() == preferences && portFocused) {
+    } else if (menu == EditID && number == 2 && FrontWindow() == preferences && focusedField) {
         SetPort(preferences);
-        TESetSelect(0, (*portText)->teLength, portText);
+        TESetSelect(0, (*focusedField)->teLength, focusedField);
     } else if (menu == EditID && number == 4)
-        paste_token();
+        paste_preference();
     else if (menu == EditID && number == 6)
         show_preferences(true);
     else if (menu == WindowID) {
@@ -1549,8 +1603,10 @@ static void menu_choice(int32_t choice) {
     }
 }
 
-static void paste_token(void) {
-    if (FrontWindow() != preferences || !general_tab() || !editing || panel.phase == Serving)
+static void paste_preference(void) {
+    bool host = focusedField == hostText;
+    if (FrontWindow() != preferences || !general_tab() || (!editing && !host) ||
+        panel.phase == Serving || panel.phase == SetupFailure)
         return;
     int32_t offset = 0;
     int32_t n = GetScrap(NULL, 'TEXT', &offset);
@@ -1559,6 +1615,15 @@ static void paste_token(void) {
     Handle bytes = NewHandle(n);
     if (!bytes)
         return;
+    if (host) {
+        if (GetScrap(bytes, 'TEXT', &offset) == n && parse_hostname(draft.hostname, *bytes, n)) {
+            TESetText((Ptr)draft.hostname, n, hostText);
+            pref_controls();
+        } else
+            SysBeep(1);
+        DisposeHandle(bytes);
+        return;
+    }
     char input[TokenChars];
     int len = 0;
     if (GetScrap(bytes, 'TEXT', &offset) == n) {
@@ -1602,11 +1667,11 @@ static void key_event(EventRecord *event) {
         update_paste();
         bool general = FrontWindow() == preferences && general_tab();
         if (key == 'v')
-            paste_token();
+            paste_preference();
         else if (general && key == 'p') {
-            focus_port(true);
-            if (portFocused) {
-                TESetSelect(0, (*portText)->teLength, portText);
+            focus_field(portText);
+            if (focusedField) {
+                TESetSelect(0, (*focusedField)->teLength, focusedField);
                 pref_controls();
             }
         } else if (general && key == 'r')
@@ -1729,10 +1794,12 @@ static void mouse_event(EventRecord *event) {
                 }
             }
         }
-        if (w == preferences && general_tab() && PtInRect(where, &portField)) {
-            focus_port(true);
-            if (portFocused) {
-                TEClick(where, false, portText);
+        if (w == preferences && general_tab() &&
+            (PtInRect(where, &portField) || (draft.https && PtInRect(where, &hostField)))) {
+            TEHandle field = PtInRect(where, &portField) ? portText : hostText;
+            focus_field(field);
+            if (focusedField == field) {
+                TEClick(where, false, field);
                 draw_preferences();
             }
             return;
@@ -1801,9 +1868,9 @@ void window_event(EventRecord *event) {
            like window deactivation, including when another window floats
            above Preferences. Never reveal a token again on resume. */
         bool resume = (event->message & RESUME) != 0;
-        if (!resume && preferencesOpen && (visibleToken || portFocused)) {
+        if (!resume && preferencesOpen && (visibleToken || focusedField)) {
             visibleToken = false;
-            focus_port(false);
+            focus_field(NULL);
             action_title();
             draw_preferences();
         }
@@ -1831,8 +1898,8 @@ void window_event(EventRecord *event) {
                 TEDeactivate(bodyText);
         }
         if ((WindowPtr)event->message == preferences && !(event->modifiers & activeFlag) &&
-            (visibleToken || portFocused)) {
-            focus_port(false);
+            (visibleToken || focusedField)) {
+            focus_field(NULL);
             visibleToken = false;
             action_title();
             draw_preferences();
@@ -1930,7 +1997,8 @@ bool open_windows(void) {
     RGBBackColor(&platinum);
     font(monaco, 9, 0);
     portText = TENew(&portBox, &portBox);
-    if (!portText)
+    hostText = TENew(&hostBox, &hostBox);
+    if (!portText || !hostText)
         return false;
     font(0, 12, 0);
     launch = NewControl(preferences, &(Rect){35, 18, 53, 210}, (Byte *)"\021Launch at startup", true, 0,
@@ -1989,6 +2057,7 @@ void close_windows(void) {
     release_body();
     DisposeWindow(inspector);
     TEDispose(portText);
+    TEDispose(hostText);
     DisposeWindow(preferences);
     DisposeWindow(logWindow);
     DisposeWindow(statusWindow);

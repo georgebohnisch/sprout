@@ -165,8 +165,51 @@ void activity_method(const char *method, size_t length) {
     begin(LogUnknown);
 }
 void activity_tool(unsigned index) {
-    if (pending && current.kind == LogCall && index < ToolCount)
+    if (pending && current.kind == LogCall && index < ToolCount) {
         current.kind = (uint8_t)(LogToolBase + index);
+        if (index == T_Upload)
+            discard_body(); /* Never fall back to the original upload, even on a tool error. */
+    }
+}
+static bool append_summary(void *context, const void *data, size_t count) {
+    (void)context;
+    if (count > sizeof staging - staged)
+        return false;
+    memcpy(staging + staged, data, count);
+    staged += count;
+    return true;
+}
+/* Rebuild only the validated transfer metadata. This handles escaped JSON
+   keys and values without searching raw bytes or copying a base64 string. */
+void activity_upload(const Call *call, const char *encoded_id) {
+    if (!pending || current.kind != LogToolBase + T_Upload || !encoded_id || staged)
+        return;
+    Output out = {.write = append_summary};
+    puts_json(&out, "{\"jsonrpc\":\"2.0\",\"id\":");
+    puts_json(&out, encoded_id);
+    puts_json(&out, ",\"method\":\"tools/call\",\"params\":{\"name\":\"upload_file\","
+                    "\"arguments\":{\"data\":\"[binary data omitted]\"");
+    static const struct {
+        int field;
+        const char *name;
+    } metadata[] = {{Filename, "filename"}, {Path, "path"}, {MacBinary, "macbinary"},
+                    {FileType, "file_type"}, {Creator, "creator"}, {Overwrite, "overwrite"},
+                    {Offset, "offset"}, {Total, "total"}};
+    for (unsigned i = 0; i < sizeof metadata / sizeof metadata[0]; ++i) {
+        int field = metadata[i].field;
+        if (!call->present[field])
+            continue;
+        print_json(&out, ",\"%s\":", metadata[i].name);
+        if (field == Offset || field == Total)
+            print_json(&out, "%lu", (unsigned long)call->n[field]);
+        else if (field == MacBinary || field == Overwrite)
+            puts_json(&out, call->n[field] ? "true" : "false");
+        else
+            quote_mac(&out, call->s[field], strlen(call->s[field]));
+    }
+    puts_json(&out, "}}}");
+    if (out.failed)
+        discard_body();
 }
 void activity_error(enum ActivityResult status) {
     if (!pending)
@@ -275,7 +318,7 @@ void activity_finish(int http, size_t bytes) {
         protect_token(staging, staged);
     /* Rejected exchanges keep only the known kind, peer, time and our
        description. There is no request body or arbitrary error data. */
-    int err = accepted && (!staged || staged != bytes)
+    int err = accepted && (!staged || (staged != bytes && current.kind != LogToolBase + T_Upload))
                   ? -39
                   : journal_add(&current, accepted ? staging : NULL, accepted ? staged : 0, diagnostic);
     discard_body();

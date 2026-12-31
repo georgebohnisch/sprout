@@ -30,9 +30,9 @@ Choose **Stop Server** before editing **General**. **Appearance** and **Updates*
 
 **HTTPS**
 
-1. Check the Mac’s date, time and time zone. Select **Use HTTPS**.
+1. Check the Mac’s date, time and time zone. While stopped, select **Use HTTPS**. Use the suggested **Host name** or enter a DNS name such as `studio.home.arpa` (up to 31 characters, without a scheme or port). If you change the name, click **OK** and reopen Preferences. Saving a new name replaces the certificate, so export and verify it again on each client. Cancel keeps the old name and certificate.
 2. Choose **Export Certificate** (Command-E) and click **OK**. Sprout saves the public CA as `Sprout.pem` on the Desktop and refuses to overwrite an existing file. Transfer it to the client and [verify the fingerprint](#client-trust) against the local display before trusting it.
-3. The server uses TLS 1.3 at `https://pink-mac.home.arpa:19862/mcp`. Point that name at the IP address shown in Preferences. Only the chosen protocol listens. TLS failure never selects HTTP.
+3. Use the TLS 1.3 URL shown in Preferences. Sprout suggests a name like `sprout-1234abcd.home.arpa` on a new Mac. It saves the name locally. Configure the mapping in private DNS or your client’s hosts file. Only the chosen protocol listens. TLS failure never selects HTTP.
 
 **Launch at startup** tells Finder to open the application when the Mac starts. Space toggles the checkbox when no text field is active. By itself this leaves the server stopped.
 
@@ -111,7 +111,7 @@ An MCP menu query may return blank labels for dynamically drawn Apple Menu Items
 
 Double-click an entry, or select it and choose **View Request** or Return. Request Detail uses two-space indentation, blue keys, green strings and purple numbers, booleans and `null`. The Mac Roman view substitutes `?` for unsupported characters. Scroll with the scroll bar, arrow keys, Page Up, Page Down, Home and End. **Previous** and **Next** or the left and right arrows change pages. Close with Command-W or Escape.
 
-Drag to select text or press Command-A to select the displayed page. Command-C copies the formatted selection as plain text. With nothing selected, Command-C works like **Copy All**, which copies the entire original request, including its UTF-8 encoding, spacing and line endings. The receiving application may have its own encoding and length limits.
+Drag to select text or press Command-A to select the displayed page. Command-C copies the formatted selection as plain text. With nothing selected, Command-C works like **Copy All**, which copies the saved JSON, including the omission marker for uploads. The receiving application may have its own encoding and length limits.
 
 ### Inspect a failure
 
@@ -123,9 +123,9 @@ JSON-RPC failures show the numeric code, message and HTTP status. Invalid reques
 
 ### Log storage and recovery
 
-Sprout saves each accepted JSON-RPC request body, up to 49,152 bytes, in the Mac’s local Preferences folder. The [journal](../native/classic/journal.c) uses hidden files named `MCP TLS Log Index` and `MCP TLS Bodies N`. The [storage adapter](../native/classic/journal_mac.c) checks ownership and file headers. Sprout reserves these names so the MCP file tools cannot open them.
+Sprout saves accepted JSON-RPC requests (up to 49,152 bytes) in the Mac’s local Preferences folder. For `upload_file` it records transfer metadata and substitutes `[binary data omitted]` for the base64 block, including on tool errors. The byte count still shows the incoming request size. Existing entries remain until you clear them. The [journal](../native/classic/journal.c) uses hidden files named `MCP TLS Log Index` and `MCP TLS Bodies N`. The [storage adapter](../native/classic/journal_mac.c) checks ownership and file headers. Sprout reserves these names so the MCP file tools cannot open them.
 
-**Privacy.** Anyone with desktop access can read the log. It stores unencrypted paths, uploads, typed input, clipboard contents and scripts. HTTP headers, rejected or malformed bodies, successful responses and server keys stay out of the log. Sprout masks the exact configured bearer token in saved bodies. Other secrets in request data may remain visible.
+**Privacy.** Anyone with desktop access can read the log. It stores unencrypted paths, typed input, clipboard writes and scripts. HTTP headers, rejected or malformed bodies, successful responses and server keys stay out of the log. Sprout masks the exact configured bearer token in saved bodies. Other secrets in request data may remain visible.
 
 Entries persist across launches and never expire automatically. **Clear Log** removes completed entries and their bodies after confirmation. It leaves the Clipboard, backups and unallocated disk space untouched.
 
@@ -141,7 +141,7 @@ Keep all clients and the Mac on the same trusted private subnet. Never publish t
 
 1. Compare the **certificate** SHA-256 fingerprint to both lines in the Mac's local Preferences window. Ignore colons and case. A hash of the text file itself will differ. Reject any mismatch, including when the file arrived via a trusted share. The commands below use [OpenSSL x509](https://docs.openssl.org/3.0/man1/openssl-x509/) or Node 22. Run one from the directory containing the exported PEM.
 2. Give the verified file to the individual client. Keep TLS validation on. A CA trusted by a whole OS or process can affect other connections too. Prefer an isolated client profile and protect the PEM from substitution.
-3. Map `pink-mac.home.arpa` to the IP displayed by Sprout in private DNS, or add a hosts entry on the client. For example, `192.168.1.42 pink-mac.home.arpa`. On macOS and Linux the file is `/etc/hosts`. On Windows it is `%SystemRoot%\System32\drivers\etc\hosts`. Use the real current address. Keep the URL `https://pink-mac.home.arpa:19862/mcp`. The certificate identifies this DNS name. TLS clients should use it even when the address changes. The name uses the [private home namespace](https://www.rfc-editor.org/rfc/rfc8375.html).
+3. Map the host name shown in Preferences to the IP displayed by Sprout in private DNS, or add a hosts entry on the client. For example, `192.168.1.42 studio.home.arpa`. On macOS and Linux the file is `/etc/hosts`. On Windows it is `%SystemRoot%\System32\drivers\etc\hosts`. Substitute your Mac’s address, host name and port in the examples below. If DHCP changes the address, update the mapping. The certificate identifies the DNS name. TLS clients should use it even when the address changes. The name uses the [private home namespace](https://www.rfc-editor.org/rfc/rfc8375.html).
 4. Enable certificate verification and use the same DNS name in the URL. If **Require bearer token** is checked, set the Authorization header on every request. With that option off, omit Authorization entirely. Unexpected, duplicated or malformed credentials fail.
 
 ```sh
@@ -173,7 +173,7 @@ The following examples use **HTTPS with a token**. The [QEMU suite](#reproduce-t
   "mcpServers": {
     "sprout": {
       "type": "http",
-      "url": "https://pink-mac.home.arpa:19862/mcp",
+      "url": "https://studio.home.arpa:19862/mcp",
       "headers": { "Authorization": "Bearer ${SPROUT_TOKEN}" }
     }
   }
@@ -187,7 +187,7 @@ The following examples use **HTTPS with a token**. The [QEMU suite](#reproduce-t
 export NODE_EXTRA_CA_CERTS="$PWD/Sprout.pem"   # Claude Code or Node
 export CODEX_CA_CERTIFICATE="$PWD/Sprout.pem"  # Codex
 # Load SPROUT_TOKEN privately first. This command registers a server.
-codex mcp add sprout --url https://pink-mac.home.arpa:19862/mcp --bearer-token-env-var SPROUT_TOKEN
+codex mcp add sprout --url https://studio.home.arpa:19862/mcp --bearer-token-env-var SPROUT_TOKEN
 ```
 
 ```powershell
@@ -196,7 +196,7 @@ $env:NODE_EXTRA_CA_CERTS = (Resolve-Path .\Sprout.pem).Path
 $env:CODEX_CA_CERTIFICATE = (Resolve-Path .\Sprout.pem).Path
 ```
 
-The optional one-shot diagnostic client supports four explicit modes. For example, run `node tools/sprout.mjs check 192.168.1.42 http` for a new installation. Replace the IP and final argument to match the Mac. Select `http-bearer`, `https` or `https-bearer` as appropriate. Supply `SPROUT_CA_FILE` for HTTPS and `SPROUT_TOKEN` privately for bearer mode. For a custom port prefix the command with `SPROUT_PORT=60443` (substitute the saved port). Outside QEMU the default mode is `https-bearer`. The client never retries under a different security policy.
+The optional one-shot diagnostic client supports four explicit modes. For example, run `node tools/sprout.mjs check 192.168.1.42 http` for a new installation. Replace the IP and final argument to match the Mac. Select `http-bearer`, `https` or `https-bearer` as appropriate. For HTTPS set `SPROUT_HOST` to the displayed name and `SPROUT_CA_FILE` to the verified CA path. Provide `SPROUT_TOKEN` privately for bearer mode. For a custom port prefix the command with `SPROUT_PORT=60443` (substitute the saved port). Outside QEMU the default mode is `https-bearer`. The client never retries under a different security policy.
 
 ### DHCP and local scope
 
@@ -307,6 +307,12 @@ The separate test application runs only on the lab CD. It reports received modif
 
 Build the QuickDraw fixture with `cmake --build scratch/classic --target ScreenTest_APPL`. Start `tools/classic-qemu.sh screen` and run `tools/classic-suite.sh screen` in the second terminal once Finder is ready. The [test](../tools/classic-screen-test.mjs) checks a 256-tile grid at 8, 16 and 32 bits, compares the PNG palette with QuickDraw, checks cropping, scaling and change signatures, then shuts down the disposable guest.
 
+### Test HTTPS names and the tool catalog
+
+The volume suite below checks a fresh name, a rejected invalid edit, a custom name after relaunch, verified TLS, and rejection of other Host values. In each transport and authentication mode the SDK checks all 57 tool names, their annotations and representative argument descriptions. The log test uploads a synthetic file, checks the omission marker in **Copy All** and compares the downloaded bytes.
+
+For the saved-certificate fixture, set `SPROUT_PREVIOUS` to the verified fixed-name lab MacBinary specified in [the QEMU script](../tools/classic-qemu.sh). Launch `tools/classic-qemu.sh hostname` and run `tools/classic-suite.sh hostname` at the Finder desktop. Read the fingerprint in `scratch/classic/original-ca.png`, then run `tools/classic-suite.sh hostname-trust "$FP"` with those 64 hex digits. The new app must serve that same identity after a cancelled edit.
+
 ### Test a live eject and remount
 
 Use a separate boot with `tools/classic-qemu.sh volume` in terminal 1. This attaches a second, disposable read-only HFS CD called **Volume Fixture**. Use the same clean Finder desktop as above, with no other items starting with “Volume”. For all four modes, start with Finder ready in terminal 2 and use the two commands below. Wait for the first command to finish. Read the public fingerprint from the two lines in `scratch/classic/check.png`. Set `FP` to all 64 hexadecimal digits in order. The [certificate checker](../tests/classic_public_ca.c) verifies the public root against that fingerprint before sending MCP requests. The second phase shuts the guest down.
@@ -323,6 +329,6 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 
 ## Verification
 
-[Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) is 894,592 bytes. Its SHA-256 is `d63b54c28701b9ab4f4261647f7b1b2e45b1f48f0ece19c8d21060df5df8b217`.
+[Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) is 902,912 bytes. Its SHA-256 is `50d8475b0af6c4d7e1af89119e32ecfba0c2b7cab806032f0d5164edc72f28d8`.
 
 All 57 tools passed on Mac OS 9.2.1 in QEMU over HTTP and HTTPS, each with and without a bearer token. These runs covered application switching, volume changes, two clients taking turns and multipart transfers with both MacBinary forks. The [blocking-dialog test](#test-foreground-input-and-a-blocking-dialog) verified full-screen capture and mouse and keyboard input in a synthetic foreground application over both transports.

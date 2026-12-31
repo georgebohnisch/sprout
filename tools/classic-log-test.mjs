@@ -185,11 +185,14 @@ const large=async()=>{
   await inspect(upload);
   await move(165,323);q('click');
   await guest(async call=>{
-    assert.equal(await call('get_clipboard'),JSON.stringify(upload));
+    const copy=await call('get_clipboard');
+    assert.ok(copy.length<512 && !copy.includes(data.slice(0,32)));
+    assert.deepEqual(JSON.parse(copy),{...upload,params:{...upload.params,
+      arguments:{...args,data:'[binary data omitted]'}}});
     const file=await call('download_file',{filename:args.filename,macbinary:false,path});
     assert.equal(file.data,data);
   });
-  console.log('PASS Copy All returns the complete '+JSON.stringify(upload).length+'-byte upload body, guest file confirmed');
+  console.log('PASS upload metadata and omission marker in Copy All, 16 KiB guest file byte-for-byte');
   showLog();
 };
 
@@ -375,7 +378,12 @@ const upgrade=async()=>{
   q('close-log','status-window');
   console.log('PASS 0.4.9 journal read intact,',appVersion,'recorded new JSON without conversion');
 };
-if(process.argv.includes('--json')){
+if(process.argv.includes('--binary')){
+  assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');
+  q('status-window','show-log');
+  await large();
+  q('close-log','status-window');
+}else if(process.argv.includes('--json')){
   assert.equal(process.env.CLASSIC_MCP_LAB_MODE,'http');
   await jsonDetail();
 }else if(process.argv.includes('--upgrade')){

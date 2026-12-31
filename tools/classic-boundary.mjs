@@ -50,6 +50,8 @@ if(process.argv[2]==='closed'){
   }
   const status=async (expected,headers={},body=list)=>assert.equal((await probe(tls,headers,body))[0],expected);
   await status(200,{host:ip+':'+port,...credential},ping);
+  for(const other of ['pink-mac.home.arpa','sprout-1b97117c.home.arpa','sprout-6c9021ea.home.arpa','lab-g3.home.arpa','cancel.home.arpa'])
+    if(other!==hostname) await status(403,{host:other+':'+port,...credential});
   const wrong=port==='19862'?'60443':'19862';
   for(const host of ['outside.invalid:'+port,'10.0.4.15:'+port,hostname,ip+':'+wrong,
                       hostname+':'+wrong,hostname+':0'+port,ip+':'+port+':80',ip+':+'+port])

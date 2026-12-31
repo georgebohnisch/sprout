@@ -161,7 +161,7 @@ enum Field {
 };
 typedef struct {
     const char *name, *description;
-    bool read, destructive;
+    bool read, destructive, openWorld;
     int fields[13]; /* positive = required, negative = optional */
 } Tool;
 extern const Tool tools[ToolCount];
@@ -184,6 +184,7 @@ enum { MaxVolumes = 128, MaxInventory = 32 };
 static inline bool inventory_tool(enum ToolID t) {
     return t >= T_Extensions && t <= T_Fonts;
 }
+void activity_upload(const Call *call, const char *encoded_id);
 void wait_for_volume(Call *, Output *);
 void network_info(Output *);
 void execute_applescript(Call *, Output *);

@@ -247,6 +247,21 @@ int update_connected(void *ep) {
     enum { ConnectEvent = 2 };
     return event == ConnectEvent ? OTRcvConnect(ep, NULL) : -1;
 }
+/* Only the first launch needs a stable machine identifier. Copy the
+   borrowed address before closing the temporary Open Transport client. */
+bool local_hardware(uint8_t address[6]) {
+    bool temporary = !initialized;
+    if (temporary && start_transport())
+        return false;
+    Interface iface = {0};
+    bool ok = !OTInetGetInterfaceInfo(&iface, -1) && iface.hardwareLength == 6 && iface.hardware &&
+              !(iface.hardware[0] & 1) && memcmp(iface.hardware, "\0\0\0\0\0\0", 6);
+    if (ok)
+        memcpy(address, iface.hardware, 6);
+    if (temporary)
+        stop_listener();
+    return ok;
+}
 /* Query the private interface for Preferences without opening any port. */
 bool lan_address(char *out) {
     *out = 0;

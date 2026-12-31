@@ -17,9 +17,19 @@ export HOME="$PWD/classic"
 test -f classic/Sprout.bin
 test ! -e classic/lab.sock && test ! -e classic/live || { echo 'Check existing lab first' >&2; exit 1; }
 mode=${1:-2}
+nic=52:54:00:12:34:56
+# Exercise a second Mac's generated HTTPS name in the foreground dialog fixture.
+if [ "$mode" = dialog ]; then nic=52:54:00:12:34:57; fi
 case "$mode" in
     updates) subnets=2 ;;
     volume|bad-clock|dialog|screen) subnets=2 ;;
+    hostname)
+        # Unprovisioned fixed-name build. Its keys are created only on this disposable disk.
+        subnets=2
+        prior=${SPROUT_PREVIOUS:?Supply the pre-hostname lab build}
+        test -f "$prior" && test ! -L "$prior"
+        test "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" = d63b54c28701b9ab4f4261647f7b1b2e45b1f48f0ece19c8d21060df5df8b217
+        ;;
     2|3) subnets=${1:-2} ;;
     paste) subnets=2 ;;
     upgrade|upgrade-startup|suite)
@@ -78,7 +88,7 @@ for subnet in $subnets; do
         elif [ "$mode" = screen ]; then
             hcopy -m classic/ScreenTest.bin :
         fi
-        if [ "$mode" = suite ] || [ "$mode" = upgrade ] || [ "$mode" = upgrade-startup ]; then
+        if [ "$mode" = hostname ] || [ "$mode" = suite ] || [ "$mode" = upgrade ] || [ "$mode" = upgrade-startup ]; then
             hcopy -m "$prior" :Earlier
         fi
         # Optional inert document to open SimpleText for a clipboard test.
@@ -120,6 +130,6 @@ for subnet in $subnets; do
         -drive file="$run/app.iso",format=raw,id=cd,if=ide,index=2,media=cdrom,readonly=on \
         "$@" -g 640x480x32 -prom-env 'vga-ndrv?=true' -prom-env 'auto-boot?=true' \
         -netdev user,id=lab,restrict=on,ipv6=off,net=10.0.$subnet.0/24,hostfwd=tcp:127.0.0.1:19862-10.0.$subnet.15:19862"$extra" \
-        -device sungem,netdev=lab -qmp unix:classic/lab.sock,server=on,wait=off \
+        -device sungem,netdev=lab,mac="$nic" -qmp unix:classic/lab.sock,server=on,wait=off \
         -monitor none -serial none -parallel none -display none -pidfile classic/lab.pid
 done

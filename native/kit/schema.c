@@ -3,9 +3,13 @@
 #include <stdio.h>
 #include <string.h>
 
-#define READ true, false
-#define CHANGE false, true
-#define ACTION false, false
+/* Introspection and direct file operations are scoped to this Mac and its
+   mounted volumes. Input and commands can drive arbitrary applications. */
+#define READ true, false, false
+#define CHANGE false, true, false
+#define ACTION false, false, false
+#define INPUT false, false, true
+#define COMMAND false, true, true
 const Tool tools[ToolCount] = {
     [T_Ping] = {"ping", "Check the local app.", READ, {0}},
 #ifdef CLASSIC_MCP
@@ -22,9 +26,8 @@ const Tool tools[ToolCount] = {
     [T_AboutMac] = {"get_about", "Read system version, machine ID, RAM and display mode.", READ, {0}},
 #endif
 #ifdef CLASSIC_MCP
-    [T_Screen] = {"screenshot", "PNG of main screen, region, or window=true for the visible front window. "
-                  "Use max_width for a bounded preview or step 2 or 4. detailed adds signature, bounds, time and PNG bytes. "
-                  "Pass the same signature as since to skip unchanged images.",
+    [T_Screen] = {"screenshot", "Capture the main display, region or front window as PNG. Use detailed for a "
+                  "signature and pass it as since to skip unchanged images.",
                   READ, {-X,-Y,-Width,-Height,-Step,-ScreenWindow,-Owner,-Title,-ScreenMode,-ScreenToken,-Detailed,-MaxWidth}},
 #else
     [T_Screen] =
@@ -46,39 +49,39 @@ const Tool tools[ToolCount] = {
     [T_MenuItems] = {"get_menu_items", "Read menu items and Command shortcuts.", READ, {Menu}},
     [T_MenuSelect] = {"menu_select",
                       "Invoke a unique menu item with its Command shortcut.",
-                      CHANGE,
+                      COMMAND,
                       {Menu, Item}},
-    [T_Move] = {"mouse_move", "Move to full resolution screen coordinates.", ACTION, {X, Y}},
+    [T_Move] = {"mouse_move", "Move to full resolution screen coordinates.", INPUT, {X, Y}},
 #ifdef CLASSIC_MCP
     [T_Click] = {"click", "Click below the menu bar. For menu commands use menu_select or key_press.",
-                 CHANGE, {X, Y, -Clicks}},
+                 COMMAND, {X, Y, -Clicks}},
 #else
-    [T_Click] = {"click", "Click at full resolution coordinates.", CHANGE, {X, Y, -Clicks}},
+    [T_Click] = {"click", "Click at full resolution coordinates.", COMMAND, {X, Y, -Clicks}},
 #endif
     [T_Drag] = {"mouse_drag",
                 "Drag between two full resolution screen points.",
-                CHANGE,
+                COMMAND,
                 {X1, Y1, X2, Y2}},
     [T_Key] = {"key_press",
-               "Send a US key. Comma-separated cmd, shift, opt or ctrl modifiers.",
-               CHANGE,
+               "Send a US key to the foreground application.",
+               COMMAND,
                {KeyName, -Modifiers}},
-    [T_TypeText] = {"type_text", "Type Mac Roman text into the foreground app.", CHANGE, {Text}},
+    [T_TypeText] = {"type_text", "Type Mac Roman text into the foreground app.", COMMAND, {Text}},
     [T_GetClip] = {"get_clipboard", "Read up to 32 KiB of TEXT scrap.", READ, {0}},
     [T_SetClip] = {"set_clipboard", "Replace TEXT scrap with Mac Roman text.", CHANGE, {Text}},
     [T_Launch] = {"launch_app",
                   "Launch by full HFS path or four-character creator. Supply exactly one.",
-                  ACTION,
+                  COMMAND,
                   {-Path, -Creator}},
-    [T_Activate] = {"activate_app", "Activate a running app by name or creator.", ACTION, {Name}},
-    [T_QuitApp] = {"quit_app", "Request a normal quit. Save dialogs may remain.", CHANGE, {Name}},
+    [T_Activate] = {"activate_app", "Activate a running app by name or creator.", INPUT, {Name}},
+    [T_QuitApp] = {"quit_app", "Request a normal quit. Save dialogs may remain.", COMMAND, {Name}},
     [T_AppleEventTool] = {"send_appleevent",
                           "Send open application or quit to a running app.",
-                          CHANGE,
+                          COMMAND,
                           {App, Event}},
     [T_OpenDocument] = {"open_document",
                         "Send an open-document event to Finder or a running app.",
-                        ACTION,
+                        COMMAND,
                         {Path, -App}},
     [T_Volumes] = {"get_volumes", "List mounted volumes and free space.", READ, {0}},
     [T_Folder] = {"list_folder",
@@ -162,7 +165,7 @@ const Tool tools[ToolCount] = {
                          "Run trusted AppleScript on the Mac with the user's privileges. Source is "
                          "logged. Returns display text or a compile/runtime error. Cooperative timeout "
                          "does not undo actions. Never retry automatically.",
-                         CHANGE,
+                         COMMAND,
                          {ScriptSource, -TimeoutMs}},
     [T_Dictionary] = {"get_script_dictionary",
                       "Read AppleScript commands and object classes without launching the app. "
@@ -179,7 +182,7 @@ const Tool tools[ToolCount] = {
 #undef INVENTORY
     [T_ClickControl] = {"click_control", "Click one visible, enabled standard button, checkbox or radio by "
                         "exact label. Optional front owner and title guards. Verify the outcome before retrying.",
-                        CHANGE, {Label, -Owner, -Title}},
+                        COMMAND, {Label, -Owner, -Title}},
     [T_DialogText] = {"get_dialog_text", "Read static message text from the front standard dialog. "
                       "Edit fields and custom drawing are omitted.", READ, {-Owner, -Title}},
     [T_WaitProcess] = {"wait_for_process", "Wait for an exact process name to be running or exited. "
@@ -343,6 +346,45 @@ enum ToolID tool_id(yyjson_val *name) {
             return (enum ToolID)i;
     return ToolCount;
 }
+#ifdef CLASSIC_MCP
+/* Keep common cases short. Put units and dependencies on the argument
+   itself so clients can display them without parsing the tool summary. */
+static const char *field_help(enum ToolID t, int f) {
+    switch (f) {
+    case Step: return "Sample every Nth pixel in both axes, in full-size screen coordinates.";
+    case MaxWidth: return "Cap output width in pixels by increasing the sampling step.";
+    case ScreenWindow: return "Crop to the front window instead of specifying x, y, width or height.";
+    case ScreenMode: return "PNG colors: full RGB, black and white, or a compact indexed palette.";
+    case ScreenToken: return "Signature from the same region, step and max_width, not a timestamp.";
+    case Detailed: return t == T_Screen ? "Include the signature, bounds, timing and PNG size."
+                                      : "Include metadata for each match.";
+    case PreviousNames: return "Volume names from get_volumes before the change. Omit name.";
+    case StableMs: return "For state stable, milliseconds without changes. Must fit within timeout_ms.";
+    case TimeoutMs: return t == T_ExecuteScript ? "Cooperative time limit in ms. Actions may already have run."
+                                               : "Maximum wait in ms. Zero checks once.";
+    case Owner: return t == T_Screen || t == T_WaitScreen ? "Exact foreground app name. Requires window=true."
+                                                        : "Exact foreground application name.";
+    case Title: return t == T_Screen || t == T_WaitScreen ? "Exact front window title. Requires window=true."
+                                                        : "Exact window title.";
+    case Offset:
+        if (t == T_Upload)
+            return "Decoded bytes already sent. Start at 0 and resume at nextOffset.";
+        if (t == T_ReadText || t == T_Download || t == T_Resource)
+            return "Byte position before encoding, starting at 0.";
+        return "Entry index, starting at 0. Continue with nextOffset.";
+    case Length: return "Maximum bytes to read before conversion.";
+    case Total: return "Full decoded byte count, unchanged across all chunks.";
+    case MacBinary: return "True includes both forks and Finder metadata. False transfers raw data.";
+    case Filename: return "Transfer label only. The Mac uses path.";
+    case Creator: return "Four-character Mac creator code, case-sensitive.";
+    case FileType: return "Four-character Finder type code, such as TEXT.";
+    case Depth: return "Subfolder levels to search. Zero stays in the supplied folder.";
+    case ResourceID: return "Signed ID within resource_type, as listed by list_resources.";
+    case Modifiers: return "Comma-separated cmd, shift, opt or ctrl.";
+    default: return NULL;
+    }
+}
+#endif
 static void catalog(Output *o) {
     puts_json(o, "\"tools\":[");
     unsigned listed = 0;
@@ -354,13 +396,22 @@ static void catalog(Output *o) {
         quote_mac(o, tool->description, strlen(tool->description));
         print_json(
             o,
-            ",\"annotations\":{\"readOnlyHint\":%s,\"destructiveHint\":%s,\"openWorldHint\":true},"
+            ",\"annotations\":{\"readOnlyHint\":%s,\"destructiveHint\":%s,\"openWorldHint\":%s%s},"
             "\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{",
-            tool->read ? "true" : "false", tool->destructive ? "true" : "false");
+            tool->read ? "true" : "false", tool->destructive ? "true" : "false",
+            tool->openWorld ? "true" : "false", t == T_SetClip ? ",\"idempotentHint\":true" : "");
         int n = 0;
         for (; tool->fields[n]; n++) {
             int f = field_at(t, n);
-            print_json(o, "%s\"%s\":{%s}", n ? "," : "", names[f], schema(t, f));
+            print_json(o, "%s\"%s\":{%s", n ? "," : "", names[f], schema(t, f));
+#ifdef CLASSIC_MCP
+            const char *help = field_help(t, f);
+            if (help) {
+                puts_json(o, ",\"description\":");
+                quote_mac(o, help, strlen(help));
+            }
+#endif
+            puts_json(o, "}");
         }
 #ifndef CLASSIC_MCP
         if (t != T_Targets)
@@ -810,6 +861,10 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
                                            : arguments(&call, yyjson_obj_get(params, "arguments"), detail);
             if (message)
                 code = -32602;
+#ifdef CLASSIC_MCP
+            else if (call.id == T_Upload)
+                activity_upload(&call, encoded);
+#endif
         }
     }
     puts_json(out, "{\"jsonrpc\":\"2.0\",\"id\":");

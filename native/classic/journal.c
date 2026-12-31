@@ -28,10 +28,15 @@ static uint32_t checksum(const LogRow *row) {
     crypto_blake2b((uint8_t *)&sig, sizeof sig, (const uint8_t *)row, offsetof(LogRow, check));
     return sig;
 }
+/* bytes reports the HTTP body size. Only uploads store a metadata summary. */
+static bool valid_size(const LogRow *r, unsigned size) {
+    return size <= KitLimit && r->bytes <= KitLimit &&
+           (!size || size == r->bytes || (r->kind == LogToolBase + T_Upload && r->bytes));
+}
 static bool valid_row(const LogRow *r, unsigned ordinal) {
     /* Newer clients can add tools without changing the record layout. */
-    return r->file && r->file <= ordinal + 1 && r->stored <= KitLimit &&
-           (!r->stored || r->stored == r->bytes) && r->diagnostic < ErrorBytes &&
+    return r->file && r->file <= ordinal + 1 && valid_size(r, r->stored) &&
+           r->diagnostic < ErrorBytes &&
            (!r->diagnostic || r->result >= LogInvalid) &&
            r->end >= (uint32_t)HeaderBytes + r->stored + r->diagnostic && r->end <= LOG_FILE_MAX &&
            r->result <= LogFailed && r->check == checksum(r);
@@ -129,7 +134,7 @@ int journal_add(LogRow *row, const void *raw, unsigned n, const char *reason) {
         return InvalidLog;
     if (fault)
         return fault;
-    if (n > KitLimit || (n && (!raw || n != row->bytes)))
+    if (!valid_size(row, n) || (n && !raw))
         return InvalidLog;
     if (index_at(rows) > INT32_MAX - sizeof(LogRow))
         return Full;

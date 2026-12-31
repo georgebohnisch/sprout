@@ -14,7 +14,7 @@ To change the default port (19862), stop the server and choose Edit > Preference
 
 To change the icon while the server runs, choose Edit > Preferences > Appearance. Select a design or Restore Default, then click OK. The choice applies to this copy on a writable local disk. Quit and reopen Sprout to refresh the Application menu.
 
-For private work, check Date & Time and the time zone. Stop the server, choose Edit > Preferences and check Use HTTPS and Require bearer token. Choose Export Certificate and click OK. Verify the SHA-256 fingerprint of Sprout.pem against both lines in Preferences before trusting it. Map pink-mac.home.arpa to the current IP on the client and use the displayed HTTPS URL. Use Show while stopped to get the bearer token privately. Send the token only in the Authorization header. Keep MCP TLS Server on this Mac. Never copy it to another Mac.
+For private work, check Date & Time and the time zone. Stop the server, choose Edit > Preferences and check Use HTTPS and Require bearer token. Keep the suggested Host name or enter a DNS name for this Mac. Click OK. A name change replaces the certificate. Reopen Preferences and choose Export Certificate. Verify the SHA-256 fingerprint of Sprout.pem against both lines in Preferences before trusting it. Map the displayed host name to the current IP on the client and use the displayed HTTPS URL. Use Show while stopped to get the bearer token privately. Send the token only in the Authorization header. Keep MCP TLS Server on this Mac. Never copy it to another Mac.
 
 Edit > Preferences > Updates has Automatically check for updates on by default. Sprout checks GitHub at launch and once a day while open. File > Check for Updates (Command-U) checks now. Checks and downloads always use HTTPS and send no MCP credentials.
 
@@ -24,6 +24,6 @@ Try ping to check the connection, get_status for a summary of the Mac, and get_f
 
 Show Log or Window > Request Log opens the log. Double-click a row or choose View Request. Copy Error copies the error text. Choose Request for formatted JSON. Command-C copies selected text. Copy All copies the full saved request. Use Next and Previous to change pages.
 
-Sprout saves accepted requests as plaintext in the local Preferences folder, even when the log window is closed. Requests can contain private text and files. HTTP headers and rejected bodies are excluded. Entries persist until you confirm Clear Log. Check free disk space regularly.
+Sprout saves accepted requests as plaintext in the local Preferences folder, even when the log window is closed. Requests can contain private text and paths. The log records upload details without the binary data. HTTP headers and rejected bodies are excluded. Entries persist until you confirm Clear Log. Check free disk space regularly.
 
 See docs/sprout.md for configuration, certificate checks and recovery.

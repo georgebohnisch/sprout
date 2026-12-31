@@ -4,7 +4,12 @@ set -eu
 umask 077
 cd "$(dirname "$0")/.."
 export NATIVE_CLASSIC=1 CLASSIC_MCP_PORT=19862 CLASSIC_MCP_LAB_MODE=http
-unset NODE_EXTRA_CA_CERTS
+unset NODE_EXTRA_CA_CERTS CLASSIC_MCP_LAB_HOST
+case "$1" in
+    first|trust|second|third|hostname|hostname-trust) export CLASSIC_MCP_LAB_HOST=pink-mac.home.arpa ;;
+    volume-trust) export CLASSIC_MCP_LAB_HOST=lab-g3.home.arpa ;;
+    dialog|dialog-trust) export CLASSIC_MCP_LAB_HOST=sprout-6c9021ea.home.arpa ;;
+esac
 run=$(node --input-type=module -e 'import {labProfile} from "./tools/classic-profile.mjs";console.log(labProfile())')
 q() { node tools/native-qmp.mjs "$@"; }
 boundary() { node tools/classic-boundary.mjs "$@"; }
@@ -16,7 +21,13 @@ first_launch() {
     q toggle-server wait-running
 }
 setup_tls() {
-    q status-window preferences stop-server toggle-https close-preferences
+    q status-window preferences stop-server toggle-https
+    if "$volume"; then
+        q host-bad..name return toggle-server
+        boundary closed
+        q host-lab-g3.home.arpa
+    fi
+    q close-preferences
     boundary closed
     if "$volume"; then
         # This fixture has automatic start off. Check saved HTTPS and bearer
@@ -42,7 +53,7 @@ subnet=2
 if [ "$1" = third ]; then subnet=3; fi
 status=$(q status)
 echo "$status" | grep -F 'running: true' >/dev/null
-if [ "$1" = clock-trust ] || [ "$1" = appearance ] || [ "$1" = updates ] ||
+if [ "$1" = hostname ] || [ "$1" = hostname-trust ] || [ "$1" = clock-trust ] || [ "$1" = appearance ] || [ "$1" = updates ] ||
    [ "$1" = bad-clock ] || [ "$1" = screen ] || [ "$1" = dialog ] || [ "$1" = dialog-trust ]; then
     ports=19862
     count=1
@@ -223,8 +234,19 @@ case "$1" in
         boundary closed
         q power-key return
         ;;
+    hostname)
+        boundary closed
+        q close-windows select-cd open select-earlier open wait-stopped preferences toggle-https close-preferences
+        q preferences screen
+        cp scratch/classic/check.png scratch/classic/original-ca.png
+        q cancel-preferences status-window quit-app close-windows select-cd open select-sprout open wait-stopped
+        q preferences host-cancel.home.arpa cancel-preferences preferences export-certificate screen
+        boundary closed
+        echo 'Use the SHA-256 on original-ca.png for hostname-trust. Cancel must preserve that same CA.'
+        ;;
     volume)
         first_launch
+        node tools/classic-log-test.mjs --binary
         mode http
         q status-window preferences stop-server toggle-bearer set-token toggle-server
         mode http-bearer
@@ -271,7 +293,7 @@ case "$1" in
         mode http-bearer
         setup_tls
         ;;
-    trust|volume-trust|clock-trust|dialog-trust)
+    trust|volume-trust|clock-trust|dialog-trust|hostname-trust)
         # Compare the public root against the independently read display.
         test "${#2}" -eq 64
         ssl=${OPENSSL_PREFIX:-/opt/homebrew/opt/openssl}
@@ -279,8 +301,9 @@ case "$1" in
            -lssl -lcrypto -o scratch/classic/check-ca
         q close-preferences toggle-server
         export NODE_EXTRA_CA_CERTS="$run/ca.crt"
-        scratch/classic/check-ca "$2" > "$NODE_EXTRA_CA_CERTS"
-        if [ "$1" = clock-trust ] || [ "$1" = dialog-trust ]; then
+        host=$(node --input-type=module -e 'import {hostname} from "./tools/classic-profile.mjs";console.log(hostname)')
+        scratch/classic/check-ca "$2" "$host" > "$NODE_EXTRA_CA_CERTS"
+        if [ "$1" = hostname-trust ] || [ "$1" = clock-trust ] || [ "$1" = dialog-trust ]; then
             export CLASSIC_MCP_LAB_MODE=https
             node tools/classic-sdk.mjs
             boundary live
@@ -354,7 +377,7 @@ case "$1" in
         boundary closed
         q power-key return
         ;;
-    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | appearance | updates | volume | volume-trust SHA256 | bad-clock | screen | dialog | dialog-trust SHA256' >&2; exit 2 ;;
+    *) echo 'Usage: tools/classic-suite.sh first | trust SHA256 | second | third | appearance | updates | volume | volume-trust SHA256 | hostname | hostname-trust SHA256 | bad-clock | screen | dialog | dialog-trust SHA256' >&2; exit 2 ;;
 esac
 if [ "$1" = appearance ]; then echo 'PASS Appearance suite'
 elif "$volume"; then echo "PASS volume suite phase $1"

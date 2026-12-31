@@ -1,4 +1,4 @@
-#include "classic.h"
+#include "profile.h"
 #include <monocypher.h>
 #include <string.h>
 
@@ -10,6 +10,34 @@ static uint8_t failures[256];
 void clear_failures(void) {
     memset(last, 0, sizeof last);
     memset(failures, 0, sizeof failures);
+}
+
+/* Bounded ASCII DNS names only, never a URL, address literal, wildcard,
+   port, search-domain abbreviation or embedded NUL. Keep the on-disk
+   spelling canonical so a case-only edit never replaces a certificate. */
+bool parse_hostname(char dest[HostChars + 1], const char *src, size_t length) {
+    if (!src || !length || length > HostChars)
+        return false;
+    char name[HostChars + 1] = {0};
+    size_t label = 0;
+    for (size_t i = 0; i < length; ++i) {
+        unsigned char ch = src[i];
+        if (ch >= 'A' && ch <= 'Z')
+            ch += 'a' - 'A';
+        if (ch == '.') {
+            if (i == label || name[i - 1] == '-')
+                return false;
+            label = i + 1;
+        } else if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+                     (ch == '-' && i != label)))
+            return false;
+        name[i] = ch;
+    }
+    if (!label || label == length || name[length - 1] == '-' ||
+        name[label] < 'a' || name[label] > 'z' || !strcmp(name + label, "localhost"))
+        return false;
+    memcpy(dest, name, sizeof name);
+    return true;
 }
 
 uint16_t parse_port(const char *s, size_t length) {
@@ -66,6 +94,32 @@ bool decode_options(Options *dest, uint32_t version, uint8_t transport, uint8_t 
         *dest = next;
     crypto_wipe(&next, sizeof next);
     return ok;
+}
+
+bool check_profile(Profile *p, size_t bytes) {
+    if (bytes != sizeof *p && bytes != LegacyBytes)
+        return false;
+    const uint8_t *raw = (const uint8_t *)p;
+    size_t payload = bytes - sizeof p->checksum;
+    uint8_t digest[32];
+    crypto_blake2b(digest, sizeof digest, raw, payload);
+    bool keys = p->keyLen != 0;
+    if (crypto_verify32(digest, raw + payload) || p->keyLen > sizeof p->secret ||
+        p->rootLen > sizeof p->root || p->certLen > sizeof p->cert ||
+        (p->rootLen != 0) != keys || (p->certLen != 0) != keys ||
+        !decode_options(NULL, p->version, p->transport, p->auth, p->token, keys))
+        return false;
+    if (bytes == LegacyBytes) {
+        /* The original certificate was issued to this exact name. */
+        memset(p->hostname, 0, sizeof p->hostname);
+        if (keys)
+            strcpy(p->hostname, "pink-mac.home.arpa");
+    }
+    char name[HostChars + 1] = {0};
+    if (p->hostname[HostChars] || ((keys || p->hostname[0]) &&
+        !parse_hostname(name, p->hostname, strlen(p->hostname))))
+        return false;
+    return !memcmp(name, p->hostname, sizeof name);
 }
 
 int check_authorization(const char *value, uint32_t now, uint32_t peer) {

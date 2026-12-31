@@ -1,6 +1,7 @@
 #include "secure.h"
 #include "identity.h"
-#include "classic.h"
+#include "profile.h"
+#include <zlib.h>
 #include "updates.h"
 #include <monocypher.h>
 #include <stdio.h>
@@ -68,13 +69,6 @@ struct tm *mbedtls_platform_gmtime_r(const mbedtls_time_t *t, struct tm *out) {
     return out;
 }
 
-typedef struct {
-    uint32_t version;
-    uint16_t rootLen, certLen, keyLen;
-    uint8_t transport, auth;
-    char token[32];
-    uint8_t next[sizeof seed], root[768], cert[768], secret[256], checksum[32];
-} Profile;
 static Profile profile, scratchProfile;
 static int16_t volume;
 static int32_t folder;
@@ -99,18 +93,10 @@ static int load_bytes(FSSpec *path, Profile *out) {
     if (FSpOpenDF(path, fsRdPerm, &fd))
         return NoState;
     int32_t n = 0;
-    bool ok = !GetEOF(fd, &n) && n == sizeof *out && !FSRead(fd, &n, out) && n == sizeof *out;
-    if (FSClose(fd) || !ok)
-        return NoState;
-    uint8_t digest[32];
-    crypto_blake2b(digest, 32, (uint8_t *)out, offsetof(Profile, checksum));
-    bool keys = out->keyLen != 0;
-    if (crypto_verify32(digest, out->checksum) || out->keyLen > sizeof out->secret ||
-        out->rootLen > sizeof out->root || out->certLen > sizeof out->cert ||
-        (out->rootLen != 0) != keys || (out->certLen != 0) != keys ||
-        !decode_options(NULL, out->version, out->transport, out->auth, out->token, keys))
-        return NoState;
-    return 0;
+    bool ok = !GetEOF(fd, &n) && (n == sizeof *out || n == LegacyBytes);
+    int32_t length = n;
+    ok = ok && !FSRead(fd, &n, out) && n == length;
+    return FSClose(fd) || !ok || !check_profile(out, length) ? NoState : 0;
 }
 
 bool stored_keys(void) {
@@ -129,15 +115,20 @@ int load_options(void) {
     crypto_wipe(&profile, sizeof profile);
     crypto_wipe(&options, sizeof options);
     if (e == fnfErr) {
+        uint8_t hardware[6];
+        if (local_hardware(hardware))
+            snprintf(options.hostname, sizeof options.hostname, "sprout-%08lx.home.arpa",
+                     (unsigned long)crc32(0, hardware, sizeof hardware));
         options.port = DefaultPort;
         return 0; /* only a new installation gets the factory defaults */
     }
     if (e || load_bytes(&file, &profile))
         return NoState;
-    return decode_options(&options, profile.version, profile.transport, profile.auth, profile.token,
-                          stored_keys())
-               ? 0
-               : NoState;
+    if (!decode_options(&options, profile.version, profile.transport, profile.auth, profile.token,
+                        stored_keys()))
+        return NoState;
+    memcpy(options.hostname, profile.hostname, sizeof options.hostname);
+    return 0;
 }
 static int write_bytes(FSSpec *dest, void *bytes, int32_t length) {
     int16_t fd;
@@ -183,6 +174,9 @@ static int persist(void) {
 int save_options(const Options *next) {
     if (!valid_options(next) || (next->https && !has_certificate()) || remote_consent())
         return NoState;
+    if (stored_keys() && memcmp(next->hostname, profile.hostname, sizeof profile.hostname))
+        return NoState; /* Never save a name that differs from the certificate. */
+    memcpy(profile.hostname, next->hostname, sizeof profile.hostname);
     profile.version = profile_version(next->port, next->autoStart);
     profile.transport = next->https ? 'S' : 'H';
     profile.auth = next->bearer ? 'B' : 'N';
@@ -265,8 +259,10 @@ static int certificate(mbedtls_pk_context *root, bool ca, uint8_t *out, uint16_t
     date_string(epoch + 365u * 86400, until);
     if (!e)
         e = mbedtls_x509write_crt_set_issuer_name(&w, issuerName);
+    char subject[HostChars + 4];
+    snprintf(subject, sizeof subject, "CN=%s", profile.hostname);
     if (!e)
-        e = mbedtls_x509write_crt_set_subject_name(&w, ca ? issuerName : "CN=" CLASSIC_HOST);
+        e = mbedtls_x509write_crt_set_subject_name(&w, ca ? issuerName : subject);
     if (!e)
         e = mbedtls_x509write_crt_set_validity(&w, from, until);
     if (!e)
@@ -276,13 +272,12 @@ static int certificate(mbedtls_pk_context *root, bool ca, uint8_t *out, uint16_t
                                                        : MBEDTLS_X509_KU_DIGITAL_SIGNATURE);
     if (!e && !ca) {
         /* DER GeneralNames containing one dNSName. The address can change. */
-        static const uint8_t san[] = {0x30, 2 + sizeof(CLASSIC_HOST) - 1, 0x82, sizeof(CLASSIC_HOST) - 1};
-        uint8_t dns[sizeof san + sizeof(CLASSIC_HOST) - 1];
-        memcpy(dns, san, sizeof san);
-        memcpy(dns + sizeof san, CLASSIC_HOST, sizeof(CLASSIC_HOST) - 1);
+        size_t n = strlen(profile.hostname);
+        uint8_t dns[4 + HostChars] = {0x30, (uint8_t)(n + 2), 0x82, (uint8_t)n};
+        memcpy(dns + 4, profile.hostname, n);
         e = mbedtls_x509write_crt_set_extension(&w, MBEDTLS_OID_SUBJECT_ALT_NAME,
                                                 MBEDTLS_OID_SIZE(MBEDTLS_OID_SUBJECT_ALT_NAME), 0, dns,
-                                                sizeof dns);
+                                                n + 4);
     }
     if (!e) {
         int n = mbedtls_x509write_crt_der(&w, out, 768);
@@ -297,6 +292,19 @@ static int certificate(mbedtls_pk_context *root, bool ca, uint8_t *out, uint16_t
     return e;
 }
 static int issue(void) {
+    /* A Mac first launched without an Ethernet address still gets its own
+       persistent name. Never regenerate it on DHCP changes or key renewal. */
+    if (!options.hostname[0]) {
+        uint8_t id[4];
+        int err = psa_generate_random(id, sizeof id);
+        if (err)
+            return err;
+        char suffix[9];
+        encode(id, sizeof id, suffix);
+        snprintf(options.hostname, sizeof options.hostname, "sprout-%s.home.arpa", suffix);
+    }
+    if (!parse_hostname(profile.hostname, options.hostname, strlen(options.hostname)))
+        return NoState;
     mbedtls_pk_context ca;
     mbedtls_pk_init(&ca);
     int e = new_key(&ca);
@@ -390,7 +398,7 @@ int load_identity(void) {
     uint32_t flags = 0;
     snprintf(certificate_end, sizeof certificate_end, "%04d-%02d-%02d", server.valid_to.year,
              server.valid_to.mon, server.valid_to.day);
-    if (mbedtls_x509_crt_verify(&server, &issuer, NULL, CLASSIC_HOST, &flags, NULL, NULL) || flags) {
+    if (mbedtls_x509_crt_verify(&server, &issuer, NULL, options.hostname, &flags, NULL, NULL) || flags) {
         if (flags == MBEDTLS_X509_BADCERT_EXPIRED)
             return ExpiredCertificate;
         if (flags == MBEDTLS_X509_BADCERT_FUTURE)

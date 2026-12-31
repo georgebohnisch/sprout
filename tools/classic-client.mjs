@@ -42,6 +42,8 @@ export function modeOptions(lab, choice) {
   const mode=choice??(lab ? process.env.CLASSIC_MCP_LAB_MODE||'http' : 'https-bearer');
   if(!['http','http-bearer','https','https-bearer'].includes(mode)) throw new Error('Invalid server mode');
   const encrypted=mode.startsWith('https');
+  if(encrypted && !lab && !process.env.SPROUT_HOST)
+    throw new Error('Set SPROUT_HOST to the HTTPS host name in Sprout Preferences.');
   if(lab && !['19862','60443'].includes(port)) throw new Error('Unexpected lab port');
   const endpoint=new URL((encrypted?'https':'http')+'://'+hostname+':'+port+'/mcp');
   return {mode,endpoint,encrypted,token:mode.endsWith('-bearer')};

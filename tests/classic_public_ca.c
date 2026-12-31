@@ -29,7 +29,7 @@ static int verify(int valid, X509_STORE_CTX *store) {
     return 0;
 }
 int main(int argc, char **argv) {
-    if (argc != 2 || strlen(argv[1]) != 64)
+    if (argc != 3 || strlen(argv[1]) != 64)
         return 2;
     expected = argv[1];
     alarm(12);
@@ -39,8 +39,8 @@ int main(int argc, char **argv) {
     SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, verify);
     BIO *io = BIO_new_ssl_connect(ctx);
     SSL *ssl = NULL;
-    if (!io || !BIO_get_ssl(io, &ssl) || !SSL_set_tlsext_host_name(ssl, "pink-mac.home.arpa") ||
-        !set_hostname(ssl, "pink-mac.home.arpa") || !BIO_set_conn_hostname(io, "127.0.0.1:19862"))
+    if (!io || !BIO_get_ssl(io, &ssl) || !SSL_set_tlsext_host_name(ssl, argv[2]) ||
+        !set_hostname(ssl, argv[2]) || !BIO_set_conn_hostname(io, "127.0.0.1:19862"))
         return 4;
     int failed = BIO_do_connect(io) <= 0;
     BIO_free_all(io);

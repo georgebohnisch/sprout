@@ -2,7 +2,13 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {lstatSync, readFileSync} from 'node:fs';
 
-export const hostname = 'pink-mac.home.arpa';
+// Fixed, synthetic QEMU NIC. Clients supply the name displayed on their own Mac.
+const lab = process.env.NATIVE_CLASSIC === '1' || process.argv[3] === '--lab';
+export const hostname = (lab ? process.env.CLASSIC_MCP_LAB_HOST ?? 'sprout-1b97117c.home.arpa'
+                             : process.env.SPROUT_HOST ?? 'sprout.invalid').toLowerCase();
+if (hostname.length>31 || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$/.test(hostname) ||
+    hostname.endsWith('.localhost') || /[^a-z0-9.-]/.test(hostname))
+  throw new Error('Use only the DNS name displayed in Sprout Preferences');
 // Keep the lab forward explicit even if the user's shell targets a custom port.
 const clientPort = process.env.NATIVE_CLASSIC === '1' ? undefined : process.env.SPROUT_PORT;
 export const port = clientPort ?? process.env.CLASSIC_MCP_PORT ?? '19862';

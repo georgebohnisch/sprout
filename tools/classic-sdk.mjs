@@ -26,6 +26,22 @@ try{
   assert.equal(info.version,appVersion);
   const {tools}=await client.listTools();
   checkCatalog(tools);
+  const catalog=new Map(tools.map(t=>[t.name,t]));
+  const external=['menu_select','mouse_move','click','mouse_drag','key_press','type_text',
+    'launch_app','activate_app','quit_app','send_appleevent','open_document','execute_applescript','click_control'];
+  for(const {name,annotations:a} of tools){
+    assert.equal(a.openWorldHint,external.includes(name),name);
+    if(a.readOnlyHint)assert.ok(!a.destructiveHint&&!a.openWorldHint,name);
+    if(['launch_app','open_document','execute_applescript'].includes(name))assert.equal(a.destructiveHint,true);
+  }
+  assert.equal(catalog.get('set_clipboard').annotations.idempotentHint,true);
+  for(const [name,field,pattern] of [
+    ['screenshot','since',/signature/i],['screenshot','step',/pixel/],
+    ['wait_for_screen_change','max_width',/width/],['wait_for_file','stable_ms',/timeout_ms/],
+    ['wait_for_volume','previous_names',/get_volumes/],['upload_file','total',/decoded/],
+    ['download_file','offset',/byte/i],['list_resources','offset',/entry/i]
+  ])assert.match(catalog.get(name).inputSchema.properties[field].description,pattern);
+  console.log('PASS',mode,'MCP annotations for all 57 tools and field descriptions');
   for(const name of ['list_extensions','list_control_panels','list_scripting_additions','list_fonts']){
     const tool=tools.find(t=>t.name===name);
     assert.ok(tool.annotations.readOnlyHint && !tool.annotations.destructiveHint);
@@ -33,7 +49,9 @@ try{
     assert.deepEqual(schema.required,[]);
     assert.deepEqual(Object.keys(schema.properties),['name','detailed','offset','limit']);
     assert.equal(schema.additionalProperties,false);
-    assert.deepEqual(schema.properties.detailed,{type:'boolean',default:false});
+    assert.equal(schema.properties.detailed.type,'boolean');
+    assert.equal(schema.properties.detailed.default,false);
+    assert.match(schema.properties.detailed.description,/metadata/);
     assert.equal(schema.properties.name.maxLength,name==='list_fonts'?255:31);
     assert.equal(schema.properties.limit.maximum,32);
   }

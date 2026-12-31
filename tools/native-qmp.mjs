@@ -70,6 +70,13 @@ try {
       }
       continue;
     }
+    if (classic && /^host-[a-z0-9.-]{0,32}$/.test(action)) {
+      await key('meta_l','p');
+      await key('tab'); // Port to Host name, select the complete value
+      if(action.length===5)await key('backspace');
+      for(const ch of action.slice(5))await key(ch==='.'?'dot':ch==='-'?'minus':ch);
+      continue;
+    }
     if (classic && /^port-[0-9a-z]{0,7}$/.test(action)) {
       await key('meta_l','p'); // select the native Port field
       if(action.length===5)await key('backspace');

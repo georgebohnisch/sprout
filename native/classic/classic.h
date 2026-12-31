@@ -6,6 +6,7 @@
 enum {
     DefaultPort = 19862,
     TokenChars = 32,
+    HostChars = 31,
     SeedBytes = 256,
     NoEntropy = -200,
     NoState = -202,
@@ -19,6 +20,7 @@ typedef struct {
     uint16_t port;
     char token[TokenChars + 1];
     bool autoStart;
+    char hostname[HostChars + 1];
 } Options;
 extern Options options;
 extern char fingerprint[65], certificate_end[16];
@@ -34,6 +36,8 @@ bool valid_options(const Options *value);
 bool decode_options(Options *dest, uint32_t version, uint8_t transport, uint8_t auth,
                     const char token[TokenChars], bool keys);
 bool lan_address(char *out);
+bool local_hardware(uint8_t address[6]);
+bool parse_hostname(char dest[HostChars + 1], const char *src, size_t length);
 void clear_failures(void);
 int save_options(const Options *value);
 int generate_token(char *token);

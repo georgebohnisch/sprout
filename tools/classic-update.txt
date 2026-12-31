@@ -2,6 +2,10 @@ Sprout @CLASSIC_VERSION@ for PowerPC Macs
 
 Sprout checks menu shortcuts and reports how much text it sends. Tool errors now identify invalid arguments.
 
+Choose the HTTPS host name in Preferences. Clients receive clearer tool and argument descriptions.
+
+The Request Log keeps transfer details and omits uploaded file data.
+
 Screenshots preserve the Mac's palette in 256-color mode.
 
 Connections stay open longer between requests. A disconnected client no longer cancels an upload.

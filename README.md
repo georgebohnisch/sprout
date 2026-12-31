@@ -31,7 +31,7 @@ You can use **Appearance** and [Updates](docs/sprout-software-update.png) while 
 | Option | Default | How it works |
 | --- | --- | --- |
 | Port | 19862 | Enter 1–65535 in decimal. A busy port fails visibly. Update your client to match. |
-| Use HTTPS | Off | Export the public CA and verify its fingerprint on each client. Only the selected transport listens. |
+| Use HTTPS | Off | Use the suggested **Host name** or enter your own while stopped. Export the public CA and verify its fingerprint. |
 | Require bearer token | Off | Use **Show** to read the token and **New Token** to replace it. Send it in the Authorization header on every request. HTTP exposes tokens to observers. |
 | Launch at startup | Off | Puts an alias in Startup Items so Finder opens Sprout when the Mac starts. |
 | Start server on launch | Off | Starts listening with the saved settings each time Sprout opens. |
@@ -50,11 +50,11 @@ Click **Show Log** or choose **Window → Request Log** (Command-2) to see the t
 
 ![Request Log with a failed read_text call selected above several successful requests](docs/classic-log.png)
 
-Double-click a row or click **View Request** to see the indented, syntax-highlighted JSON. Failed requests open on the [error message](docs/sprout.md#inspect-a-failure). Click **Request** to see the saved body, as shown here for a missing file. Select text and press Command-C to copy it with indentation. **Copy All** copies the full saved request with its original spacing.
+Double-click a row or click **View Request** to see the indented, syntax-highlighted JSON. Failed requests open on the [error message](docs/sprout.md#inspect-a-failure). Click **Request** to see the saved body, as shown here for a missing file. Select text and press Command-C to copy it with indentation. **Copy All** copies the saved JSON.
 
 ![Request Detail showing formatted JSON with the missing file path highlighted in green](docs/sprout-request-detail.png)
 
-**Log storage.** Sprout saves accepted request bodies in plaintext in the Mac’s Preferences folder, even when the log window is hidden. They can contain uploads, typed text and AppleScript source. Sprout excludes HTTP headers and rejected request bodies. Entries persist until you confirm **Clear Log**. [Privacy and recovery](docs/sprout.md#log-storage-and-recovery)
+**Log storage.** Sprout saves accepted request bodies in plaintext in the Mac’s Preferences folder, even when the log window is hidden. For `upload_file`, Sprout saves transfer details and replaces the file data with `[binary data omitted]`. Typed text, clipboard writes and AppleScript source can still appear. HTTP headers, rejected bodies and binary responses stay out of the log. Entries persist until you confirm **Clear Log**. [Privacy and recovery](docs/sprout.md#log-storage-and-recovery)
 
 ## Connect a local client
 
@@ -65,7 +65,7 @@ claude mcp add --transport http sprout http://192.0.2.9:19862/mcp
 codex mcp add sprout --url http://192.0.2.9:19862/mcp
 ```
 
-For HTTPS, export `Sprout.pem` in Preferences and follow [the client trust instructions](docs/sprout.md#client-trust) before connecting. Use the displayed DNS name and verify the public CA independently. No client certificate is required. For bearer mode, supply the token privately. See [Claude Code JSON, Codex and Windows examples](docs/sprout.md#connection-examples). Omit Authorization completely in anonymous mode.
+For HTTPS, export `Sprout.pem` in Preferences and follow [the client trust instructions](docs/sprout.md#client-trust) before connecting. Map the displayed host name to the Mac’s IP and verify the public CA independently. No client certificate is required. For bearer mode, supply the token privately. See [Claude Code JSON, Codex and Windows examples](docs/sprout.md#connection-examples). Omit Authorization completely in anonymous mode.
 
 The QEMU tests use the official TypeScript MCP client. CLI examples describe configuration and do not establish desktop or cloud connector support. A cloud-only connector cannot directly reach this private listener.
 
@@ -81,7 +81,7 @@ For example, a client can call `screenshot` with `{"max_width":320,"color":"inde
 
 ## Tools
 
-Each server URL controls one Mac. The names below match `tools/list`. The [native descriptors](native/kit/schema.c) specify the exact inputs. Clients can add their own namespace.
+Each server URL controls one Mac. The names below match `tools/list`. The [tool schemas](native/kit/schema.c) explain sampling, timing, and transfer units. MCP annotations distinguish local queries from actions that can drive other apps. Clients can add their own namespace.
 
 ### Mac and session
 

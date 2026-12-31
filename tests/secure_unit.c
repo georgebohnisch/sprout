@@ -11,6 +11,9 @@ static size_t used;
 static Exchange x;
 #ifdef CLASSIC_MCP
 #include "classic.h"
+#include "profile.h"
+#include <monocypher.h>
+#define TEST_HOST "orchard.home.arpa"
 #include "journal.h"
 #include "lan.h"
 #include "terminology.h"
@@ -33,7 +36,7 @@ static size_t dictionary_size;
 
 #include "../native/inet.h"
 #define SAMPLE_TOKEN "00112233445566778899aabbccddeeff"
-Options options = {.https = true, .bearer = true, .port = DefaultPort, .token = SAMPLE_TOKEN};
+Options options = {.https = true, .bearer = true, .port = DefaultPort, .token = SAMPLE_TOKEN, .hostname = TEST_HOST};
 static const char *credential = "Authorization: Bearer " SAMPLE_TOKEN "\r\n";
 static uint32_t tick = 100;
 const char *bound_ip(void) {
@@ -79,6 +82,14 @@ void run_tool(Call *c, Output *out) {
         network_info(out);
         return;
     }
+    if (c->id == T_Upload) {
+        assert(kit_live() && !strcmp(c->s[Data], "YWJjZA=="));
+        if (c->n[Overwrite])
+            error_result(out, "Synthetic transfer failure");
+        else
+            text_result(out, "sent", 4, false);
+        return;
+    }
     if (c->id == T_WaitVolume) {
         assert(kit_live());
         wait_for_volume(c, out);
@@ -117,7 +128,7 @@ static int post_host(const char *body, const char *headers, const char *host) {
 }
 static int post(const char *body, const char *headers) {
 #ifdef CLASSIC_MCP
-    return post_host(body, headers, CLASSIC_HOST ":19862");
+    return post_host(body, headers, TEST_HOST ":19862");
 #else
     return post_host(body, headers, LAB_AUTHORITY);
 #endif
@@ -398,6 +409,41 @@ static void test_inventory(void) {
         scan_error = 0;
     }
     puts("PASS 28 inventory cases, 13 version record checks, exact names, pages, lazy details and errors");
+}
+
+static void test_upload_summary(void) {
+    assert(activity_clear());
+    /* Escaped key, escaped base64 and escaped quote in the transfer path.
+       The tool must still receive its full value, including on failure. */
+    for (int failed = 0; failed < 2; failed++) {
+        char sample[512];
+        snprintf(sample, sizeof sample,
+                 "{\"jsonrpc\":\"2.0\",\"id\":\"up\",\"method\":\"tools/call\","
+                 "\"params\":{\"name\":\"upload_file\",\"arguments\":{"
+                 "\"d\\u0061ta\":\"YWJj\\u005aA==\",\"filename\":\"test.bin\","
+                 "\"path\":\"Disk:A\\\"B\",\"offset\":4,\"total\":8,"
+                 "\"macbinary\":false,\"overwrite\":%s}}}", failed ? "true" : "false");
+        assert(post(sample, LEGACY) == 200);
+        activity_close();
+        activity_open();
+        const LogRow *row = latest();
+        assert(row && row->kind == LogToolBase + T_Upload && row->bytes == strlen(sample));
+        assert(row->result == (failed ? LogError : LogOK));
+        assert(row->stored && row->stored < sizeof sample);
+        assert(activity_read(failed, 0, sample, row->stored));
+        sample[row->stored] = 0;
+        assert(!strstr(sample, "YWJj") && strstr(sample, "[binary data omitted]"));
+        yyjson_doc *doc = yyjson_read(sample, row->stored, 0);
+        assert(doc);
+        yyjson_val *args = yyjson_obj_get(yyjson_obj_get(yyjson_doc_get_root(doc), "params"), "arguments");
+        assert(yyjson_equals_str(yyjson_obj_get(args, "path"), "Disk:A\"B"));
+        assert(yyjson_get_uint(yyjson_obj_get(args, "offset")) == 4);
+        assert(yyjson_get_uint(yyjson_obj_get(args, "total")) == 8);
+        assert(yyjson_is_false(yyjson_obj_get(args, "macbinary")));
+        yyjson_doc_free(doc);
+    }
+    assert(activity_clear());
+    puts("PASS upload bytes intact at dispatch, binary omitted on success, failure and journal reopen");
 }
 
 static void test_activity(void) {
@@ -755,29 +801,54 @@ int main(void) {
     for (unsigned j = 0; j < sizeof bad / sizeof *bad; ++j)
         assert(parse_port(bad[j], strlen(bad[j])) == 0);
     puts("PASS port range, canonical decimals and profile round trips in all four modes");
+    char dns[HostChars + 1];
+    assert(parse_hostname(dns, "Orchard.HOME.Arpa", strlen(TEST_HOST)) && !strcmp(dns, TEST_HOST));
+    const char *longest = "123456789012345678901.home.arpa";
+    assert(strlen(longest) == HostChars && parse_hostname(dns, longest, HostChars));
+    assert(!parse_hostname(dns, "a.b\0c", 5));
+    const char *badName[] = {"", "-x.home", "x-.home", ".home", "a..b", "a.b.", "a.b:443",
+        "a.b/mcp", " x.y", "a.b ", "a._b", "a.\xff", "a.localhost", "localhost", "a", "*.home",
+        "10.0.2.15", "https://a.b", "a@b.c", "a.123", "a.b\r\n", "1234567890123456789012.home.arpa"};
+    for (unsigned j = 0; j < sizeof badName / sizeof badName[0]; ++j)
+        assert(!parse_hostname(dns, badName[j], strlen(badName[j])));
+    Profile saved = {.version = profile_version(60443, true), .auth = 'B', .transport = 'S',
+                     .rootLen = 1, .certLen = 1, .keyLen = 1, .token = SAMPLE_TOKEN};
+    crypto_blake2b((uint8_t *)saved.hostname, 32, (const uint8_t *)&saved, LegacyBytes - 32);
+    assert(!check_profile(&saved, LegacyBytes - 1));
+    assert(check_profile(&saved, LegacyBytes) && !strcmp(saved.hostname, "pink-mac.home.arpa"));
+    assert(saved.version == profile_version(60443, true) && !memcmp(saved.token, SAMPLE_TOKEN, TokenChars));
+    assert(parse_hostname(saved.hostname, TEST_HOST, strlen(TEST_HOST)));
+    crypto_blake2b(saved.checksum, 32, (const uint8_t *)&saved, offsetof(Profile, checksum));
+    assert(check_profile(&saved, sizeof saved));
+    assert(!check_profile(&saved, LegacyBytes));
+    saved.hostname[0] = '-';
+    assert(!check_profile(&saved, sizeof saved));
+    crypto_blake2b(saved.checksum, 32, (const uint8_t *)&saved, offsetof(Profile, checksum));
+    assert(!check_profile(&saved, sizeof saved));
+    puts("PASS hostname syntax, case folding, legacy identity, corrupt and malformed profiles");
     puts("PASS legacy protected settings, all four new modes and fail-closed decoding");
     const char *valid = credential;
     assert(post(PING, LEGACY "aUthorization: Bearer bogus\r\n") == 400);
     assert(post(PING, LEGACY "Origin: null\r\n") == 403);
     credential = "";
-    options = (Options){.port = DefaultPort};
+    options = (Options){.port = DefaultPort, .hostname = TEST_HOST};
     options.port = 60443;
-    const char *badHost[] = {CLASSIC_HOST, CLASSIC_HOST ":19862", "10.0.2.15:60443:80",
-                             "10.0.2.15:060443", CLASSIC_HOST ":+60443", "10.0.2.15:60443,foo"};
+    const char *badHost[] = {"pink-mac.home.arpa:60443", "alias.home.arpa:60443", TEST_HOST, TEST_HOST ":19862", "10.0.2.15:60443:80",
+                             "10.0.2.15:060443", TEST_HOST ":+60443", "10.0.2.15:60443,foo"};
     for (unsigned i = 0; i < sizeof badHost / sizeof *badHost; ++i)
         assert(post_host(PING, LEGACY, badHost[i]) == 403);
     const char *probe = "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}";
-    assert(post_host(probe, LEGACY, CLASSIC_HOST ":60443") == 200);
+    assert(post_host(probe, LEGACY, TEST_HOST ":60443") == 200);
     assert(post_host(probe, LEGACY, "10.0.2.15:60443") == 200);
-    assert(post_host(probe, LEGACY "Host: " CLASSIC_HOST ":60443\r\n", CLASSIC_HOST ":60443") == 400);
+    assert(post_host(probe, LEGACY "Host: " TEST_HOST ":60443\r\n", TEST_HOST ":60443") == 400);
     options.port = 80;
     assert(post_host(probe, LEGACY, "10.0.2.15") == 200);
     options.https = true;
     assert(post_host(probe, LEGACY, "10.0.2.15") == 403);
     options.port = 443;
-    assert(post_host(probe, LEGACY, CLASSIC_HOST) == 200);
+    assert(post_host(probe, LEGACY, TEST_HOST) == 200);
     options.https = false;
-    assert(post_host(probe, LEGACY, CLASSIC_HOST) == 403);
+    assert(post_host(probe, LEGACY, TEST_HOST) == 403);
     options.port = DefaultPort;
     puts("PASS exact Host port, duplicate and ambiguous ports, HTTP 80 / HTTPS 443 omission");
     const char *discovery = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
@@ -788,7 +859,7 @@ int main(void) {
     consent = false;
     assert(post(discovery, LEGACY) == 403);
     consent = true;
-    options = (Options){.https = true, .bearer = true, .port = DefaultPort, .token = SAMPLE_TOKEN};
+    options = (Options){.https = true, .bearer = true, .port = DefaultPort, .token = SAMPLE_TOKEN, .hostname = TEST_HOST};
     assert(post(discovery, LEGACY) == 401);
     assert(post(PING, LEGACY "Authorization: Bearer bogus\r\n") == 401);
     assert(post(PING, LEGACY "Authorization: Bearer  " SAMPLE_TOKEN "\r\n") == 401);
@@ -989,6 +1060,29 @@ int main(void) {
         assert(tool_id(name) == (enum ToolID)i && !strstr(tools[i].name, "classic_mac_"));
     }
     printf("PASS all %d short names match dispatch, protocol ping separate, stale names rejected\n", published_count);
+#ifdef CLASSIC_MCP
+    int hints = 0;
+    size_t idx, count;
+    yyjson_val *entry;
+    yyjson_arr_foreach(listing, idx, count, entry) {
+        yyjson_val *annotations = yyjson_obj_get(entry, "annotations");
+        int id = tool_id(yyjson_obj_get(entry, "name"));
+        assert(yyjson_is_bool(yyjson_obj_get(annotations, "openWorldHint")));
+        bool external = yyjson_get_bool(yyjson_obj_get(annotations, "openWorldHint"));
+        if (external)
+            hints++;
+        assert(!external || !tools[id].read);
+        if (id == T_Launch || id == T_OpenDocument || id == T_ExecuteScript)
+            assert(external && yyjson_is_true(yyjson_obj_get(annotations, "destructiveHint")));
+        yyjson_val *props = yyjson_obj_get(yyjson_obj_get(entry, "inputSchema"), "properties");
+        const char *arg = id == T_Screen ? "since" : id == T_WaitFile ? "stable_ms" :
+                          id == T_WaitVolume ? "previous_names" : id == T_Upload ? "total" : NULL;
+        if (arg)
+            assert(yyjson_is_str(yyjson_obj_get(yyjson_obj_get(props, arg), "description")));
+    }
+    assert(hints == 13);
+    printf("PASS tool annotations and argument descriptions (%zu bytes)\n", used);
+#endif
     yyjson_doc_free(catalog);
 #ifdef CLASSIC_MCP
     assert(log_stats.count == valid_count + sizeof invalid / sizeof invalid[0] + 1 &&
@@ -997,6 +1091,7 @@ int main(void) {
     test_volume();
     test_dictionary();
     test_inventory();
+    test_upload_summary();
     test_activity();
     test_bodies();
     test_recovery();

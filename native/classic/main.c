@@ -19,7 +19,7 @@ void reset_keys(void) {
     panel.phase = panel.problem ? SetupFailure : AskControl;
 }
 
-int prepare_keys(bool replace) {
+int prepare_keys(const char *replace) {
     if (panel.phase == Serving || (!replace && panel.phase == SetupFailure))
         return NoState;
     if (!replace && has_certificate())
@@ -34,6 +34,7 @@ int prepare_keys(bool replace) {
         secure_teardown();
         options = saved;
         crypto_wipe(&saved, sizeof saved);
+        memcpy(options.hostname, replace, sizeof options.hostname);
     }
     int err = secure_setup();
     if (first) {

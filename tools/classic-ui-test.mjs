@@ -16,7 +16,12 @@ const {client,close}=await connect(labProfile(),'127.0.0.1',true,undefined,
   record=>exchanges.push(record));
 const successes=new Set();
 const call=async (name,args={},error=false)=>{
-  const r=await client.callTool({name,arguments:args});
+  let r;
+  try {
+    r=await client.callTool({name,arguments:args});
+  } catch (cause) {
+    throw new Error('Guest workflow failed during '+name,{cause});
+  }
   assert.equal(!!r.isError,error,name);
   if(!error)successes.add(name);
   return r.structuredContent??(r.content[0].text??r.content[0]);

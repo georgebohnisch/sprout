@@ -114,14 +114,15 @@ static int parse_headers(Exchange *x, const char *ticket) {
         }
     }
 #ifdef CLASSIC_MCP
-    char local[32], named[32];
+    char local[32], named[HostChars + 7];
     snprintf(local, sizeof local, "%s:%u", bound_ip(), (unsigned)options.port);
-    snprintf(named, sizeof named, "%s:%u", CLASSIC_HOST, (unsigned)options.port);
+    snprintf(named, sizeof named, "%s:%u", options.hostname, (unsigned)options.port);
     /* Standard URL clients omit the port for http:80 and https:443. */
     bool standard = options.port == (options.https ? 443 : 80);
-    if (!fields[Host] ||
-        (!same(fields[Host], named) && strcmp(fields[Host], local) &&
-         !(standard && (same(fields[Host], CLASSIC_HOST) || !strcmp(fields[Host], bound_ip())))))
+    const char *host = fields[Host];
+    if (!host || (strcmp(host, local) && !(standard && !strcmp(host, bound_ip())) &&
+                  !(options.hostname[0] && (same(host, named) ||
+                    (standard && same(host, options.hostname))))))
 #else
     if (!fields[Host] || strcmp(fields[Host], LAB_AUTHORITY))
 #endif

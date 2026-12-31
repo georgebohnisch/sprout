@@ -17,5 +17,5 @@ void refresh_windows(void);
 void window_event(EventRecord *event);
 void primary_action(void);
 void reset_keys(void);
-int prepare_keys(bool replace);
+int prepare_keys(const char *replace);
 #endif
