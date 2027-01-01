@@ -237,7 +237,7 @@ static void test_network(void) {
 }
 
 #include "bridge.h"
-enum { Online, Insert, Eject, Offline, ReadError, Overflow, Cancel };
+enum { Online, Insert, Eject, Offline, ForeignOnline, ReadError, Overflow, Cancel };
 static unsigned scenario, scans;
 static uint32_t elapsed;
 uint32_t TickCount(void) {
@@ -261,8 +261,20 @@ int PBHGetVInfoSync(HParamBlockRec *pb) {
         return -36;
     if (scenario != Overflow && (i > 2 || (i == 2 && scenario == Insert && elapsed < 30)))
         return nsvErr;
-    pb->volumeParam.ioVDrvInfo = (i == 2 && (scenario == Offline || (scenario == Eject && elapsed >= 30))) ? 0 : i;
-    const char *label = i == 1 ? "Disk" : "Test CD";
+    if (i == 2 && (scenario == Offline || (scenario == Eject && elapsed >= 30))) {
+        pb->volumeParam.ioVDrvInfo = 0;
+        pb->volumeParam.ioVDRefNum = 5;
+        pb->volumeParam.ioVFSID = 0;
+    } else if (i == 2 && scenario == ForeignOnline) {
+        pb->volumeParam.ioVDrvInfo = 0;
+        pb->volumeParam.ioVDRefNum = -50;
+        pb->volumeParam.ioVFSID = 0x4146;
+    } else {
+        pb->volumeParam.ioVDrvInfo = i;
+        pb->volumeParam.ioVDRefNum = -32 - i;
+        pb->volumeParam.ioVFSID = 0;
+    }
+    const char *label = i == 1 ? "Disk" : (scenario == ForeignOnline ? "Server" : "Test CD");
     unsigned char *s = pb->volumeParam.ioNamePtr;
     *s = strlen(label);
     memcpy(s + 1, label, *s);
@@ -287,6 +299,7 @@ static void volume_case(unsigned kind, const char *args, const char *expected, u
 static void test_volume(void) {
     volume_case(Online, "{\"name\":\"test cd:\",\"timeout_ms\":0}", "\"path\":\"Test CD:\"", 1);
     volume_case(Offline, "{\"name\":\"Test CD\",\"state\":\"unmounted\"}", "\"path\":null", 1);
+    volume_case(ForeignOnline, "{\"name\":\"Server\",\"timeout_ms\":0}", "\"path\":\"Server:\"", 1);
     volume_case(Insert, "{\"name\":\"Test CD\"}", "\"elapsedMs\":500", 3);
     volume_case(Eject, "{\"name\":\"Test CD\",\"state\":\"unmounted\"}", "\"elapsedMs\":500", 3);
     volume_case(Insert, "{\"previous_names\":[\"disk:\"],\"timeout_ms\":500}", "\"name\":\"Test CD\"", 3);
@@ -301,7 +314,7 @@ static void test_volume(void) {
     volume_case(ReadError, "{\"name\":\"Test CD\",\"state\":\"unmounted\"}", "Mac OS error -36", 1);
     volume_case(Overflow, "{\"name\":\"Missing\",\"state\":\"unmounted\"}", "exceeded 128", 1);
     volume_case(Cancel, "{\"name\":\"Missing\"}", NULL, 1);
-    puts("PASS 12 volume cases including online/offline, deadline, wrap, paced early wakeups, "
+    puts("PASS 13 volume cases including online/offline, foreign AFP, deadline, wrap, paced early wakeups, "
          "ambiguous changes, scan errors and consent withdrawal");
 }
 

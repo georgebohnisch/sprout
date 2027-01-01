@@ -45,7 +45,11 @@ static bool sample(Call *c, char *match, Output *out) {
             error_result(out, "Volume scan exceeded 128 entries");
             return false;
         }
-        if (!pb.volumeParam.ioVDrvInfo)
+        /* Ejected local discs keep an offline queue entry with ioVDrvInfo == 0
+           and ioVDRefNum > 0 (or ioVFSID == 0). Mounted AFP/foreign volumes
+           also report ioVDrvInfo == 0, with ioVDRefNum < 0 and ioVFSID != 0. */
+        if (!pb.volumeParam.ioVDrvInfo &&
+            (pb.volumeParam.ioVDRefNum > 0 || !pb.volumeParam.ioVFSID))
             continue;
         if (!volume[0] || volume[0] > 31 || memchr(volume + 1, 0, volume[0])) {
             error_result(out, "Cannot read mounted volume name");

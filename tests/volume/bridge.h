@@ -9,7 +9,7 @@
 typedef unsigned char Str255[256];
 typedef struct {
     struct {
-        int ioVolIndex, ioVDrvInfo;
+        int ioVolIndex, ioVDrvInfo, ioVDRefNum, ioVFSID;
         unsigned char *ioNamePtr;
     } volumeParam;
 } HParamBlockRec;
