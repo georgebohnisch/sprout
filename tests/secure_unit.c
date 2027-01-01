@@ -32,6 +32,7 @@ static const uint8_t dictionary[] =
     "\000\001" "\002is\000" "=   " "\000\000"
     "\000\001" "TEST" "\000\001" "\002ok\000" "okay" "\000\000";
 static size_t dictionary_size;
+static bool dictionary_dynamic;
 
 
 #include "../native/inet.h"
@@ -74,7 +75,8 @@ void run_tool(Call *c, Output *out) {
     }
     if (c->id == T_Dictionary) {
         assert(kit_live());
-        terminology(dictionary, dictionary_size, c->n[Offset], c->n[Limit], out);
+        terminology(dictionary, dictionary_size, c->n[Offset], c->n[Limit],
+                    dictionary_dynamic, out);
         return;
     }
     if (c->id == T_Network) {
@@ -322,25 +324,31 @@ static void test_dictionary(void) {
     const char *query = "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\","
         "\"params\":{\"name\":\"get_script_dictionary\",\"arguments\":"
         "{\"path\":\"Test:App\",\"limit\":1}}}";
+    dictionary_dynamic = false;
     const size_t size = sizeof dictionary - 1;
     for (dictionary_size = 0; dictionary_size < size; ++dictionary_size) {
         assert(post(query, LEGACY) == 200 && strstr(sink, "\"isError\":true") &&
                !strstr(sink, "entries") && latest()->result == LogError);
     }
-    assert(post(query, LEGACY) == 200 && strstr(sink, "\"nextOffset\":1"));
+    assert(post(query, LEGACY) == 200 && strstr(sink, "\"nextOffset\":1") &&
+           strstr(sink, "\"dynamicTerminology\":false"));
     assert(strstr(sink, "\"parameters\":[\"as\"]") && strstr(sink, "Command echo"));
     yyjson_doc *doc = yyjson_read(sink, used, 0);
     assert(doc);
     yyjson_doc_free(doc);
+    dictionary_dynamic = true;
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\","
                 "\"params\":{\"name\":\"get_script_dictionary\",\"arguments\":"
                 "{\"app\":\"Demo\",\"offset\":1}}}", LEGACY) == 200 &&
-           strstr(sink, "\"properties\":[\"name\"]") && strstr(sink, "\"nextOffset\":null"));
+           strstr(sink, "\"properties\":[\"name\"]") && strstr(sink, "\"nextOffset\":null") &&
+           strstr(sink, "\"dynamicTerminology\":true") &&
+           strstr(sink, "scsz 0x8000"));
+    dictionary_dynamic = false;
     dictionary_size = sizeof dictionary;
     assert(post(query, LEGACY) == 200 && strstr(sink, "\"isError\":true"));
     dictionary_size = MaxTerminology + 1;
     assert(post(query, LEGACY) == 200 && strstr(sink, "\"isError\":true"));
-    printf("PASS dictionary pages, nested records, escaping, %zu truncated lengths, trailing and oversized data\n",
+    printf("PASS dictionary pages, nested records, escaping, dynamic flag, %zu truncated lengths, trailing and oversized data\n",
            size);
     char body[8500];
     snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\","
