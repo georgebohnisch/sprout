@@ -65,6 +65,8 @@ enum { kListen = 1, kDisconnect = 16, kOrderly = 128, kFlow = -3161, kNoData = -
 #endif
 static uint32_t bound_address, bound_mask, client_ip;
 static bool changed, uncertain;
+static uint8_t bound_hardware[6];
+static bool have_hardware;
 static uint32_t unavailable_since;
 uint32_t peer_address(void) { return client_ip; }
 static char ip[32];
@@ -94,14 +96,26 @@ static bool initialized;
 static Endpoint listener;
 static Endpoint outgoing;
 #ifdef CLASSIC_MCP
+static bool has_hardware(const Interface *iface) {
+    return iface->hardwareLength == 6 && iface->hardware && !(iface->hardware[0] & 1) &&
+           memcmp(iface->hardware, "\0\0\0\0\0\0", 6);
+}
+/* A missing DHCP lease is not evidence of a different network. Any
+   confirmed change revokes the original local Start, even if later undone. */
+static bool same_binding(const Interface *now) {
+    bool hardware = has_hardware(now);
+    if ((now->address && now->address != bound_address) || (now->mask && now->mask != bound_mask) ||
+        (have_hardware && hardware && memcmp(bound_hardware, now->hardware, sizeof bound_hardware)))
+        changed = true;
+    return !changed && now->address && now->mask && (!have_hardware || hardware);
+}
 bool active_interface(Interface *now) {
     if (!initialized || !listener || !bound_address || changed || OTInetGetInterfaceInfo(now, -1))
         return false;
-    changed = now->address != bound_address || now->mask != bound_mask;
-    return !changed;
+    return same_binding(now);
 }
-/* Suspend dispatch immediately on an unavailable interface. Only an exact
-   match can recover within the grace period. A different binding latches. */
+/* Suspend dispatch immediately. After three seconds close the listener
+   and all peers, but keep the original binding for a local retry. */
 enum LinkState check_link(uint32_t now) {
     if (address_current()) {
         uncertain = false;
@@ -111,7 +125,9 @@ enum LinkState check_link(uint32_t now) {
         uncertain = true;
         unavailable_since = now;
     }
-    return changed || (uint32_t)(now - unavailable_since) >= 180 ? LinkChanged : LinkUncertain;
+    if (changed)
+        return LinkChanged;
+    return (uint32_t)(now - unavailable_since) >= 180 ? LinkOffline : LinkUncertain;
 }
 #endif
 unsigned long accepted, rejected;
@@ -162,7 +178,7 @@ int listener_wait(bool recent) {
         wake_pending = false;
         return 0;
     }
-    if (recent)
+    if (recent || https_pending())
         return 1;
     /* Retain periodic housekeeping, with the original polling interval
        whenever either endpoint lacks a working notifier. */
@@ -295,8 +311,7 @@ bool local_hardware(uint8_t address[6]) {
     if (temporary && start_transport())
         return false;
     Interface iface = {0};
-    bool ok = !OTInetGetInterfaceInfo(&iface, -1) && iface.hardwareLength == 6 && iface.hardware &&
-              !(iface.hardware[0] & 1) && memcmp(iface.hardware, "\0\0\0\0\0\0", 6);
+    bool ok = !OTInetGetInterfaceInfo(&iface, -1) && has_hardware(&iface);
     if (ok)
         memcpy(address, iface.hardware, 6);
     if (temporary)
@@ -318,7 +333,7 @@ bool lan_address(char *out) {
     return ok;
 }
 #endif
-int start_listener(void) {
+static int open_listener(bool resume) {
     if (listener || (initialized && !outgoing))
         return -3;
     int32_t err = initialized ? 0 : start_transport();
@@ -331,13 +346,18 @@ int start_listener(void) {
     if (OTInetGetInterfaceInfo(&iface, -1))
         return -2;
 #ifdef CLASSIC_MCP
-    if (!private_interface(iface.address, iface.mask))
+    /* Compare the exact values passed to OTBind, not a previous probe. */
+    if ((resume && !same_binding(&iface)) || !private_interface(iface.address, iface.mask))
         return -2;
     changed = uncertain = false;
     bound_mask = iface.mask;
     bound_address = iface.address;
+    have_hardware = has_hardware(&iface);
+    if (have_hardware)
+        memcpy(bound_hardware, iface.hardware, sizeof bound_hardware);
     OTInetHostToString(bound_address, ip);
 #else
+    (void)resume;
     if (iface.address != GuestIP)
         return -2;
 #endif
@@ -375,6 +395,25 @@ int start_listener(void) {
 #endif
     return err;
 }
+
+int start_listener(void) {
+    return open_listener(false);
+}
+#ifdef CLASSIC_MCP
+enum LinkState resume_listener(int *problem) {
+    *problem = 0;
+    if (changed || !bound_address || listener)
+        return LinkChanged;
+    int err = open_listener(true);
+    if (!err)
+        return LinkReady;
+    stop_listener();
+    if (err == -2)
+        return changed ? LinkChanged : LinkOffline;
+    *problem = err;
+    return LinkChanged; /* a bind failure requires local attention */
+}
+#endif
 
 #ifndef KIT_HTTPS
 static bool retry(int32_t n) {
@@ -457,6 +496,10 @@ static void finish(Endpoint peer) {
 #ifdef CLASSIC_MCP
 static void exchange_peer(Endpoint peer) {
     int status = https_serve(peer);
+    if (https_pending()) {
+        idle_peer = peer;
+        return;
+    }
     if (status == 200 || status == 202)
         ++accepted;
     else if (status >= 0)
@@ -476,10 +519,10 @@ void serve_once(void) {
     if (!click_released(false))
         return;
     if (idle_peer) {
-        /* Always check queued bytes first. A foreground operation may
-           have lasted longer than the idle timer. */
+        /* Finish an action on its original socket before considering
+           queued data, idle expiry or a competing connection. */
         Endpoint peer = idle_peer;
-        bool data = OTLook(peer) || https_buffered();
+        bool data = https_pending() || OTLook(peer) || https_buffered();
         if (!data && !https_expired() && OTLook(listener) != kListen)
             return;
         idle_peer = NULL;

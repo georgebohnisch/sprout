@@ -14,7 +14,7 @@ Sprout is a native [Model Context Protocol](https://modelcontextprotocol.io/) se
 
 ## Install
 
-1. Download [**Sprout-0.5.7.bin**](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) from [GitHub Releases](https://github.com/georgebohnisch/sprout/releases/tag/v0.5.7) or [build the MacBinary package](#build-from-source).
+1. Download the **Sprout .bin file** from the [latest GitHub release](https://github.com/georgebohnisch/sprout/releases/latest) or [build the MacBinary package](#build-from-source).
 2. Copy the intact MacBinary file to the Mac. Expand it on a local hard disk with StuffIt Expander. Keep both forks intact. Copying the bare data fork can produce a generic document that won’t launch.
 3. Open **Sprout**, review **Edit → Preferences…** and click **Start Server**. Select the status window and press Command-C to copy its URL. **Stop Server** disconnects clients and leaves the application open. Command-Q quits.
 
@@ -40,7 +40,7 @@ You can use **Appearance** and [Updates](docs/sprout-software-update.png) while 
 
 Click the blue version notice in Server Status to open **Updates**, or choose **File → Check for Updates…** (Command-U) to check now. Checks and downloads always use HTTPS, even if the server uses HTTP. Choose **Download…** to save the verified MacBinary or **Copy Link** for the release page.
 
-For hands-free startup, enable both startup options and click **OK**. Click **Start Server** or relaunch Sprout to start listening. If the network changes while Sprout is running, restart the server locally.
+For hands-free startup, enable both startup options and click **OK**. Click **Start Server** or relaunch Sprout to start listening. Sprout recovers from temporary outages on the same network. A changed address, subnet mask or adapter requires a local Start.
 
 Preferences shows the certificate expiry date. To renew, choose **Replace Keys…** and click **OK**. Export the new public CA and [verify it on each client](docs/sprout.md#client-trust). For a clock warning, correct the Mac’s date and time zone first and choose **Retry Clock**. Command-L starts or stops the server from Server Status. Command-S has no server action.
 
@@ -244,7 +244,7 @@ The [icon picker test](docs/sprout.md#test-the-icon-picker) checks the actual Fi
 
 ## Troubleshooting
 
-- **No connection** — Check the green running indicator, selected port and exact URL. A network change stops the listener. The client must share the private subnet and the same /24. Start again locally and update the address or the private DNS mapping.
+- **No connection** — Check the green running indicator, selected port and exact URL. The client must share the private subnet and the same /24. **Waiting for network** clears when the original interface returns. For **Network changed**, check the network, start again locally and update the client address or DNS mapping.
 - **401, 403 or TLS error** — Check the token setting, exact Host, Mac clock, DNS name and verified CA. Browser Origin and proxy headers are refused. Keep certificate verification enabled.
 - **A dialog is blocking other tools** — Try a full or cropped `screenshot`, `mouse_move`, a single `click` or `key_press`. Check the next screenshot before sending more input. [Modal dialog limits](docs/sprout.md#when-an-alert-holds-the-event-loop)
 - **An action timed out** — Reconnect and inspect the window, process list or mounted volumes before trying again. A click may already have taken effect. A modal dialog can delay or block quit. Avoid replaying input automatically.

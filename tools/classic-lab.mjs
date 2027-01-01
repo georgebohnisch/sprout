@@ -14,11 +14,20 @@ async function call(name, args={}) {
 }
 const folder='Untitled:Desktop Folder:MCPLab42';
 try {
-  assert.equal(client.getServerVersion().version,appVersion);
-  checkCatalog((await client.listTools()).tools);
-  assert.equal(await call('ping'),'pong');
   const action=process.argv[2];
-  if(action==='install'){
+  const version=client.getServerVersion().version;
+  if(action==='fixed-name'){
+    // The lab script pins the exact earlier binaries by SHA-256.
+    // The pre-hostname development build already reported 0.5.7.
+    assert.ok(['0.5.5','0.5.6','0.5.7'].includes(version));
+    assert.equal(modeOptions(true).mode,'https');
+    assert.equal(hostname,'pink-mac.home.arpa');
+  }else assert.equal(version,appVersion);
+  checkCatalog((await client.listTools()).tools,version);
+  assert.equal(await call('ping'),'pong');
+  if(action==='fixed-name'){
+    console.log('PASS',version,'opened the saved profile and served HTTPS with its original CA');
+  }else if(action==='install'){
     const path=folder+':Sprout';
     await call('create_folder',{path:folder});
     await call('copy_file',{source:'MCP TLS:Sprout',destination:path});

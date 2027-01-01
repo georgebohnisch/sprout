@@ -164,8 +164,12 @@ async function queuedActivation(){
     ['click',{x:1},/Missing required argument y/],
     ['wait_for_volume',{},/exactly one of name or previous_names/],
     ['ping',{privateArgument:'privateText'},/Unknown argument/],
-  ]) await assert.rejects(client.callTool({name,arguments:args}),e=>
-    e.code===-32602 && reason.test(e.message) && !e.message.includes('private'));
+  ]){
+    const message=await call(name,args,true);
+    assert.match(message,reason);
+    assert.ok(!message.includes('private'));
+  }
+  await assert.rejects(client.callTool({name:'unknown_tool',arguments:{}}),{code:-32602});
   console.log('PASS argument errors identify range, missing, exclusive and unknown arguments');
 }
 
@@ -464,7 +468,7 @@ async function inventory(){
     assert.deepEqual(await call(tool,{...query,offset:1}),{total:1,offset:1,nextOffset:null,items:[]});
     assert.deepEqual(await call(tool,{name:'Missing MCP item'}),{total:0,offset:0,nextOffset:null,items:[]});
     for(const args of [{name:''},{detailed:'yes'}])
-      await assert.rejects(client.callTool({name:tool,arguments:args}),{code:-32602});
+      assert.ok(await call(tool,args,true));
     if(font){
       assert.ok(sample.familyId===3 && sample.bitmap && sample.outline && sample.instances>1);
       const ornaments=full.find(r=>r.name==='Hoefler Text Ornaments');

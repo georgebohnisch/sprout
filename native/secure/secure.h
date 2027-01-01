@@ -15,6 +15,8 @@ bool remote_consent(void);
 int https_serve(void *peer);
 #ifdef CLASSIC_MCP
 bool https_idle(void);
+bool https_pending(void);
+bool kit_observe(Output *out, bool blocked);
 bool https_buffered(void);
 bool https_expired(void);
 void https_drop(void);

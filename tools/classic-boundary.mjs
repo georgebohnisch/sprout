@@ -130,7 +130,8 @@ if(process.argv[2]==='closed'){
       gateway:null,dnsServers:null,macAddress:nic[1].toUpperCase(),mtu:1500,
       dhcpEnabled:true,dhcpServer:ip.replace(/\.15$/,'.2'),dhcpDnsServers:null
     });
-    await assert.rejects(call('get_network_info',{host:'example.invalid'}),{code:-32602});
+    const invalid=await call('get_network_info',{host:'example.invalid'});
+    assert.ok(invalid.isError && /Unknown argument/.test(invalid.content[0].text));
     console.log('PASS',mode,'get_network_info matches QEMU NIC and private DHCP on',ip);
     const resp=await call('get_status');
     assert.ok(!resp.isError && /Mac OS 9\.2\.1/.test(resp.content[0].text));

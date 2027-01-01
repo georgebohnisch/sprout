@@ -7,6 +7,7 @@ typedef enum { AskControl, Serving, Paused, SetupFailure } Phase;
 typedef struct {
     Phase phase;
     int problem;
+    bool waitingForNetwork;
 } Panel;
 extern Panel panel;
 

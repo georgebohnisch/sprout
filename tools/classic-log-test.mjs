@@ -316,10 +316,10 @@ const errors=async()=>{
   const invalid={...example,params:{name:'ping',arguments:{unknown:'private-fixture'}}};
   await resetLog();
   const bad=await post(invalid,false,true);
-  assert.equal(bad.error.code,-32602);
+  assert.ok(bad.result.isError && !bad.error);
   const diagnostic=await firstDiagnostic(false);
-  assert.ok(diagnostic.includes(String(bad.error.code)) && diagnostic.includes(bad.error.message));
-  console.log('PASS Copy Error matches invalid-params reply with code and no body');
+  assert.ok(diagnostic.includes(bad.result.content[0].text) && !diagnostic.includes('private-fixture'));
+  console.log('PASS Copy Error matches validation result with no rejected body');
   await resetLog();
   const status=await new Promise((resolve,reject)=>{
     const s=net.createConnection({host:'127.0.0.1',port:19862},()=>{

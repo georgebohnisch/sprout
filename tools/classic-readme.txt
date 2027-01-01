@@ -8,7 +8,7 @@ Connected clients can run AppleScript with your privileges. Enable HTTPS with a 
 
 Use the plain URL in Server Status in a local Streamable HTTP MCP client. Command-C copies it. Start Server starts immediately on the selected network. Stop Server disconnects clients and leaves Sprout open. File > Quit exits.
 
-In Edit > Preferences, Launch at startup opens the app when the Mac starts. Start server on launch starts listening with your saved settings when the app opens. Both default to off. Select both and click OK to run at startup. Stop Server leaves the server stopped until a manual start or the next launch. If the network changes, restart the server locally.
+In Edit > Preferences, Launch at startup opens the app when the Mac starts. Start server on launch starts listening with your saved settings when the app opens. Both default to off. Select both and click OK to run at startup. Stop Server leaves the server stopped until a manual start or the next launch. Sprout reconnects after an outage on the same network. Stop Server cancels recovery. If the address, mask or adapter changes, start the server locally.
 
 To change the default port (19862), stop the server and choose Edit > Preferences. Enter a decimal Port from 1 to 65535. Choose OK, start the server and update your client's URL.
 

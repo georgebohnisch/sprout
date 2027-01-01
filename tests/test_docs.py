@@ -48,11 +48,14 @@ class DocumentationTests(unittest.TestCase):
     def test_package_links(self):
         header = (ROOT / "native/classic/version.h").read_text()
         version = re.search(r'^#define CLASSIC_VERSION "([\d.]+)"$', header, re.M)[1]
-        download = f"https://github.com/georgebohnisch/sprout/releases/download/v{version}/Sprout-{version}.bin"
+        # The download always goes to a published release, even between
+        # tags. The verification entry identifies the local build exactly.
+        latest = "https://github.com/georgebohnisch/sprout/releases/latest"
         for page in (README, GUIDE):
             with self.subTest(page=page.name):
-                links = re.findall(r"\]\(([^\s)]+\.bin)\)", prose(page))
-                self.assertEqual(set(links), {download})
+                self.assertRegex(prose(page), rf"(?m)^1\. Download .*\]\({re.escape(latest)}\)")
+        self.assertRegex(prose(GUIDE), rf"`Sprout-{re.escape(version)}\.bin` is [\d,]+ bytes\. "
+                         r"Its SHA-256 is `[0-9a-f]{64}`\.")
 
     def test_catalog_summary(self):
         # The guest SDK test also compares these names to live tools/list.

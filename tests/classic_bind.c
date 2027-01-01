@@ -44,6 +44,7 @@ static Interface current = {.address = 0x0a00020f, .mask = 0xffffff00};
 static int tasks, queued;
 static bool due;
 bool modal_due(void) { return due; }
+bool https_pending(void) { return false; }
 bool click_released(bool stopping) { return true; }
 void https_drop(void) { assert(idle_peer && idle_peer == watched_peer); }
 static void (*tick)(void *);
@@ -148,8 +149,17 @@ int main(void) {
     assert(check_link(70) == LinkReady);
     mode = 8;
     assert(check_link(1000) == LinkUncertain && check_link(1179) == LinkUncertain);
-    assert(check_link(1180) == LinkChanged);
+    assert(check_link(1180) == LinkOffline);
+    stop_listener();
+    int problem = -1;
+    assert(resume_listener(&problem) == LinkOffline && !problem && !opens && !tasks);
     mode = 0;
+    uint32_t original = current.address;
+    current.address = 0;
+    assert(resume_listener(&problem) == LinkOffline && !problem && !opens && !tasks);
+    current.address = original;
+    assert(resume_listener(&problem) == LinkReady && !problem && opens == 1 && tasks == 2);
+    assert(address_current());
     current.mask = 0xffff0000;
     assert(!active_interface(&snapshot));
     current.mask = 0xffffff00;
@@ -159,6 +169,29 @@ int main(void) {
     current.address--;
     stop_listener();
     assert(!active_interface(&snapshot) && !tasks);
+    assert(resume_listener(&problem) == LinkChanged && !opens);
+    assert(!start_listener());
+    mode = 8;
+    assert(check_link(UINT32_MAX - 100) == LinkUncertain && check_link(79) == LinkOffline);
+    stop_listener();
+    mode = 0;
+    current.address++;
+    assert(resume_listener(&problem) == LinkChanged && !problem && !opens);
+    current.address--;
+    assert(resume_listener(&problem) == LinkChanged && !opens);
+    assert(!start_listener());
+    stop_listener();
+    mode = 1;
+    assert(resume_listener(&problem) == LinkChanged && problem == -3157 && !opens && !tasks);
+    uint8_t mac[6] = {2, 0, 0, 0, 0, 1};
+    current.hardware = mac;
+    current.hardwareLength = sizeof mac;
+    mode = 0;
+    assert(!start_listener());
+    stop_listener();
+    mac[5]++;
+    assert(resume_listener(&problem) == LinkChanged && !opens && !tasks);
+    puts("PASS sustained outage, missing lease, exact rebind, changed address/mask/adapter and port in use");
     for (mode = 5; mode <= 7; ++mode) {
         assert(start_listener() == memFullErr);
         stop_listener();
@@ -200,7 +233,8 @@ int main(void) {
     puts("PASS fixed release destination, concurrent listener, pending connection, failure and independent shutdown");
     mode = 0;
     current.address = 0x08080808;
-    assert(start_listener() != 0 && attempts == 10);
+    int prior_attempts = attempts;
+    assert(start_listener() != 0 && attempts == prior_attempts);
     stop_listener();
     assert(!opens);
     assert(!callback);

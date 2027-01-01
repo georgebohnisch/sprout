@@ -5,7 +5,7 @@
 
 extern pascal OSErr SetMenuItemModifiers(MenuHandle, uint16_t, uint8_t);
 
-static int blocked(void) {
+static int blocked(bool small) {
     Rect bounds = {130, 140, 240, 484};
     WindowPtr alert = NewCWindow(NULL, &bounds, (Byte *)"\000", true, dBoxProc,
                                  (WindowPtr)-1, false, 0);
@@ -17,6 +17,16 @@ static int blocked(void) {
     DrawString((Byte *)"\026Synthetic modal dialog");
     ControlHandle done = NewControl(alert, &(Rect){62, 110, 86, 234}, (Byte *)"\004Done",
                                     true, 0, 0, 0, pushButProc, 0);
+    /* Simulate a foreground app with less free stack than the original
+       32 KiB cutoff. Reserve real stack only inside this synthetic app. */
+    unsigned long space = StackSpace();
+    unsigned long take = small && space > 28672 && space < 128 * 1024 ? space - 28672 : 1;
+    volatile unsigned char reserve[take];
+    reserve[0] = 1;
+    reserve[take - 1] = 1;
+    space = StackSpace();
+    if (small && (space < 26 * 1024 || space > 29 * 1024))
+        return -2;
     uint32_t start = TickCount();
     int result = 0;
     while (done && (uint32_t)(TickCount() - start) < 60 * 60) {
@@ -36,7 +46,7 @@ static int blocked(void) {
         }
     }
     DisposeWindow(alert);
-    return result;
+    return reserve[0] && reserve[take - 1] ? result : -3;
 }
 
 int main(void) {
@@ -80,13 +90,13 @@ int main(void) {
         if (ev.modifiers & cmdKey) {
             if (letter == 'q')
                 break;
-            if (letter == 'd' || letter == '8') {
+            if (letter == 'd' || letter == '8' || letter == 'l') {
                 /* Exercise the palette path while only system tasks are running. */
                 GDHandle gd = GetMainDevice();
                 int saved = (*(*gd)->gdPMap)->pixelSize;
                 if (letter == '8' && SetDepth(gd, 8, 0, 0))
                     return 1;
-                answer = blocked();
+                answer = blocked(letter != 'd');
                 if (letter == '8' && SetDepth(gd, saved, 0, 0))
                     return 1;
                 SetPort(w);

@@ -28,7 +28,10 @@ case "$mode" in
         subnets=2
         prior=${SPROUT_PREVIOUS:?Supply the pre-hostname lab build}
         test -f "$prior" && test ! -L "$prior"
-        test "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" = d63b54c28701b9ab4f4261647f7b1b2e45b1f48f0ece19c8d21060df5df8b217
+        case "$(shasum -a 256 "$prior" | cut -d ' ' -f 1)" in
+            eccc0c8db1e998b5129deb8a6dd3b790c4e0f00af2f7f8609da95a9bfd94bc91|d63b54c28701b9ab4f4261647f7b1b2e45b1f48f0ece19c8d21060df5df8b217) ;;
+            *) echo 'Expected the verified fixed-name Sprout MacBinary.' >&2; exit 1 ;;
+        esac
         ;;
     2|3) subnets=${1:-2} ;;
     paste) subnets=2 ;;

@@ -322,9 +322,8 @@ bool save_stream(Call *c, Output *o, const ForkInfo *info) {
     return true;
 }
 #ifdef CLASSIC_MCP
-/* Write the action's original acknowledgement before reusing its workspace.
-   Dispatch no second RPC and never carry gesture coordinates or title guards
-   into the observation. Only the outer service loop can lend the buffers. */
+/* Leave the content array open. The outer service loop can yield safely
+   once the parser and the action have both unwound. */
 void action_result(Call *c, Output *o, const void *data, size_t size) {
     unsigned next = c->n[AfterAction];
     if (next == AfterNone) {
@@ -336,34 +335,10 @@ void action_result(Call *c, Output *o, const void *data, size_t size) {
     puts_json(o, "}");
     if (o->failed)
         return;
-    o->after_action = true;
+    o->after_action = next;
     if (modal_service) {
         error_result(o, "Mac OS is busy");
-        return;
-    }
-    /* Let the foreground process consume input and redraw. This is a
-       snapshot, not a wait for the target application to finish. */
-    uint32_t start = TickCount();
-    while (kit_live() && (uint32_t)(TickCount() - start) < 6)
-        pump(1);
-    if (!kit_live()) {
-        o->failed = true;
-        return;
-    }
-    if (!click_released(false)) {
-        error_result(o, "Mouse release pending");
-        return;
-    }
-    memset(c, 0, sizeof *c);
-    if (next == AfterFront) {
-        c->id = T_FrontState;
-        front_state(c, o, tool_work.data);
-    } else {
-        c->id = T_Screen;
-        c->n[Step] = 1;
-        c->n[ScreenMode] = ScreenIndexed;
-        c->present[ScreenMode] = true;
-        capture_screen(c, o, &tool_work.capture);
+        o->after_action = AfterNone;
     }
 }
 #endif

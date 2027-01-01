@@ -6,7 +6,7 @@ One PowerPC application serves [57 native tools](native-extensions.md) directly 
 
 ## First launch
 
-1. Download [Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin). Transfer the intact MacBinary to your Mac and expand it on a local hard disk with StuffIt Expander. Open **Sprout**.
+1. Download the MacBinary file from the [latest GitHub release](https://github.com/georgebohnisch/sprout/releases/latest). Transfer the intact MacBinary to your Mac and expand it on a local hard disk with StuffIt Expander. Open **Sprout**.
 2. Choose **Edit → Preferences…** (Command-comma) to check the URL or change settings.
 3. Check that you are on a trusted private network, then click **Start Server** in the foreground status window. It starts immediately with the saved settings. In a local MCP client, select Streamable HTTP and enter the displayed URL, for example `http://192.168.1.42:19862/mcp`. Leave authentication blank for factory settings. Test with `ping`.
 4. Choose **Stop Server** to close the connection and listener. The app, log and any open Preferences window stay open. To restart, choose **Start Server** locally. **File → Quit** or Command-Q exits. An OS quit event, such as system shutdown, also exits.
@@ -40,7 +40,7 @@ Choose **Stop Server** before editing **General**. **Appearance** and **Updates*
 
 **Start server on launch** makes one attempt to start listening each time the application opens, whether opened manually or by Finder. It uses the saved port, transport and authentication settings. Enable both checkboxes to run the server at startup. Saving these choices leaves the current session stopped. To undo automatic listening, stop the server, uncheck **Start server on launch** and click **OK**.
 
-Use automatic start only on a trusted private LAN. Each launch uses the current eligible interface. If TCP/IP is unavailable, the port is busy or the saved configuration fails validation, the server stays stopped. Correct the problem and start it locally. If TCP/IP briefly stops reporting the interface, Sprout suspends requests and checks for the same address and subnet mask for up to three seconds. A confirmed change or prolonged failure stops the server. **Stop Server** always requires a local start or a new launch.
+Use automatic start only on a trusted private LAN. Each launch uses the current eligible interface. If TCP/IP is unavailable, the port is busy or the saved configuration fails validation, the server stays stopped. Correct the problem and start it locally. Once running, Sprout can recover from a temporary loss of the same interface. **Stop Server** always requires a local start or a new launch.
 
 The [startup code](../native/classic/startup.c) uses the active System Folder’s Startup Items. It creates a `Sprout Startup` item and resolves the [Finder application alias](https://dev.os9.ca/techpubs/mac/Toolbox/Toolbox-459.html) in Temporary Items, then moves it into place. It checks ownership, catalog IDs, file type and target with a quick [Alias Manager search](https://leopard-adc.pepas.com/documentation/mac/pdf/Files/AliasManager.pdf). Conflicting files, duplicates and unresolved aliases are left alone. Inspection is bounded to 512 entries and 32 KiB per candidate resource fork. Turn startup off before replacing the application.
 
@@ -94,7 +94,7 @@ If another program keeps control of the Mac, try `screenshot` with the full disp
 
 After about 1.5 seconds inside an idle `WaitNextEvent`, an [Open Transport system task](https://leopard-adc.pepas.com/technotes/tn/tn1033.html) can service the same listener. The timer only schedules work. The regular parser, session checks, peer restrictions and request log still apply. The app does not open an additional port. It finishes each such reply with the connection closed. Discovery and `ping` remain available. Window-based capture, double clicks, drags, typing whole strings and other tools return a busy error until normal event processing resumes.
 
-This requires the foreground app to allow system tasks. It cannot recover a hung Mac, interrupt a tool already inside a Toolbox call or guarantee that an application honors a key. The fallback uses Sprout’s heap, checks available stack space and gives a connection up to five seconds overall, with a half-second limit while waiting for network progress. For slow links try a smaller region or `max_width`. Never replay input after a timeout without checking what happened.
+This requires the foreground app to allow system tasks. It cannot recover a hung Mac, interrupt a tool already inside a Toolbox call or guarantee that an application honors a key. The fallback uses Sprout’s heap, skips a poll if less than 16 KiB of stack is free and gives a connection up to five seconds overall, with a half-second limit while waiting for network progress. For slow links try a smaller region or `max_width`. Never replay input after a timeout without checking what happened.
 
 ### Server Status and Request Log
 
@@ -123,7 +123,7 @@ Drag to select text or press Command-A to select the displayed page. Command-C c
 
 Double-click a failed row to see the diagnostic. **Copy Error** copies only that text. A tool failure shows the exact text sent with `isError`, including the Mac OS error number when available. Choose **Request** or press the right arrow for the original accepted body. **Copy All** copies the saved body. Choose **Error** from the first body page or press the left arrow to return.
 
-JSON-RPC failures show the numeric code, message and HTTP status. Invalid requests, denials and failed exchanges retain only the time, peer, recognized operation and a server-generated explanation. A failed TLS handshake has no HTTP status. A read timeout, a window wait timeout and a connection lost before a complete reply are different events. A local write to the connection does not prove the client received a reply.
+For invalid tool arguments, **Copy Error** gives the same correction the client received. JSON-RPC failures show the numeric code, message and HTTP status. Invalid requests, denials and failed exchanges retain only the time, peer, recognized operation and a server-generated explanation. A failed TLS handshake has no HTTP status. A read timeout, a window wait timeout and a connection lost before a complete reply are different events. A local write to the connection does not prove the client received a reply.
 
 ### Log storage and recovery
 
@@ -208,7 +208,9 @@ While connected, call [`get_network_info`](native-extensions.md#network-informat
 
 The app uses [Open Transport interface settings](https://dev.os9.ca/techpubs/mac/OpenTransport/OpenTransport-140.html) to bind one [private IPv4](https://www.rfc-editor.org/rfc/rfc1918#section-3) address on the selected TCP port (default 19862). It allows peers in the connected subnet, restricted further to the same /24. A missing or malformed netmask, public address, self, subnet broadcast or network address fails closed. The server rejects Origin headers, unexpected Host values and common proxy forwarding headers. The `Host` header must match the Mac’s bound IP address or the host name set in Preferences. Include the configured port unless it’s the standard port for HTTP (80) or HTTPS (443). See the [MCP Streamable HTTP security considerations](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Local networks and IP filters alone do not establish client identity.
 
-Sprout checks the interface about once a second and before authorizing requests. A failed lookup suspends requests. An address or netmask change, or three seconds without a valid lookup, stops the server. Check the new address in Preferences. Once you trust the network, click **Start Server** locally to refresh the status URL.
+Sprout checks the interface about once a second and before authorizing requests. A failed lookup suspends requests immediately. After three seconds Sprout closes the listener, drops open connections and discards unfinished uploads. **Waiting for network** means Sprout will retry on the same private address, subnet mask and adapter when its hardware address is available. **Stop Server** cancels recovery.
+
+A confirmed change stops the server even if the old address returns. Check the network and click **Start Server** locally to accept the new connection. A port conflict also requires a local restart of the listener.
 
 If DHCP assigns a new IP address, update any client URL that uses the old address. For HTTPS, keep the same host name and point it to the new IP in private DNS or the client’s hosts file. You can keep the certificate and token when only the IP changes.
 
@@ -303,7 +305,7 @@ Use a fresh `tools/classic-qemu.sh clock` run. The overlay boots with three emul
 
 ### Test a fresh Mac with a bad clock
 
-Start `tools/classic-qemu.sh bad-clock` on a disposable disk and run `tools/classic-suite.sh bad-clock` once Finder is ready. This tests HTTP at first launch in 2015, briefly disconnects the guest network adapter, checks that selecting HTTPS with an invalid clock fails and checks HTTP again. The clock recovery test above starts with a saved HTTPS configuration, which must stay offline.
+Start `tools/classic-qemu.sh bad-clock` on a disposable disk and run `tools/classic-suite.sh bad-clock` once Finder is ready. This tests HTTP at first launch in 2015, disconnects the guest network adapter for 6.5 seconds, checks that selecting HTTPS with an invalid clock fails and checks HTTP again. The clock recovery test above starts with a saved HTTPS configuration, which must stay offline.
 
 ### Test idle connections
 
@@ -313,7 +315,7 @@ Start `tools/classic-qemu.sh wake` in the same environment as the single-boot te
 
 Build the test application with `cmake --build scratch/classic --target DialogTest_APPL`. Run `tools/classic-qemu.sh dialog`, then `tools/classic-suite.sh dialog` at the Finder. Read the two lines of the public fingerprint from `scratch/classic/check.png` and run `tools/classic-suite.sh dialog-trust "$FP"` with those 64 digits. Allow three minutes for the connection timing checks.
 
-The separate test application runs only on the lab CD. It reports received modifiers and holds the foreground while giving system tasks time. The tests check menu shortcuts, full-screen RGB and 256-color PNGs, mouse and keyboard dismissal, partial typing and recovery over HTTP and HTTPS.
+The separate test application runs only on the lab CD. It reports received modifiers and holds the foreground while giving system tasks time. The tests open the blocking dialog with both `then` options and 28 KiB of stack available. They verify the acknowledgement, a new ping, full-screen RGB and 256-color PNGs, mouse and keyboard dismissal, partial typing and recovery over HTTP and HTTPS.
 
 ### Test screenshot colors
 
@@ -323,7 +325,7 @@ Build the QuickDraw fixture with `cmake --build scratch/classic --target ScreenT
 
 The volume suite below checks a fresh name, a rejected invalid edit, a custom name after relaunch, verified TLS, and rejection of other Host values. In each transport and authentication mode the SDK checks all 57 tool names, their annotations and representative argument descriptions. The log test uploads a synthetic file, checks the omission marker in **Copy All** and compares the downloaded bytes.
 
-For the saved-certificate fixture, set `SPROUT_PREVIOUS` to the verified fixed-name lab MacBinary specified in [the QEMU script](../tools/classic-qemu.sh). Launch `tools/classic-qemu.sh hostname` and run `tools/classic-suite.sh hostname` at the Finder desktop. Read the fingerprint in `scratch/classic/original-ca.png`, then run `tools/classic-suite.sh hostname-trust "$FP"` with those 64 hex digits. The new app must serve that same identity after a cancelled edit.
+For the saved-certificate fixture, set `SPROUT_PREVIOUS` to the verified fixed-name lab MacBinary specified in [the QEMU script](../tools/classic-qemu.sh). Launch `tools/classic-qemu.sh hostname` and run `tools/classic-suite.sh hostname` at the Finder desktop. Read the fingerprint in `scratch/classic/original-ca.png`, then run `tools/classic-suite.sh hostname-trust "$FP"` with those 64 hex digits. The fixture checks the same CA after a cancelled edit, a relaunch of the fixed-name app and a return to the current app.
 
 ### Test a live eject and remount
 
@@ -341,6 +343,6 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 
 ## Verification
 
-[Sprout-0.5.7.bin](https://github.com/georgebohnisch/sprout/releases/download/v0.5.7/Sprout-0.5.7.bin) is 903,296 bytes. Its SHA-256 is `226321cc3a220431825fe295795b83c32ebee46f98d8cf5cd8caa880b4fdff43`.
+The tested build of `Sprout-0.5.8.bin` is 907,392 bytes. Its SHA-256 is `25b0904e6d4c680e4aa25e86980621a0dffbd90226529ebcde6ec568a5dfd8d5`.
 
 All 57 tools passed on Mac OS 9.2.1 in QEMU over HTTP and HTTPS, each with and without a bearer token. These runs covered `then` on all 12 supported actions, application switching, volume changes, two clients taking turns and multipart transfers with both MacBinary forks. The [blocking-dialog test](#test-foreground-input-and-a-blocking-dialog) verified full-screen capture and mouse and keyboard input in a synthetic foreground application over both transports.

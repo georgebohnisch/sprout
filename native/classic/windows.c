@@ -72,7 +72,7 @@ static void led(void) {
     OffsetRect(&r, 0, 1);
     FrameOval(&r);
     OffsetRect(&r, 0, -1);
-    RGBForeColor(panel.phase == Serving ? &on : &off);
+    RGBForeColor(panel.phase == Serving && !panel.waitingForNetwork ? &on : &off);
     PaintOval(&r);
     RGBForeColor(&darkGray);
     FrameOval(&r);
@@ -119,6 +119,8 @@ static void statistics(void) {
         snprintf(s, sizeof s, "Error %d", panel.problem);
     else if (log_problem)
         snprintf(s, sizeof s, "Log error %d", log_problem);
+    else if (panel.waitingForNetwork)
+        strcpy(s, "Waiting for network");
     else if (panel.phase == Paused)
         strcpy(s, "Network changed");
     else if (version) {
@@ -145,7 +147,8 @@ static void draw_status(void) {
     SetPort(statusWindow);
     ui_paint_rect(statusWindow->portRect, &platinum);
     RGBForeColor(&black);
-    heading(panel.phase == Serving ? "Server Running" : "Server Stopped");
+    heading(panel.waitingForNetwork ? "Server Paused" :
+            panel.phase == Serving ? "Server Running" : "Server Stopped");
     statistics();
     if (panel.phase == SetupFailure) {
         ui_font(geneva, 10, 0);

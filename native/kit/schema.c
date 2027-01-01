@@ -750,8 +750,6 @@ static const char *arguments(Call *c, yyjson_val *args, char detail[DetailSize])
     c->s[App] = "Finder";
     c->s[FileType] = "????";
     c->s[Creator] = c->id == T_WriteText ? "ttxt" : "????";
-    if (args && !object(args))
-        return "arguments must be an object with up to 16 distinct valid keys";
     size_t i, max;
     yyjson_val *key, *v;
     if (args)
@@ -866,14 +864,21 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
 #ifdef CLASSIC_MCP
             activity_tool(call.id);
 #endif
-            message = call.id == ToolCount ? "Unknown tool. Check tools/list for available names."
-                                           : arguments(&call, yyjson_obj_get(params, "arguments"), detail);
-            if (message)
+            yyjson_val *args = yyjson_obj_get(params, "arguments");
+            if (call.id == ToolCount || (args && !object(args))) {
+                message = call.id == ToolCount ? "Unknown tool. Check tools/list for available names."
+                                               : "arguments must be an object with up to 16 distinct valid keys";
                 code = -32602;
+            } else {
+                message = arguments(&call, args, detail);
 #ifdef CLASSIC_MCP
-            else if (call.id == T_Upload)
-                activity_upload(&call, encoded);
+                if (!message && call.id == T_Upload)
+                    activity_upload(&call, encoded);
+#else
+                if (message)
+                    code = -32602;
 #endif
+            }
         }
     }
     puts_json(out, "{\"jsonrpc\":\"2.0\",\"id\":");
@@ -893,13 +898,47 @@ static bool respond(yyjson_val *method, yyjson_val *params, const char *encoded,
         }
         if (list)
             catalog(out);
+#ifdef CLASSIC_MCP
+        else if (message) {
+            /* The call envelope was valid. Give the model the tool's
+               correction, without retaining rejected arguments in the log. */
+            error_result(out, message);
+            activity_error(LogInvalid);
+        }
+#endif
         else if (!out->failed && kit_live())
             run_tool(&call, out);
+#ifdef CLASSIC_MCP
+        if (out->after_action)
+            return !out->failed && kit_live();
+#endif
         puts_json(out, "}}");
     }
 
     return !out->failed && kit_live();
 }
+#ifdef CLASSIC_MCP
+/* No parsed arguments, pointers into the arena or input actions survive
+   the yield. Only an observation can complete this reply. */
+bool kit_observe(Output *out, bool blocked) {
+    if (busy || !secure_session() || !remote_consent() ||
+        (out->after_action != AfterFront && out->after_action != AfterScreen))
+        return false;
+    busy = true;
+    if (blocked)
+        error_result(out, "Mac OS is busy");
+    else {
+        Call view = {.id = out->after_action == AfterFront ? T_FrontState : T_Screen};
+        view.n[Step] = 1;
+        view.n[ScreenMode] = ScreenIndexed;
+        view.present[ScreenMode] = true;
+        run_tool(&view, out);
+    }
+    bool ok = puts_json(out, "}}") && kit_live();
+    busy = false;
+    return ok;
+}
+#endif
 #ifdef KIT_HTTPS
 /* The TLS handler already validated the envelope, ID and protocol headers.
    Never compile a raw request or local fixture entry point into this app. */

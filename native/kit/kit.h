@@ -17,7 +17,7 @@ typedef struct {
     void *context;
     bool failed;
 #ifdef CLASSIC_MCP
-    bool after_action; /* The acknowledgement already opened the content array. */
+    unsigned after_action; /* Pending observation. The acknowledgement opened content. */
 #endif
 } Output;
 

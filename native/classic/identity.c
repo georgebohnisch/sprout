@@ -138,8 +138,13 @@ static int write_bytes(FSSpec *dest, void *bytes, int32_t length) {
     bool ok = !FSWrite(fd, &n, bytes) && n == length && !SetEOF(fd, n);
     return FSClose(fd) || !ok || FlushVol(NULL, dest->vRefNum) ? NoState : 0;
 }
+/* load_bytes verifies the stored checksum, then normalizes the host name.
+   Compare every decoded field, excluding the format-specific checksum. */
+static bool matches_profile(FSSpec *path) {
+    return !load_bytes(path, &scratchProfile) &&
+           !memcmp(&profile, &scratchProfile, offsetof(Profile, checksum));
+}
 static int persist(void) {
-    crypto_blake2b(profile.checksum, 32, (uint8_t *)&profile, offsetof(Profile, checksum));
     FSSpec temp = file;
     int err = dupFNErr;
     for (int i = 0; err == dupFNErr && i < 8; i++) {
@@ -151,9 +156,9 @@ static int persist(void) {
     }
     if (err)
         return NoState;
-    err = write_bytes(&temp, &profile, sizeof profile);
-    if (!err &&
-        (load_bytes(&temp, &scratchProfile) || memcmp(&profile, &scratchProfile, sizeof profile)))
+    size_t bytes = encode_profile(&scratchProfile, &profile);
+    err = write_bytes(&temp, &scratchProfile, bytes);
+    if (!err && !matches_profile(&temp))
         err = NoState;
     if (!err && existing) {
         if (load_bytes(&file, &scratchProfile))
@@ -164,8 +169,7 @@ static int persist(void) {
         err = FSpRename(&temp, filename);
     if (existing || err)
         FSpDelete(&temp);
-    if (!err && (FlushVol(NULL, volume) || load_bytes(&file, &scratchProfile) ||
-                 memcmp(&profile, &scratchProfile, sizeof profile)))
+    if (!err && (FlushVol(NULL, volume) || !matches_profile(&file)))
         err = NoState;
     crypto_wipe(&scratchProfile, sizeof scratchProfile);
     existing = true;

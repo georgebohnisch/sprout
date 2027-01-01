@@ -117,14 +117,15 @@ try {
         await rpc('screendump',{filename:dir + '/check.png',format:'png'});
         break;
       case 'cycle-link': {
-        // Briefly disconnect just the emulated NIC. The host fault tests
+        // Drop the guest link for longer than the interface grace period.
+        // Open Transport can retain its DHCP lease throughout. Host tests
         // separately force an interface query error and mask/address changes.
         assert.ok(classic);
         const network=await rpc('human-monitor-command',{'command-line':'info network'});
         assert.match(network,/lab:.*restrict=on/);
         const link=up=>rpc('set_link',{name:'lab',up});
         await link(false);
-        try {await pause(1150);} finally {await link(true);}
+        try {await pause(6500);} finally {await link(true);}
         await pause(1500);
         break;
       }

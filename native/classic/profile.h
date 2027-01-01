@@ -15,5 +15,6 @@ typedef struct {
 /* The old record ended with its checksum where hostname now starts. */
 enum { LegacyBytes = offsetof(Profile, hostname) + 32 };
 _Static_assert(LegacyBytes == 2124 && sizeof(Profile) == LegacyBytes + 32, "profile layout");
+size_t encode_profile(Profile *disk, const Profile *settings);
 bool check_profile(Profile *value, size_t bytes);
 #endif

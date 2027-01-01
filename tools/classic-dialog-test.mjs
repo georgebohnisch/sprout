@@ -46,10 +46,18 @@ try {
     await pause(400);
     assert.match(await front(),/Fixture modifiers 6912 answer 0/);
     console.log('PASS',mode,'disabled and non-Command items refused, all four modifiers reached the guest');
-    for(const answer of [1,2]) {
-      const nativePalette=answer===2;
-      await call('key_press',{key:nativePalette?'8':'d',modifiers:'cmd'});
-      await pause(1850);
+    for(const [key,then,answer] of [['d',undefined,1],['l','front_state',2],['8','screenshot',2]]) {
+      const nativePalette=key==='8';
+      const before=Date.now();
+      const trigger=await client.callTool({name:'key_press',arguments:{key,modifiers:'cmd',then}},
+                                          {timeout:10000});
+      assert.ok(!trigger.isError && trigger.content[0].text==='OK');
+      if(then){
+        assert.match(trigger.content[1].text,/Action sent.*unavailable.*busy.*Do not repeat/);
+        assert.ok(Date.now()-before<10000);
+        console.log('PASS',mode,then,'opened blocking dialog with 28 KiB stack, ack in',Date.now()-before,'ms');
+      }else await pause(1850);
+      assert.equal(await call('ping'),'pong');
       assert.match(await call('get_front_window',{},true),/Mac OS is busy/);
       const args=nativePalette?{color:'indexed'}:{detailed:true};
       const screenshot=await client.callTool({name:'screenshot',arguments:args});
@@ -66,7 +74,7 @@ try {
       await pause(600);
       assert.match(await front(),new RegExp('Fixture modifiers 6912 answer '+answer));
       console.log('PASS',mode,'blocking system-task service, fresh socket, full PNG,',
-          answer===1?'RGB, mouse and click':'native 256-color palette and Return','and normal recovery');
+          nativePalette?'native 256-color palette and Return':answer===1?'RGB, mouse and click':'RGB and Return','and normal recovery');
     }
     const partial=await call('type_text',{text:'abc~'+'z'.repeat(124)},true);
     assert.match(partial,/Focus changed.*Posted [1-9]\d? of 128 characters/);

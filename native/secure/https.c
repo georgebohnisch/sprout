@@ -7,7 +7,8 @@
 #include "../classic/classic.h"
 static bool authorized;
 static void *http_peer;
-static uint32_t progress;
+static uint32_t progress, action_time;
+static unsigned observation;
 #endif
 #include <mbedtls/platform_util.h>
 
@@ -222,7 +223,16 @@ int secure_dispatch(yyjson_val *root, const char *id, bool modern) {
         return 500;
     chunk.start = (size_t)n;
     Output out = {.write = append_chunk};
-    return kit_secure_parsed(root, id, modern, &out) && flush(true) ? 200 : 500;
+    if (!kit_secure_parsed(root, id, modern, &out))
+        return 500;
+#ifdef CLASSIC_MCP
+    if (out.after_action) {
+        observation = out.after_action;
+        action_time = TickCount();
+        return 200;
+    }
+#endif
+    return flush(true) ? 200 : 500;
 }
 enum { IdleEnd = -1 };
 static int receive(bool continuing) {
@@ -356,13 +366,23 @@ static void end_session(bool notify) {
 }
 
 #ifdef CLASSIC_MCP
-/* While the connection is idle, leave the event loop free to switch
-   between ordinary and system-task service. Never suspend inside a TLS
-   operation or the parser to wait for a subsequent MCP request. */
+/* Yield only between complete TLS operations. A pending observation owns
+   this peer and its reply until completion. An idle peer can be replaced. */
 static unsigned completed;
 static uint32_t idle_since;
 bool https_idle(void) {
     return completed != 0;
+}
+bool https_pending(void) {
+    return observation != AfterNone;
+}
+static void finish_request(int status) {
+    if (status != IdleEnd)
+        activity_finish(status, request.length);
+    authorized = false;
+    observation = AfterNone;
+    mbedtls_platform_zeroize(&request, sizeof request);
+    mbedtls_platform_zeroize(&chunk, sizeof chunk);
 }
 bool https_buffered(void) {
     return !http_peer && verified && mbedtls_ssl_check_pending(&ssl);
@@ -371,6 +391,10 @@ bool https_expired(void) {
     return !within(idle_since, IdleTicks) || !remote_consent();
 }
 void https_drop(void) {
+    if (https_pending()) {
+        activity_interrupted("Server stopped before the observation.");
+        finish_request(0);
+    }
     completed = 0;
     end_session(true);
 }
@@ -379,6 +403,18 @@ void https_drop(void) {
 int https_serve(void *peer) {
 #ifdef CLASSIC_MCP
     progress = TickCount();
+    if (https_pending()) {
+        /* The only peer allowed here owns the unfinished response. If
+           WaitNextEvent stayed inside another app, the system task can
+           complete the acknowledgement without inspecting that app. */
+        if (!modal_service && (uint32_t)(progress - action_time) < 6)
+            return 0;
+        Output out = {.write = append_chunk, .after_action = observation};
+        bool ok = allowed() && address_current() && kit_observe(&out, modal_service) && flush(true);
+        finish_request(ok ? 200 : 0);
+        end_session(ok);
+        return ok ? 200 : 0;
+    }
     unsigned i = completed;
     completed = 0;
 #else
@@ -413,14 +449,18 @@ int https_serve(void *peer) {
         authorized = false;
 #endif
         int status = exchange(i != 0);
-#ifdef CLASSIC_MCP
-        if (status != IdleEnd)
-            activity_finish(status, request.length);
-        authorized = false;
-#endif
         bool again = request.reuse;
+#ifdef CLASSIC_MCP
+        if (status == 200 && https_pending()) {
+            /* Keep only the acknowledgement, framing and request length. */
+            mbedtls_platform_zeroize(request.input, sizeof request.input);
+            return 0;
+        }
+        finish_request(status);
+#else
         mbedtls_platform_zeroize(&request, sizeof request);
         mbedtls_platform_zeroize(&chunk, sizeof chunk);
+#endif
         if (status == IdleEnd) {
 #ifdef CLASSIC_MCP
             result = IdleEnd;

@@ -13,7 +13,7 @@ const char *bound_ip(void);
 int classic_authorize(const char *auth);
 bool address_current(void);
 uint32_t peer_address(void);
-enum LinkState { LinkReady, LinkUncertain, LinkChanged };
+enum LinkState { LinkReady, LinkUncertain, LinkOffline, LinkChanged };
 enum LinkState check_link(uint32_t now);
 #else
 #define LAB_AUTHORITY "127.0.0.1:19862"
@@ -52,6 +52,7 @@ int response_headers(const Exchange *x, int status, char *buf, size_t size);
 int start_listener(void);
 #ifdef CLASSIC_MCP
 int listener_wait(bool recent);
+enum LinkState resume_listener(int *problem);
 #endif
 void serve_once(void);
 void stop_listener(void);

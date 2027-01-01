@@ -287,7 +287,9 @@ int handle_rpc(Exchange *x) {
        past the idle connection window. Finish the reply on this socket. */
     if (x->reuse && yyjson_equals_str(method, "tools/call")) {
         yyjson_val *tool = yyjson_obj_get(params, "name");
-        if (yyjson_equals_str(tool, "click_control") || yyjson_equals_str(tool, "click") ||
+        yyjson_val *after = yyjson_obj_get(yyjson_obj_get(params, "arguments"), "then");
+        if ((after && !yyjson_equals_str(after, "none")) ||
+            yyjson_equals_str(tool, "click_control") || yyjson_equals_str(tool, "click") ||
             yyjson_equals_str(tool, "mouse_drag") ||
             yyjson_equals_str(tool, "key_press") || yyjson_equals_str(tool, "type_text") ||
             yyjson_equals_str(tool, "menu_select") || yyjson_equals_str(tool, "launch_app") ||

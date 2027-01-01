@@ -95,7 +95,7 @@ case "$1" in
         node tools/classic-sdk.mjs
         q cycle-link
         node tools/classic-sdk.mjs
-        echo 'PASS MCP after brief guest NIC interruption on the same address'
+        echo 'PASS MCP after a 6.5 second guest NIC interruption on the same address'
         q preferences stop-server toggle-https return toggle-server
         boundary closed
         q cancel-preferences status-window toggle-server wait-running
@@ -320,6 +320,17 @@ case "$1" in
             export CLASSIC_MCP_LAB_MODE=https
             node tools/classic-sdk.mjs
             boundary live
+            if [ "$1" = hostname-trust ]; then
+                # The newer app has already advanced the stored seed.
+                # The original app must still read it using the same CA.
+                q status-window quit-app close-windows select-cd open select-earlier open wait-stopped
+                boundary closed
+                q toggle-server wait-running
+                lab fixed-name
+                q status-window quit-app close-windows select-cd open select-sprout open wait-stopped
+                q toggle-server wait-running
+                node tools/classic-sdk.mjs
+            fi
             if [ "$1" = dialog-trust ]; then
                 node tools/classic-dialog-test.mjs
                 node tools/classic-dialog-test.mjs --deadlines

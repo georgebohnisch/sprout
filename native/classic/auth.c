@@ -96,6 +96,20 @@ bool decode_options(Options *dest, uint32_t version, uint8_t transport, uint8_t 
     return ok;
 }
 
+/* Older applications know exactly one certificate name. Keep their
+   original on-disk layout if and only if it represents the same identity.
+   The checksum covers the entire payload in either format. */
+static const char fixed_name[] = "pink-mac.home.arpa";
+size_t encode_profile(Profile *disk, const Profile *settings) {
+    bool fixed = settings->keyLen && !strcmp(settings->hostname, fixed_name);
+    size_t length = fixed ? LegacyBytes : sizeof *disk;
+    size_t payload = length - sizeof disk->checksum;
+    uint8_t *bytes = (uint8_t *)disk;
+    memcpy(bytes, settings, payload);
+    crypto_blake2b(bytes + payload, sizeof disk->checksum, bytes, payload);
+    return length;
+}
+
 bool check_profile(Profile *p, size_t bytes) {
     if (bytes != sizeof *p && bytes != LegacyBytes)
         return false;
@@ -113,7 +127,7 @@ bool check_profile(Profile *p, size_t bytes) {
         /* The original certificate was issued to this exact name. */
         memset(p->hostname, 0, sizeof p->hostname);
         if (keys)
-            strcpy(p->hostname, "pink-mac.home.arpa");
+            strcpy(p->hostname, fixed_name);
     }
     char name[HostChars + 1] = {0};
     if (p->hostname[HostChars] || ((keys || p->hostname[0]) &&

@@ -3,8 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Only at a complete exchange boundary. The normal pump never grants
-   access to the parser, tool workspace or TLS state a second time. */
+/* Yield after dispatch has unwound. The system task may finish a pending
+   acknowledgement, but never reenters a tool, the parser or TLS. */
 void idle_pump(int ticks);
 void modal_wait(bool active);
 bool menu_pending(void);

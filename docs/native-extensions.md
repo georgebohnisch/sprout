@@ -1,6 +1,6 @@
 # Sprout tool reference
 
-[Sprout](sprout.md) offers [57 tools](../README.md#tools) while the server is running. Each connection URL identifies a single Mac. Use `ping` to check the connection and `get_status` to inspect the Mac. Invalid arguments produce a JSON-RPC error. A tool that runs into a problem returns an MCP result with `isError`.
+[Sprout](sprout.md) offers [57 tools](../README.md#tools) while the server is running. Each connection URL identifies a single Mac. Use `ping` to check the connection and `get_status` to inspect the Mac. Unknown tools and malformed calls produce a JSON-RPC error. For a known tool, invalid argument values or missing fields return `isError: true` with a correction in the first text block. The tool does not run.
 
 ## Action results
 
@@ -14,7 +14,7 @@
 
 For example, call `key_press` with `{"key":"f","modifiers":"cmd","then":"front_state"}` in SimpleText. Read the first content block for the action result and the second for the observation. Sprout yields to the foreground app for about 100 ms before sampling. A slow window can still be opening. Use `wait_for_window` or `wait_for_dialog` when you need a specific state.
 
-An action error skips the observation. If the action succeeded and the view is unavailable, including during blocked-dialog service, a second text block explains why. Inspect state separately before sending more input. An app that takes over the event loop during the redraw can delay the reply. For that case, omit `then` and inspect separately. If the connection drops during a streamed reply, check the outcome before retrying.
+An action error skips the observation. If the action succeeded and the view is unavailable, including during blocked-dialog service, a second text block explains why. Inspect state separately before sending more input. If the action opens a blocking dialog that allows system tasks, Sprout returns the acknowledgement and a busy explanation. Request a separate `screenshot` to inspect the prompt. If the connection drops during a streamed reply, check the outcome before retrying.
 
 ## Windows, dialogs and controls
 

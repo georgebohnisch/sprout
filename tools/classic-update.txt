@@ -1,13 +1,11 @@
 Sprout @CLASSIC_VERSION@ for PowerPC Macs
 
-Sprout checks menu shortcuts and reports how much text it sends. Tool errors now identify invalid arguments.
+If an action opens a blocking dialog, Sprout can acknowledge the action even when the requested follow-up view is unavailable. Check the screen before repeating any input. The dialog fallback works with less free stack space.
 
-Choose the HTTPS host name in Preferences. Clients receive clearer tool and argument descriptions.
+Invalid tool arguments return a correction that an MCP client can pass to the model.
 
-The Request Log keeps transfer details and omits uploaded file data.
+After a network outage Sprout resumes on the same private interface. Stop Server cancels recovery. A change of address, subnet mask or adapter requires a local Start.
 
-Screenshots preserve the Mac's palette in 256-color mode.
+Compatibility note
 
-UI actions can return the foreground state or a screenshot in the same reply.
-
-Open Transport wakes Sprout when requests arrive. Connections stay open longer between requests. A disconnected client no longer cancels an upload.
+Sprout 0.5.5 cannot open the extended settings format introduced in 0.5.7 and may show error -202. Sprout now preserves the original format for fixed-name certificates. A per-Mac or custom HTTPS name still requires the newer format.

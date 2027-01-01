@@ -334,7 +334,7 @@ static void test_dictionary(void) {
              "\"params\":{\"name\":\"execute_applescript\",\"arguments\":{\"source\":\"%-8193s\"}}}",
              "return 0");
     assert(post(body, LEGACY "Connection: keep-alive\r\n") == 200 &&
-           strstr(sink, "-32602") && !x.reuse && latest()->result == LogInvalid);
+           strstr(sink, "\"isError\":true") && !x.reuse && latest()->result == LogInvalid);
     puts("PASS 8193-byte source rejected and action connection released");
 }
 
@@ -540,7 +540,7 @@ static void test_diagnostics(void) {
     const char *expect[] = {reason,
                             "HTTP 401  Unauthorized",
                             "JSON-RPC -32700  Parse error",
-                            "JSON-RPC -32602  Unknown argument",
+                            "Unknown argument",
                             "HTTP 403  Forbidden",
                             "Connection refused",
                             "TLS handshake failed",
@@ -667,12 +667,12 @@ static void test_bodies(void) {
                 "call\",\"id\":5,\"params\":{\"name\":\"read_text\",\"arguments\":{\"path\":\"Untitled:"
                 "System Folder:Preferences:MCP TLS Bodies 1\"}}}",
                 LEGACY) == 200);
-    assert(latest()->result == LogInvalid && !latest()->stored && strstr(sink, "-32602"));
+    assert(latest()->result == LogInvalid && !latest()->stored && strstr(sink, "\"isError\":true"));
     assert(post("{\"jsonrpc\":\"2.0\",\"method\":\"tools/"
                 "call\",\"id\":5,\"params\":{\"name\":\"read_text\",\"arguments\":{\"path\":\"Untitled:"
                 "System Folder:Preferences:MCP TLS Log Index\"}}}",
                 LEGACY) == 200);
-    assert(latest()->result == LogInvalid && !latest()->stored && strstr(sink, "-32602"));
+    assert(latest()->result == LogInvalid && !latest()->stored && strstr(sink, "\"isError\":true"));
     assert(activity_clear());
     assert(post(plain, LEGACY) == 200);
     const char *echo =
@@ -817,7 +817,22 @@ int main(void) {
     assert(!check_profile(&saved, LegacyBytes - 1));
     assert(check_profile(&saved, LegacyBytes) && !strcmp(saved.hostname, "pink-mac.home.arpa"));
     assert(saved.version == profile_version(60443, true) && !memcmp(saved.token, SAMPLE_TOKEN, TokenChars));
+    /* Reproduce the extended fixed-name profile written by 0.5.7. Its
+       next save must also be readable by the fixed-name application. */
+    crypto_blake2b(saved.checksum, sizeof saved.checksum, (const uint8_t *)&saved,
+                   offsetof(Profile, checksum));
+    assert(check_profile(&saved, sizeof saved));
+    Profile encoded;
+    size_t bytes = encode_profile(&encoded, &saved);
+    assert(bytes == LegacyBytes);
+    assert(check_profile(&encoded, bytes) && !memcmp(&saved, &encoded, offsetof(Profile, checksum)));
+    encoded.token[1] ^= 1;
+    assert(!check_profile(&encoded, bytes));
     assert(parse_hostname(saved.hostname, TEST_HOST, strlen(TEST_HOST)));
+    bytes = encode_profile(&encoded, &saved);
+    assert(bytes == sizeof saved && check_profile(&encoded, bytes));
+    assert(!memcmp(&saved, &encoded, offsetof(Profile, checksum)));
+    puts("PASS fixed-name identity round trip in original layout and lossless custom name");
     crypto_blake2b(saved.checksum, 32, (const uint8_t *)&saved, offsetof(Profile, checksum));
     assert(check_profile(&saved, sizeof saved));
     assert(!check_profile(&saved, LegacyBytes));
@@ -902,7 +917,33 @@ int main(void) {
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\","
                 "\"params\":{\"name\":\"click\",\"arguments\":{}}}",
                 LEGACY "Connection: keep-alive\r\n") == 200);
-    assert(!x.reuse && strstr(sink, "-32602") && invoked == 2);
+    assert(!x.reuse && strstr(sink, "\"isError\":true") && invoked == 2);
+    assert(post(START ",\"arguments\":[]}}", LEGACY) == 200 && strstr(sink, "-32602"));
+    assert(post(START ",\"arguments\":{\"private\":\"hidden\"},"
+                "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"" STATELESS_VERSION
+                "\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}",
+                MODERN "MCP-Name: ping\r\n") == 200);
+    assert(strstr(sink, "\"result\":{\"resultType\":\"complete\",\"isError\":true") &&
+           strstr(sink, "Unknown argument") && !strstr(sink, "private") && !strstr(sink, "hidden"));
+    assert(!latest()->stored && latest()->result == LogInvalid && invoked == 2);
+    const char *retired[] = {"list_targets", "heartbeat", "get_about"};
+    for (size_t i = 0; i < sizeof retired / sizeof retired[0]; ++i) {
+        char body[160];
+        snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\","
+                 "\"params\":{\"name\":\"%s\",\"arguments\":{}}}", retired[i]);
+        assert(post(body, LEGACY) == 200 && strstr(sink, "-32602") && !latest()->stored);
+    }
+    /* A deferred observation cannot run after revocation. The busy path
+       closes the original success without dispatching another command. */
+    Output deferred = {.write = capture, .after_action = AfterFront};
+    consent = false;
+    used = 0;
+    assert(!kit_observe(&deferred, false) && !used && !kit_live());
+    consent = true;
+    assert(kit_observe(&deferred, true) && !kit_live() && invoked == 2);
+    assert(strstr(sink, "Action sent. State unavailable: Mac OS is busy") &&
+           strstr(sink, "Do not repeat") && !strstr(sink, "isError"));
+    puts("PASS deferred observation revocation and no replay during a blocking alert");
     unsigned valid_count = log_stats.count;
     char too_many[64 + 4 * MaxVolumes] = "{\"previous_names\":[\"D\"";
     for (int i = 0; i < MaxVolumes; i++)
@@ -952,9 +993,6 @@ int main(void) {
         {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"x\"}"},
         {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"x\",\"new_text\":false}"},
         {"edit_text", "{\"path\":\"Disk:item\",\"old_text\":\"x\",\"new_text\":\"Y\",\"overwrite\":true}"},
-        {"list_targets", "{}"},
-        {"heartbeat", "{}"},
-        {"get_about", "{}"},
         {"ping", "{\"target\":\"local\"}"},
         {"list_extensions", "{\"name\":\"\"}"},
         {"list_extensions", "{\"name\":\"01234567890123456789012345678901\"}"},
@@ -1035,7 +1073,15 @@ int main(void) {
                  "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/"
                  "call\",\"params\":{\"name\":\"%s\",\"arguments\":%s}}",
                  invalid[i][0], invalid[i][1]);
-        assert(post(body, LEGACY) == 200 && strstr(sink, "-32602") && invoked == 2);
+        assert(post(body, LEGACY) == 200 && invoked == 2);
+#ifdef CLASSIC_MCP
+        if (!strstr(sink, "\"isError\":true"))
+            fprintf(stderr, "Unexpected reply for case %zu (%s): %s\n", i, invalid[i][0], sink);
+        assert(strstr(sink, "\"result\":{\"isError\":true") && !strstr(sink, "\"error\":"));
+        assert(latest()->result == LogInvalid && !latest()->stored);
+#else
+        assert(strstr(sink, "-32602"));
+#endif
     }
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", LEGACY) == 200);
     yyjson_doc *catalog = yyjson_read(sink, used, 0);
@@ -1105,7 +1151,7 @@ int main(void) {
                 "\"name\":\"read_text\",\"arguments\":{\"path\":"
                 "\"Disk:System Folder:Preferences:mCp TlS Server\"}}}",
                 LEGACY) == 200);
-    assert(strstr(sink, "-32602") && before == invoked);
+    assert(strstr(sink, "\"isError\":true") && before == invoked);
     activity_close();
     puts("PASS internal server preference paths refused before Toolbox dispatch");
 #endif
