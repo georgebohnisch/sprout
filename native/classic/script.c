@@ -116,6 +116,26 @@ static OSErr nested_error(OSA *osa, ComponentInstance component, int32_t code, A
     return err;
 }
 
+static bool targets_self(AppleEvent *event) {
+    OSType type = 0, signature = 0;
+    Size size = 0;
+    ProcessSerialNumber target, psn = {0, kCurrentProcess};
+    Boolean same = false;
+    if (AESizeOfAttribute(event, keyAddressAttr, &type, &size))
+        return false;
+    if (type == typeProcessSerialNumber && size == sizeof target &&
+        !AEGetAttributePtr(event, keyAddressAttr, typeProcessSerialNumber, &type, &target,
+                           sizeof target, &size) &&
+        !SameProcess(&target, &psn, &same) && same)
+        return true;
+    if (type == typeApplSignature && size == sizeof signature &&
+        !AEGetAttributePtr(event, keyAddressAttr, typeApplSignature, &type, &signature,
+                           sizeof signature, &size) &&
+        signature == 'McPk')
+        return true;
+    return false;
+}
+
 /* The "run script" addition opens a second component without our callbacks, so
    nothing could stop its script. Run plain text addressed to this app here
    instead, under the same deadline and Stop Server check. Leave files, compiled
@@ -124,16 +144,10 @@ static bool run_nested(Run *run, AppleEvent *event, AppleEvent *reply, AESendMod
                        OSErr *status) {
     OSType class = 0, id = 0, type = 0;
     Size size;
-    ProcessSerialNumber target, psn = {0, kCurrentProcess};
-    Boolean same = false;
+    ProcessSerialNumber psn = {0, kCurrentProcess};
     if (AEGetAttributePtr(event, keyEventClassAttr, typeType, &type, &class, sizeof class, &size) ||
         AEGetAttributePtr(event, keyEventIDAttr, typeType, &type, &id, sizeof id, &size) ||
-        class != 'syso' || id != 'dsct' ||
-        AESizeOfAttribute(event, keyAddressAttr, &type, &size) ||
-        type != typeProcessSerialNumber || size != sizeof target ||
-        AEGetAttributePtr(event, keyAddressAttr, typeProcessSerialNumber, &type, &target,
-                          sizeof target, &size) ||
-        SameProcess(&target, &psn, &same) || !same)
+        class != 'syso' || id != 'dsct' || !targets_self(event))
         return false;
     AEDesc source = {typeNull, NULL}, value = {typeNull, NULL}, self = {typeNull, NULL};
     if (!AESizeOfParam(event, 'plst', &type, &size) || !AESizeOfParam(event, 'scsy', &type, &size) ||
@@ -200,12 +214,21 @@ static pascal OSErr send_event(AppleEvent *event, AppleEvent *reply, AESendMode 
                                AESendPriority priority, int32_t timeout, IdleUPP idle,
                                EventFilterUPP filter, int32_t ref) {
     Run *run = (Run *)(intptr_t)ref;
+    OSType class = 0, id = 0, type = 0;
+    Size size = 0;
+    if (event &&
+        !AEGetAttributePtr(event, keyEventClassAttr, typeType, &type, &class, sizeof class, &size) &&
+        !AEGetAttributePtr(event, keyEventIDAttr, typeType, &type, &id, sizeof id, &size) &&
+        class == kCoreEventClass && id == kAEQuitApplication && targets_self(event))
+        return -10004; /* AppleScript: privilege violation (cannot quit Sprout from script) */
+    if (run->stopping)
+        return userCanceledErr;
     if (active(ref))
         return userCanceledErr;
     int32_t remaining = (int32_t)(run->budget - (uint32_t)(TickCount() - run->start));
     if (remaining <= 0) {
         run->timedOut = true;
-        return userCanceledErr;
+        return stop_script(run);
     }
     if (timeout < 0 || timeout > remaining)
         timeout = remaining;
@@ -217,6 +240,11 @@ static pascal OSErr send_event(AppleEvent *event, AppleEvent *reply, AESendMode 
                                                timeout, idle, filter, run->ref)
                     : AESend(event, reply, mode, priority, timeout, idle, filter);
     run->sending = false;
+    if (err == errAETimeout && !run->timedOut &&
+        (uint32_t)(TickCount() - run->start) >= run->budget) {
+        run->timedOut = true;
+        return stop_script(run);
+    }
     return err;
 }
 
@@ -277,6 +305,7 @@ void execute_applescript(Call *c, Output *out) {
     ScriptID script = 0, result = 0;
     AEDesc source = {typeNull, NULL}, display = {typeNull, NULL};
     UniversalProcPtr idle = NULL, send = NULL;
+    int16_t savedRes = CurResFile();
     Run run = {.start = TickCount(), .budget = (c->n[TimeoutMs] * 60 + 999) / 1000};
     int32_t ref = (int32_t)(intptr_t)&run;
     if (!load_osa(&osa) || !(component = OpenDefaultComponent('osa ', 'ascr'))) {
@@ -346,4 +375,5 @@ done:
         DisposeRoutineDescriptor(idle);
     if (osa.library)
         CloseConnection(&osa.library);
+    UseResFile(savedRes);
 }
