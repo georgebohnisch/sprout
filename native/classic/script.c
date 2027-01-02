@@ -3,6 +3,7 @@
    The Retro68 Multiverse headers provide CFM and Apple events, but not OSA.h. */
 #include "bridge.h"
 #include "kit.h"
+#include <setjmp.h>
 
 extern pascal ComponentInstance OpenDefaultComponent(OSType, OSType);
 extern pascal int32_t CloseComponent(ComponentInstance);
@@ -18,6 +19,7 @@ typedef struct {
     int32_t (*setActive)(ComponentInstance, UniversalProcPtr, int32_t);
     int32_t (*setSend)(ComponentInstance, UniversalProcPtr, int32_t);
     int32_t (*getSend)(ComponentInstance, UniversalProcPtr *, int32_t *);
+    int32_t (*coerce)(ComponentInstance, ScriptID, DescType, int32_t, AEDesc *);
 } OSA;
 
 static bool load_osa(OSA *osa) {
@@ -43,6 +45,7 @@ static bool load_osa(OSA *osa) {
     RESOLVE(setActive, "OSASetActiveProc");
     RESOLVE(setSend, "OSASetSendProc");
     RESOLVE(getSend, "OSAGetSendProc");
+    RESOLVE(coerce, "OSACoerceToDesc");
 #undef RESOLVE
     return true;
 }
@@ -50,47 +53,214 @@ static bool load_osa(OSA *osa) {
 /* Mixed Mode Pascal stack descriptors for OSErr(long) and OSASendProcPtr
    (4,4,4,2,4,4,4,4). Keep Apple's send/idle functions and shorten only waits. */
 enum { ActiveInfo = 0xE0, SendInfo = 0x3FEFE0, NoUI = kAENeverInteract | 0x40,
-       MaxDisplay = 8192 };
+       MaxDisplay = 8192, MaxNested = 4 };
 typedef struct {
+    OSA osa;
+    UniversalProcPtr idle, hook;
+    ComponentInstance nested[MaxNested];
+    int depth;
     uint32_t start, budget, pumped;
     bool timedOut;
     UniversalProcPtr send;
     int32_t ref;
+    /* A script can catch the stop error with try and carry on. After a short
+       grace period, leave OSAExecute directly from its callback. */
+    jmp_buf escape;
+    uint32_t stopped;
+    bool armed, stopping, sending;
 } Run;
 
-static pascal OSErr active(int32_t ref) {
-    Run *run = (Run *)(intptr_t)ref;
+static OSErr stop_script(Run *run) {
+    uint32_t now = TickCount();
+    if (!run->stopping) {
+        run->stopping = true;
+        run->stopped = now;
+    } else if (run->armed && !run->sending && now - run->stopped >= 30) {
+        run->armed = false;
+        longjmp(run->escape, 1);
+    }
+    return userCanceledErr;
+}
+
+static bool still_live(Run *run) {
     uint32_t now = TickCount();
     if (now != run->pumped) {
         run->pumped = now;
         pump(0);
     }
-    if (!kit_live())
-        return userCanceledErr;
+    return kit_live();
+}
+
+static pascal OSErr active(int32_t ref) {
+    Run *run = (Run *)(intptr_t)ref;
+    if (!still_live(run))
+        return stop_script(run);
     if ((uint32_t)(TickCount() - run->start) >= run->budget) {
         run->timedOut = true;
-        return userCanceledErr;
+        return stop_script(run);
     }
     return noErr;
+}
+
+static OSErr nested_error(OSA *osa, ComponentInstance component, int32_t code, AppleEvent *reply) {
+    AEDesc number = {typeNull, NULL}, message = {typeNull, NULL};
+    OSErr err;
+    if (!osa->error(component, keyErrorNumber, typeSInt32, &number))
+        err = AEPutParamDesc(reply, keyErrorNumber, &number);
+    else
+        err = AEPutParamPtr(reply, keyErrorNumber, typeSInt32, &code, sizeof code);
+    if (!err && !osa->error(component, keyErrorString, typeChar, &message))
+        err = AEPutParamDesc(reply, keyErrorString, &message);
+    AEDisposeDesc(&message);
+    AEDisposeDesc(&number);
+    return err;
+}
+
+static bool targets_self(AppleEvent *event) {
+    OSType type = 0, signature = 0;
+    Size size = 0;
+    ProcessSerialNumber target, psn = {0, kCurrentProcess};
+    Boolean same = false;
+    if (AESizeOfAttribute(event, keyAddressAttr, &type, &size))
+        return false;
+    if (type == typeProcessSerialNumber && size == sizeof target &&
+        !AEGetAttributePtr(event, keyAddressAttr, typeProcessSerialNumber, &type, &target,
+                           sizeof target, &size) &&
+        !SameProcess(&target, &psn, &same) && same)
+        return true;
+    if (type == typeApplSignature && size == sizeof signature &&
+        !AEGetAttributePtr(event, keyAddressAttr, typeApplSignature, &type, &signature,
+                           sizeof signature, &size) &&
+        signature == 'McPk')
+        return true;
+    return false;
+}
+
+/* The "run script" addition opens a second component without our callbacks, so
+   nothing could stop its script. Run plain text addressed to this app here
+   instead, under the same deadline and Stop Server check. Leave files, compiled
+   scripts, parameters, other languages and scripts for other apps alone. */
+static bool run_nested(Run *run, AppleEvent *event, AppleEvent *reply, AESendMode mode,
+                       OSErr *status) {
+    OSType class = 0, id = 0, type = 0;
+    Size size;
+    ProcessSerialNumber psn = {0, kCurrentProcess};
+    if (AEGetAttributePtr(event, keyEventClassAttr, typeType, &type, &class, sizeof class, &size) ||
+        AEGetAttributePtr(event, keyEventIDAttr, typeType, &type, &id, sizeof id, &size) ||
+        class != 'syso' || id != 'dsct' || !targets_self(event))
+        return false;
+    AEDesc source = {typeNull, NULL}, value = {typeNull, NULL}, self = {typeNull, NULL};
+    if (!AESizeOfParam(event, 'plst', &type, &size) || !AESizeOfParam(event, 'scsy', &type, &size) ||
+        AESizeOfParam(event, keyDirectObject, &type, &size) || (type != typeChar && type != 'STXT') ||
+        AEGetParamDesc(event, keyDirectObject, typeChar, &source))
+        return false;
+    ComponentInstance component = NULL;
+    ScriptID script = 0, result = 0;
+    int32_t err;
+    if (run->depth == MaxNested) {
+        *status = -2706; /* AppleScript: stack overflow */
+        goto done;
+    }
+    if (!(component = OpenDefaultComponent('osa ', 'ascr'))) {
+        *status = memFullErr;
+        goto done;
+    }
+    run->nested[run->depth++] = component;
+    int32_t ref = (int32_t)(intptr_t)run;
+    err = run->osa.setActive(component, run->idle, ref);
+    if (!err)
+        err = run->osa.setSend(component, run->hook, ref);
+    if (!err)
+        err = run->osa.compile(component, &source, NoUI, &script);
+    AEDisposeDesc(&source);
+    if (!err)
+        err = active(ref);
+    if (!err)
+        err = run->osa.execute(component, script, 0, NoUI, &result);
+    bool wantReply = reply && (mode & 0x3) != kAENoReply;
+    if (!err && result && wantReply)
+        err = run->osa.coerce(component, result, typeWildCard, 0, &value);
+    if (err && run->stopping) {
+        *status = userCanceledErr;
+    } else if (!wantReply) {
+        *status = noErr;
+    } else if ((*status = AECreateDesc(typeProcessSerialNumber, &psn, sizeof psn, &self)) ||
+               (*status = AECreateAppleEvent(kCoreEventClass, kAEAnswer, &self,
+                                             kAutoGenerateReturnID, kAnyTransactionID, reply))) {
+        AEDisposeDesc(reply);
+    } else if (err) {
+        *status = nested_error(&run->osa, component, err, reply);
+        if (*status)
+            AEDisposeDesc(reply);
+    } else if (result) {
+        *status = AEPutParamDesc(reply, keyDirectObject, &value);
+        if (*status)
+            AEDisposeDesc(reply);
+    }
+    if (result)
+        run->osa.dispose(component, result);
+    if (script)
+        run->osa.dispose(component, script);
+    CloseComponent(component);
+    --run->depth;
+done:
+    AEDisposeDesc(&self);
+    AEDisposeDesc(&value);
+    AEDisposeDesc(&source);
+    return true;
 }
 
 static pascal OSErr send_event(AppleEvent *event, AppleEvent *reply, AESendMode mode,
                                AESendPriority priority, int32_t timeout, IdleUPP idle,
                                EventFilterUPP filter, int32_t ref) {
     Run *run = (Run *)(intptr_t)ref;
+    OSType class = 0, id = 0, type = 0;
+    Size size = 0;
+    if (event &&
+        !AEGetAttributePtr(event, keyEventClassAttr, typeType, &type, &class, sizeof class, &size) &&
+        !AEGetAttributePtr(event, keyEventIDAttr, typeType, &type, &id, sizeof id, &size) &&
+        class == kCoreEventClass && id == kAEQuitApplication && targets_self(event))
+        return -10004; /* AppleScript: privilege violation (cannot quit Sprout from script) */
+    if (run->stopping)
+        return userCanceledErr;
     if (active(ref))
         return userCanceledErr;
     int32_t remaining = (int32_t)(run->budget - (uint32_t)(TickCount() - run->start));
     if (remaining <= 0) {
         run->timedOut = true;
-        return userCanceledErr;
+        return stop_script(run);
     }
     if (timeout < 0 || timeout > remaining)
         timeout = remaining;
-    if (run->send)
-        return (OSErr)CallUniversalProc(run->send, SendInfo, event, reply, mode, priority, timeout,
-                                        idle, filter, run->ref);
-    return AESend(event, reply, mode, priority, timeout, idle, filter);
+    OSErr err;
+    if (run_nested(run, event, reply, mode, &err))
+        return err;
+    run->sending = true;
+    err = run->send ? (OSErr)CallUniversalProc(run->send, SendInfo, event, reply, mode, priority,
+                                               timeout, idle, filter, run->ref)
+                    : AESend(event, reply, mode, priority, timeout, idle, filter);
+    run->sending = false;
+    if (err == errAETimeout && !run->timedOut &&
+        (uint32_t)(TickCount() - run->start) >= run->budget) {
+        run->timedOut = true;
+        return stop_script(run);
+    }
+    return err;
+}
+
+/* Its own function, so no local variable is live across setjmp. */
+static __attribute__((noinline)) int32_t execute(OSA *osa, ComponentInstance component,
+                                                 ScriptID script, Run *run, ScriptID *result) {
+    if (setjmp(run->escape)) {
+        while (run->depth)
+            CloseComponent(run->nested[--run->depth]);
+        *result = 0;
+        return userCanceledErr;
+    }
+    run->armed = true;
+    int32_t err = osa->execute(component, script, 0, NoUI, result);
+    run->armed = false;
+    return err;
 }
 
 /* A script can put arbitrary data in its error. Keep only the stage and
@@ -135,6 +305,7 @@ void execute_applescript(Call *c, Output *out) {
     ScriptID script = 0, result = 0;
     AEDesc source = {typeNull, NULL}, display = {typeNull, NULL};
     UniversalProcPtr idle = NULL, send = NULL;
+    int16_t savedRes = CurResFile();
     Run run = {.start = TickCount(), .budget = (c->n[TimeoutMs] * 60 + 999) / 1000};
     int32_t ref = (int32_t)(intptr_t)&run;
     if (!load_osa(&osa) || !(component = OpenDefaultComponent('osa ', 'ascr'))) {
@@ -152,20 +323,22 @@ void execute_applescript(Call *c, Output *out) {
         error_result(out, "Could not allocate the AppleScript source descriptor.");
         goto done;
     }
+    run.osa = osa;
+    run.idle = idle;
+    run.hook = send;
     const char *stage = "compile";
     int32_t err = active(ref);
     if (!err)
         err = osa.compile(component, &source, NoUI, &script);
     if (!err && !active(ref)) {
         stage = "runtime";
-        err = osa.execute(component, script, 0, NoUI, &result);
+        err = execute(&osa, component, script, &run, &result);
     }
-    if (!err && result && !active(ref)) {
+    if (!err && !run.timedOut && result && still_live(&run)) {
         stage = "display";
         err = osa.display(component, result, typeChar, 0, &display);
     }
-    active(ref);
-    if (!kit_live())
+    if (!still_live(&run))
         out->failed = true;
     else if (run.timedOut) {
         const char text[] = "AppleScript timed out. Earlier actions may have completed.";
@@ -202,4 +375,5 @@ done:
         DisposeRoutineDescriptor(idle);
     if (osa.library)
         CloseConnection(&osa.library);
+    UseResFile(savedRes);
 }

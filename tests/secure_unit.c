@@ -32,6 +32,7 @@ static const uint8_t dictionary[] =
     "\000\001" "\002is\000" "=   " "\000\000"
     "\000\001" "TEST" "\000\001" "\002ok\000" "okay" "\000\000";
 static size_t dictionary_size;
+static bool dictionary_dynamic;
 
 
 #include "../native/inet.h"
@@ -74,7 +75,8 @@ void run_tool(Call *c, Output *out) {
     }
     if (c->id == T_Dictionary) {
         assert(kit_live());
-        terminology(dictionary, dictionary_size, c->n[Offset], c->n[Limit], out);
+        terminology(dictionary, dictionary_size, c->n[Offset], c->n[Limit],
+                    dictionary_dynamic, out);
         return;
     }
     if (c->id == T_Network) {
@@ -237,7 +239,7 @@ static void test_network(void) {
 }
 
 #include "bridge.h"
-enum { Online, Insert, Eject, Offline, ReadError, Overflow, Cancel };
+enum { Online, Insert, Eject, Offline, ForeignOnline, ReadError, Overflow, Cancel };
 static unsigned scenario, scans;
 static uint32_t elapsed;
 uint32_t TickCount(void) {
@@ -261,8 +263,20 @@ int PBHGetVInfoSync(HParamBlockRec *pb) {
         return -36;
     if (scenario != Overflow && (i > 2 || (i == 2 && scenario == Insert && elapsed < 30)))
         return nsvErr;
-    pb->volumeParam.ioVDrvInfo = (i == 2 && (scenario == Offline || (scenario == Eject && elapsed >= 30))) ? 0 : i;
-    const char *label = i == 1 ? "Disk" : "Test CD";
+    if (i == 2 && (scenario == Offline || (scenario == Eject && elapsed >= 30))) {
+        pb->volumeParam.ioVDrvInfo = 0;
+        pb->volumeParam.ioVDRefNum = 5;
+        pb->volumeParam.ioVFSID = 0;
+    } else if (i == 2 && scenario == ForeignOnline) {
+        pb->volumeParam.ioVDrvInfo = 0;
+        pb->volumeParam.ioVDRefNum = -50;
+        pb->volumeParam.ioVFSID = 0x4146;
+    } else {
+        pb->volumeParam.ioVDrvInfo = i;
+        pb->volumeParam.ioVDRefNum = -32 - i;
+        pb->volumeParam.ioVFSID = 0;
+    }
+    const char *label = i == 1 ? "Disk" : (scenario == ForeignOnline ? "Server" : "Test CD");
     unsigned char *s = pb->volumeParam.ioNamePtr;
     *s = strlen(label);
     memcpy(s + 1, label, *s);
@@ -287,6 +301,7 @@ static void volume_case(unsigned kind, const char *args, const char *expected, u
 static void test_volume(void) {
     volume_case(Online, "{\"name\":\"test cd:\",\"timeout_ms\":0}", "\"path\":\"Test CD:\"", 1);
     volume_case(Offline, "{\"name\":\"Test CD\",\"state\":\"unmounted\"}", "\"path\":null", 1);
+    volume_case(ForeignOnline, "{\"name\":\"Server\",\"timeout_ms\":0}", "\"path\":\"Server:\"", 1);
     volume_case(Insert, "{\"name\":\"Test CD\"}", "\"elapsedMs\":500", 3);
     volume_case(Eject, "{\"name\":\"Test CD\",\"state\":\"unmounted\"}", "\"elapsedMs\":500", 3);
     volume_case(Insert, "{\"previous_names\":[\"disk:\"],\"timeout_ms\":500}", "\"name\":\"Test CD\"", 3);
@@ -301,7 +316,7 @@ static void test_volume(void) {
     volume_case(ReadError, "{\"name\":\"Test CD\",\"state\":\"unmounted\"}", "Mac OS error -36", 1);
     volume_case(Overflow, "{\"name\":\"Missing\",\"state\":\"unmounted\"}", "exceeded 128", 1);
     volume_case(Cancel, "{\"name\":\"Missing\"}", NULL, 1);
-    puts("PASS 12 volume cases including online/offline, deadline, wrap, paced early wakeups, "
+    puts("PASS 13 volume cases including online/offline, foreign AFP, deadline, wrap, paced early wakeups, "
          "ambiguous changes, scan errors and consent withdrawal");
 }
 
@@ -309,25 +324,31 @@ static void test_dictionary(void) {
     const char *query = "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\","
         "\"params\":{\"name\":\"get_script_dictionary\",\"arguments\":"
         "{\"path\":\"Test:App\",\"limit\":1}}}";
+    dictionary_dynamic = false;
     const size_t size = sizeof dictionary - 1;
     for (dictionary_size = 0; dictionary_size < size; ++dictionary_size) {
         assert(post(query, LEGACY) == 200 && strstr(sink, "\"isError\":true") &&
                !strstr(sink, "entries") && latest()->result == LogError);
     }
-    assert(post(query, LEGACY) == 200 && strstr(sink, "\"nextOffset\":1"));
+    assert(post(query, LEGACY) == 200 && strstr(sink, "\"nextOffset\":1") &&
+           strstr(sink, "\"dynamicTerminology\":false"));
     assert(strstr(sink, "\"parameters\":[\"as\"]") && strstr(sink, "Command echo"));
     yyjson_doc *doc = yyjson_read(sink, used, 0);
     assert(doc);
     yyjson_doc_free(doc);
+    dictionary_dynamic = true;
     assert(post("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\","
                 "\"params\":{\"name\":\"get_script_dictionary\",\"arguments\":"
                 "{\"app\":\"Demo\",\"offset\":1}}}", LEGACY) == 200 &&
-           strstr(sink, "\"properties\":[\"name\"]") && strstr(sink, "\"nextOffset\":null"));
+           strstr(sink, "\"properties\":[\"name\"]") && strstr(sink, "\"nextOffset\":null") &&
+           strstr(sink, "\"dynamicTerminology\":true") &&
+           strstr(sink, "scsz 0x8000"));
+    dictionary_dynamic = false;
     dictionary_size = sizeof dictionary;
     assert(post(query, LEGACY) == 200 && strstr(sink, "\"isError\":true"));
     dictionary_size = MaxTerminology + 1;
     assert(post(query, LEGACY) == 200 && strstr(sink, "\"isError\":true"));
-    printf("PASS dictionary pages, nested records, escaping, %zu truncated lengths, trailing and oversized data\n",
+    printf("PASS dictionary pages, nested records, escaping, dynamic flag, %zu truncated lengths, trailing and oversized data\n",
            size);
     char body[8500];
     snprintf(body, sizeof body, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\","

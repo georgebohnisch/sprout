@@ -146,7 +146,8 @@ static void parse(Reader *r) {
     }
 }
 
-void terminology(const uint8_t *data, size_t size, uint32_t offset, uint32_t limit, Output *out) {
+void terminology(const uint8_t *data, size_t size, uint32_t offset, uint32_t limit,
+                 bool dynamic, Output *out) {
     Reader r = {.bytes = data, .size = size, .offset = offset, .limit = limit};
     if (data && size <= MaxTerminology)
         parse(&r);
@@ -160,12 +161,14 @@ void terminology(const uint8_t *data, size_t size, uint32_t offset, uint32_t lim
         error_result(out, "The application dictionary declares no commands or classes.");
         return;
     }
-    char summary[120];
+    char summary[180];
     uint32_t shown = offset < r.count ? r.count - offset : 0;
     if (shown > limit)
         shown = limit;
-    snprintf(summary, sizeof summary, "AppleScript dictionary: %lu of %lu commands and classes.",
-             (unsigned long)shown, (unsigned long)r.count);
+    snprintf(summary, sizeof summary,
+             "AppleScript dictionary: %lu of %lu commands and classes.%s",
+             (unsigned long)shown, (unsigned long)r.count,
+             dynamic ? " Dynamic terminology (scsz 0x8000) may add terms at runtime." : "");
     /* Text-only clients still need usable terminology. Walk the same
        locked resource again, with no second copy in the heap. */
     print_json(out, "\"content\":[{\"type\":\"text\",\"text\":\"%s", summary);
@@ -174,8 +177,8 @@ void terminology(const uint8_t *data, size_t size, uint32_t offset, uint32_t lim
     r.plain = true;
     parse(&r);
     puts_json(out, "\"}]");
-    print_json(out, ",\"structuredContent\":{\"total\":%lu,\"offset\":%lu,\"entries\":[",
-               (unsigned long)r.count, (unsigned long)offset);
+    print_json(out, ",\"structuredContent\":{\"total\":%lu,\"offset\":%lu,\"dynamicTerminology\":%s,\"entries\":[",
+               (unsigned long)r.count, (unsigned long)offset, json_bool(dynamic));
     r.pos = r.count = r.written = 0;
     r.plain = false;
     parse(&r);

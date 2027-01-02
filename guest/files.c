@@ -34,7 +34,9 @@ static void volumes(void) {
             return;
         }
 #ifdef CLASSIC_MCP
-        if (!v->ioVDrvInfo) /* An ejected disk can retain an offline File Manager entry. */
+        /* Skip ejected local discs while keeping mounted AFP/foreign volumes
+           (which also have ioVDrvInfo == 0, with ioVDRefNum < 0 and ioVFSID != 0). */
+        if (!v->ioVDrvInfo && (v->ioVDRefNum > 0 || !v->ioVFSID))
             continue;
 #endif
         append("%.*s:\t%lu KiB free of %lu KiB\r", name[0], name + 1, (unsigned long)(pb.free >> 10),

@@ -525,6 +525,30 @@ async function scripting() {
   const loop='repeat 1000000 times\nset x to 123\nend repeat\nreturn 0';
   const timeout=await run(loop,250,true);
   assert.ok(timeout.timedOut && timeout.stage==='timeout' && timeout.errorNumber===-1712);
+  // The clipboard addition needs more than the default stack. An overrun stops the Mac.
+  await run('set the clipboard to "stack"');
+  assert.equal((await run('the clipboard')).result,'"stack"');
+  // try catches the stop error too, so this loop must be left from the callback.
+  const caught='repeat\ntry\ndelay 1\nend try\nend repeat';
+  for(let i=0;i<3;i++) {
+    const stuck=await run(caught,300,true);
+    assert.ok(stuck.timedOut && stuck.errorNumber===-1712);
+  }
+  // Text for run script uses the same deadline. Parameters and other apps still go to the addition.
+  assert.equal((await run('run script "return 6 * 7"')).result,'42');
+  assert.equal((await run('run script "run script \\"return {1, 2}\\""')).result,'{1, 2}');
+  assert.equal((await run('run script "on run {a, b}" & return & "return a + b" & return & "end run" with parameters {2, 3}')).result,'5');
+  assert.match((await run('tell application "Finder" to run script "path to me as string"')).result,/:Finder"$/);
+  assert.deepEqual(await run('run script "error \\"Inner\\" number -1234"',3000,true),
+    {stage:'runtime',errorNumber:-1234,timedOut:false,message:'Inner'});
+  for(const body of ['"repeat" & return & "end repeat"',
+      '"repeat" & return & "try" & return & "delay 1" & return & "end try" & return & "end repeat"']) {
+    const endless=await run('run script '+body,300,true);
+    assert.ok(endless.timedOut && endless.errorNumber===-1712);
+  }
+  assert.equal((await run('ignoring application responses\nrun script "return 1"\nend ignoring\nreturn 2')).result,'2');
+  const ignoredEndless=await run('ignoring application responses\nrun script "repeat" & return & "end repeat"\nend ignoring',300,true);
+  assert.ok(ignoredEndless.timedOut && ignoredEndless.errorNumber===-1712);
   assert.equal((await run('return 7'.padEnd(8192))).result,'7');
   const large='set s to "abcdefgh"\nrepeat 11 times\nset s to s & s\nend repeat\nreturn s';
   assert.match(await run(large,3000,true),/exceeds 8192/);

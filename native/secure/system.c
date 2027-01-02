@@ -74,7 +74,7 @@ void system_info(Output *out) {
     else
         print_json(out, "%ld", (long)temp);
     puts_json(out, ",\"volumes\":[");
-    int i;
+    int i, shownVols = 0;
     bool complete = false;
     for (i = 1; i <= 32; i++) {
         Space d = {0};
@@ -86,7 +86,10 @@ void system_info(Output *out) {
         }
         if (err)
             break;
-        print_json(out, "%s{\"index\":%d,\"capacityBytes\":", i == 1 ? "" : ",", i);
+        /* Skip ejected local discs while keeping mounted AFP/foreign volumes. */
+        if (!d.v.ioVDrvInfo && (d.v.ioVDRefNum > 0 || !d.v.ioVFSID))
+            continue;
+        print_json(out, "%s{\"index\":%d,\"capacityBytes\":", shownVols++ ? "," : "", i);
         bytes64(out, d.capacity);
         puts_json(out, ",\"freeBytes\":");
         bytes64(out, d.available);

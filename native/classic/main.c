@@ -203,6 +203,9 @@ void idle_pump(int ticks) {
     events(ticks, true);
 }
 int main(void) {
+    /* The default stack is too small for some scripting additions. "the clipboard"
+       overran it and stopped the whole Mac. */
+    SetApplLimit((Ptr)GetApplLimit() - 128 * 1024L);
     MaxApplZone();
     appZone = GetZone();
     init_appearance();
