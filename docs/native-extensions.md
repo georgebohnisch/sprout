@@ -14,7 +14,7 @@
 
 For example, call `key_press` with `{"key":"f","modifiers":"cmd","then":"front_state"}` in SimpleText. Read the first content block for the action result and the second for the observation. Sprout yields to the foreground app for about 100 ms before sampling. A slow window can still be opening. Use `wait_for_window` or `wait_for_dialog` when you need a specific state.
 
-An action error skips the observation. If the action succeeded and the view is unavailable, including during blocked-dialog service, a second text block explains why. Inspect state separately before sending more input. If the action opens a blocking dialog that allows system tasks, Sprout returns the acknowledgement and a busy explanation. Request a separate `screenshot` to inspect the prompt. If the connection drops during a streamed reply, check the outcome before retrying.
+If the action fails, Sprout skips the follow-up. If the action opens a [blocking dialog](sprout.md#when-an-alert-holds-the-event-loop) that allows system tasks, the first block still acknowledges the action. The second may say `Action sent. State unavailable: Mac OS is busy. Do not repeat the action.` Request a separate `screenshot` to read the prompt. If the connection drops, check the outcome before retrying.
 
 ## Windows, dialogs and controls
 

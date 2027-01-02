@@ -48,13 +48,11 @@ The [startup code](../native/classic/startup.c) uses the active System Folder’
 
 ### Software updates
 
-![Updates with automatic checks selected, Check Now, Download and Copy Link](sprout-software-update.png)
+![Updates with automatic checks selected and Download disabled until a release check succeeds](sprout-software-update.png)
 
 **Automatically check for updates** is on by default in **Edit → Preferences… → Updates**. Sprout checks at every launch and every 24 hours while it stays open. When a newer version appears in Server Status, click the underlined notice to open **Updates** with the latest result. Clear the checkbox and click **OK** to opt out.
 
-Checks and downloads use HTTPS even when the MCP server uses HTTP.
-
-**File → Check for Updates…** (Command-U) checks immediately, even with automatic checks off. After a successful check, **Download…** saves the displayed release to a location you choose. Pick an unused name. Sprout verifies the byte count, SHA-256 from GitHub and MacBinary header before renaming the temporary file. Cancelling discards the partial file.
+Choose **Check Now** or **File → Check for Updates…** (Command-U) for a manual check. Checks and downloads use HTTPS even when the server uses HTTP. **Download…** becomes available after a successful check. Pick an unused file name. Sprout verifies the byte count, SHA-256 from GitHub and MacBinary header before renaming the temporary file. Cancelling discards the partial file.
 
 Checks fetch only the [latest stable release metadata](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) from GitHub. A download requests the [matching MacBinary](https://docs.github.com/en/rest/releases/assets#get-a-release-asset) by asset ID and permits one HTTPS redirect to `release-assets.githubusercontent.com`. GitHub sees the IP address and Sprout user agent. No MCP credentials, requests or inventory are sent.
 
@@ -100,7 +98,9 @@ This requires the foreground app to allow system tasks. It cannot recover a hung
 
 ![Running HTTP on the isolated guest](sprout-status.png)
 
-The 320 × 86 panel shows **Server Running** with a green lamp or **Server Stopped** with a red lamp. The lamp indicates listener state only. The status window displays the MCP URL as plain text. The two buttons control the log window and listener. Open **Edit → Preferences…** or press Command-comma for connection settings. Edit → Copy or Command-C copies the address while that window is in front. Command-L toggles the listener. There is no session expiry. An HTTP or HTTPS connection can serve up to 16 requests and stay idle for up to 30 seconds. A new client can take the place of an idle one. Each request has its own two-minute limit. Shorter limits apply to reads, writes, waits and blocking dialogs. Input actions close the connection after their reply. Request and error counts restart when you quit.
+The green lamp means **Server Running**. A red lamp means **Server Stopped** or [**Server Paused**](#dhcp-and-local-scope). While paused, Sprout is waiting to reconnect. Click **Stop Server** to cancel. With the status window in front, Command-C copies the URL, Command-L starts or stops the server and Command-comma opens Preferences. Request and error counts reset when you quit.
+
+The server stays on until you stop it, quit or change networks. Each HTTP or HTTPS connection can serve up to 16 requests and stay idle for up to 30 seconds. A new client can take the place of an idle one. Each request has its own two-minute limit. Shorter limits apply to reads, writes, waits and blocking dialogs. Input actions close the connection after their reply.
 
 An MCP menu query may return blank labels for dynamically drawn Apple Menu Items. Check the Apple menu locally if a label is missing.
 
@@ -121,9 +121,13 @@ Drag to select text or press Command-A to select the displayed page. Command-C c
 
 ![A missing file in Request Detail](classic-error.png)
 
-Double-click a failed row to see the diagnostic. **Copy Error** copies only that text. A tool failure shows the exact text sent with `isError`, including the Mac OS error number when available. Choose **Request** or press the right arrow for the original accepted body. **Copy All** copies the saved body. Choose **Error** from the first body page or press the left arrow to return.
+Double-click a failed row to see the diagnostic. **Copy Error** copies the displayed text. For a tool that ran and failed, choose **Request** or press the right arrow to see the accepted body. Choose **Error** from the first body page or press the left arrow to return. Script failures show the stage and error number without the script’s free-form error message.
 
-For invalid tool arguments, **Copy Error** gives the same correction the client received. JSON-RPC failures show the numeric code, message and HTTP status. Invalid requests, denials and failed exchanges retain only the time, peer, recognized operation and a server-generated explanation. A failed TLS handshake has no HTTP status. A read timeout, a window wait timeout and a connection lost before a complete reply are different events. A local write to the connection does not prove the client received a reply.
+![Request Detail showing the allowed screenshot step values and HTTP 200, with no request body available](sprout-invalid-request.png)
+
+**HTTP 200** means Sprout returned a reply. Check the MCP result to see whether the tool succeeded. For example, `screenshot` with `{"step":3}` returns `isError: true` and `step must be 1, 2 or 4`. No screenshot is taken. **Copy Error** includes that correction and the HTTP status.
+
+Unknown tools and malformed calls produce JSON-RPC errors. Invalid requests, denials and failed exchanges retain only the time, peer, recognized operation and a server-generated explanation. A failed TLS handshake has no HTTP status.
 
 ### Log storage and recovery
 
@@ -208,9 +212,14 @@ While connected, call [`get_network_info`](native-extensions.md#network-informat
 
 The app uses [Open Transport interface settings](https://dev.os9.ca/techpubs/mac/OpenTransport/OpenTransport-140.html) to bind one [private IPv4](https://www.rfc-editor.org/rfc/rfc1918#section-3) address on the selected TCP port (default 19862). It allows peers in the connected subnet, restricted further to the same /24. A missing or malformed netmask, public address, self, subnet broadcast or network address fails closed. The server rejects Origin headers, unexpected Host values and common proxy forwarding headers. The `Host` header must match the Mac’s bound IP address or the host name set in Preferences. Include the configured port unless it’s the standard port for HTTP (80) or HTTPS (443). See the [MCP Streamable HTTP security considerations](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports). Local networks and IP filters alone do not establish client identity.
 
-Sprout checks the interface about once a second and before authorizing requests. A failed lookup suspends requests immediately. After three seconds Sprout closes the listener, drops open connections and discards unfinished uploads. **Waiting for network** means Sprout will retry on the same private address, subnet mask and adapter when its hardware address is available. **Stop Server** cancels recovery.
+Sprout checks the interface about once a second and before authorizing requests. A failed lookup suspends requests immediately. After three seconds Sprout closes the listener, drops open connections and discards unfinished uploads.
 
-A confirmed change stops the server even if the old address returns. Check the network and click **Start Server** locally to accept the new connection. A port conflict also requires a local restart of the listener.
+| Server Paused | Server Stopped |
+| --- | --- |
+| ![Waiting for network with Stop Server available](sprout-paused.png) | ![Network changed with Start Server available](sprout-network-changed.png) |
+| **Waiting for network** means Sprout retries once a second. It resumes on the same private address, subnet mask and adapter. **Stop Server** cancels recovery. | **Network changed** means Sprout detected a different address, mask or adapter. Check the network and click **Start Server** locally, even if the old address returns. |
+
+Sprout compares the adapter’s hardware address when Open Transport supplies it. If another application has taken the port, free it or choose a different port before starting the server again.
 
 If DHCP assigns a new IP address, update any client URL that uses the old address. For HTTPS, keep the same host name and point it to the new IP in private DNS or the client’s hosts file. You can keep the certificate and token when only the IP changes.
 
@@ -345,4 +354,6 @@ For a quick default-HTTP run, use the single-boot smoke commands above with `too
 
 The tested build of `Sprout-0.5.8.bin` is 907,392 bytes. Its SHA-256 is `25b0904e6d4c680e4aa25e86980621a0dffbd90226529ebcde6ec568a5dfd8d5`.
 
-All 57 tools passed on Mac OS 9.2.1 in QEMU over HTTP and HTTPS, each with and without a bearer token. These runs covered `then` on all 12 supported actions, application switching, volume changes, two clients taking turns and multipart transfers with both MacBinary forks. The [blocking-dialog test](#test-foreground-input-and-a-blocking-dialog) verified full-screen capture and mouse and keyboard input in a synthetic foreground application over both transports.
+All 57 tools passed on Mac OS 9.2.1 in QEMU over HTTP and HTTPS, each with and without a bearer token. These runs covered `then` on all 12 supported actions, application switching, volume changes, two clients taking turns and multipart transfers with both MacBinary forks. In the [blocking-dialog test](#test-foreground-input-and-a-blocking-dialog), both follow-up options acknowledged the action in about 1.5 seconds with 28 KiB of free stack. Full-screen capture and input remained available over both transports.
+
+The guest responded after a 6.5-second network interruption. A separate diagnostic build simulated nine seconds of failed interface lookups to verify automatic recovery, cancellation by **Stop Server** and refusal to restart on a changed subnet mask.

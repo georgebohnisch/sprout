@@ -50,7 +50,7 @@ Click **Show Log** or choose **Window → Request Log** (Command-2) to see the t
 
 ![Request Log with a failed read_text call selected above several successful requests](docs/classic-log.png)
 
-Double-click a row or click **View Request** to see the indented, syntax-highlighted JSON. Failed requests open on the [error message](docs/sprout.md#inspect-a-failure). Click **Request** to see the saved body, as shown here for a missing file. Select text and press Command-C to copy it with indentation. **Copy All** copies the saved JSON.
+Double-click a row or click **View Request** to see the formatted JSON. Failed requests open on the [error message](docs/sprout.md#inspect-a-failure). Click **Request** to see the saved body, as shown here for a missing file. For [invalid arguments](docs/sprout-invalid-request.png), Sprout shows the correction and omits the rejected body. Command-C copies the formatted selection. **Copy All** copies the saved JSON.
 
 ![Request Detail showing formatted JSON with the missing file path highlighted in green](docs/sprout-request-detail.png)
 
@@ -79,7 +79,7 @@ The QEMU tests use the official TypeScript MCP client. CLI examples describe con
 
 For example, a client can call `screenshot` with `{"max_width":320,"color":"indexed"}`, then `screenshot` with `{"x":16,"y":48,"width":320,"height":120}` for detail. On a Mac set to 256 colors, `indexed` preserves the display’s palette. Use full-resolution coordinates for input even after a preview.
 
-To check the result of a UI action in the same reply, try `activate_app` with `{"name":"SimpleText","then":"front_state"}`. Use `"then":"screenshot"` for a full-screen indexed PNG. See [Action results](docs/native-extensions.md#action-results) for supported tools and when to wait for a window.
+To check the result of a UI action in the same reply, try `activate_app` with `{"name":"SimpleText","then":"front_state"}`. Use `"then":"screenshot"` for a full-screen indexed PNG. If Sprout says the action was sent but the view is unavailable, request a separate `screenshot` before sending more input. [Supported actions and examples](docs/native-extensions.md#action-results)
 
 ## Tools
 
@@ -99,7 +99,7 @@ Each server URL controls one Mac. The names below match `tools/list`. The [tool 
 
 | Tool | Purpose |
 | --- | --- |
-| `screenshot` | Capture a screen, rectangle or visible front window. Use `max_width`, `step` 2 or 4, `mono` or `indexed` color, or skip unchanged images. |
+| `screenshot` | Capture the screen, a rectangle or the visible front window. Use `step` (1, 2 or 4), `max_width`, `mono` or `indexed` color. Pass `since` to skip unchanged images. |
 | `wait_for_screen_change` | Wait for sampled pixels to change without sending another PNG. |
 | `list_windows` | List visible foreground windows and bounds. |
 | `get_front_state` | Read the front app, window, menu titles, standard controls and static dialog text in one call. |
@@ -244,7 +244,7 @@ The [icon picker test](docs/sprout.md#test-the-icon-picker) checks the actual Fi
 
 ## Troubleshooting
 
-- **No connection** — Check the green running indicator, selected port and exact URL. The client must share the private subnet and the same /24. **Waiting for network** clears when the original interface returns. For **Network changed**, check the network, start again locally and update the client address or DNS mapping.
+- **No connection** — Check the URL and port. Both machines must share the private subnet and the same /24. If you see **Server Paused**, wait for Sprout to reconnect. If you see **Network changed**, check the network and click **Start Server** on the Mac. [Compare the two status windows](docs/sprout.md#dhcp-and-local-scope)
 - **401, 403 or TLS error** — Check the token setting, exact Host, Mac clock, DNS name and verified CA. Browser Origin and proxy headers are refused. Keep certificate verification enabled.
 - **A dialog is blocking other tools** — Try a full or cropped `screenshot`, `mouse_move`, a single `click` or `key_press`. Check the next screenshot before sending more input. [Modal dialog limits](docs/sprout.md#when-an-alert-holds-the-event-loop)
 - **An action timed out** — Reconnect and inspect the window, process list or mounted volumes before trying again. A click may already have taken effect. A modal dialog can delay or block quit. Avoid replaying input automatically.
